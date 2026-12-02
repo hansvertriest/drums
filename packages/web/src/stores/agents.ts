@@ -1,6 +1,7 @@
 import type { Agent, AgentId, AgentStatus } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import type { LiveModuleFactory } from '../live/registry';
 
 export const useAgents = defineStore('agents', () => {
   /** Closed ones too, so their posts still name them. */
@@ -30,3 +31,17 @@ export const useAgents = defineStore('agents', () => {
 
   return { agents, open, currentId, current, load, add, setStatus, close, nameOf };
 });
+
+export const agentsLive: LiveModuleFactory = () => {
+  const agents = useAgents();
+  return {
+    handlers: {
+      'agent.added': (event) => agents.add(event.agent),
+      'agent.status': (event) => agents.setStatus(event.agent, event.status),
+      'agent.closed': (event) => agents.close(event.agent),
+      // Usage is shown by the metrics read model (M13), not from single turns.
+      'agent.turn': () => {},
+    },
+    load: (state) => agents.load(state.workspace.agents),
+  };
+};

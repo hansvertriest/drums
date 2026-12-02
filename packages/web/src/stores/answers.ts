@@ -1,6 +1,7 @@
 import type { Answer, AnswerSet, ArtifactId } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import type { LiveModuleFactory } from '../live/registry';
 
 /** The latest version's answers per artifact. Only those without `sentAt` are pending. */
 export const useAnswers = defineStore('answers', () => {
@@ -21,3 +22,11 @@ export const useAnswers = defineStore('answers', () => {
 
   return { sets, load, set, pendingFor, pendingCount };
 });
+
+export const answersLive: LiveModuleFactory = () => {
+  const answers = useAnswers();
+  return {
+    handlers: { 'answers.changed': (event) => answers.set(event.set) },
+    load: (state) => answers.load(state.answers),
+  };
+};

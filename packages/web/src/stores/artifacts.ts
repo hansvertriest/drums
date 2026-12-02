@@ -1,6 +1,8 @@
 import type { Artifact, ArtifactId, VersionNumber, VersionResponse } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import type { LiveModuleFactory } from '../live/registry';
+import { useAgents } from './agents';
 
 const versionKey = (id: ArtifactId, version: VersionNumber) => `${id}/${version}`;
 
@@ -79,3 +81,16 @@ export const useArtifacts = defineStore('artifacts', () => {
 
   return { artifacts, shown, currentId, current, latest, viewing, isLatest, content, open, load, replace, reset, addVersion, titleOf, setContent };
 });
+
+export const artifactsLive: LiveModuleFactory = () => {
+  const artifacts = useArtifacts();
+  const agents = useAgents();
+  return {
+    handlers: {
+      'artifact.version': (event) => artifacts.addVersion(event.artifact, event.artifact.versions.at(-1)?.by === agents.current?.id),
+      'artifact.archived': (event) => artifacts.replace(event.artifact),
+    },
+    load: (state) => artifacts.load(state.artifacts),
+    reset: () => artifacts.reset(),
+  };
+};
