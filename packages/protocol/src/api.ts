@@ -5,7 +5,7 @@ import { Focus } from './focus.js';
 import { AgentId, ArtifactKindId, BranchName, RepoName, RoleId, ToolId, VersionNumber } from './ids.js';
 import { PermissionDecision } from './permission.js';
 import { Post, Step } from './post.js';
-import { Task } from './task.js';
+import { Task, TaskId } from './task.js';
 import { Autonomy, Budget, Workspace, WorkspaceMode, WorkspaceSummary } from './workspace.js';
 
 /** `GET /api/health` */
@@ -66,6 +66,8 @@ export const SendMessageRequest = z
   .object({
     text: z.string().trim().max(100_000),
     focus: Focus.optional(),
+    /** The task the user was looking at in an orchestrated workspace. */
+    about: TaskId.optional(),
     images: z.array(z.object({ type: ImageType, data: z.base64().max(MAX_IMAGE_BASE64) })).max(MAX_IMAGES).default([]),
   })
   .refine((request) => request.text.length > 0 || request.images.length > 0, 'Write a message or add an image.');

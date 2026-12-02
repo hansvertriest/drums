@@ -45,6 +45,8 @@ export const MessagePost = Base.extend({
   images: z.array(ImageName).optional(),
   /** What the user was looking at, so the thread can still say what "this" meant. */
   focus: Focus.optional(),
+  /** The task the user was looking at, in an orchestrated workspace. */
+  about: TaskId.optional(),
 });
 
 /** What Send delivered, as the thread shows it. */

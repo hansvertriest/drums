@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PermissionRequest, Post, Step } from '@drums/protocol';
+import type { AgentId, PermissionRequest, Post, Step } from '@drums/protocol';
 import { computed, nextTick, ref, watch } from 'vue';
 import { renderMarkdown } from '../../markdown';
 import { useAgents } from '../../stores/agents';
@@ -8,6 +8,8 @@ import { useUi } from '../../stores/ui';
 import PermissionRow from './PermissionRow.vue';
 import PostCard from './PostCard.vue';
 
+/** Whose thread: the open agent tab unless given. */
+const props = defineProps<{ agent?: AgentId | undefined }>();
 const threads = useThreads();
 const agents = useAgents();
 const ui = useUi();
@@ -20,7 +22,7 @@ type Item =
 
 /** Posts and steps by time. What the agent says and does only with Steps on; errors and permission requests always need the user. */
 const items = computed<Item[]>(() => {
-  const agent = agents.current?.id;
+  const agent = props.agent ?? agents.current?.id;
   const posts: Item[] = threads.posts.filter((p) => p.agent === agent).map((post) => ({ key: `p${post.seq}`, at: post.at, post }));
   const steps: Item[] = threads.steps
     .filter((s) => s.agent === agent && (s.kind === 'error' || ui.showSteps))

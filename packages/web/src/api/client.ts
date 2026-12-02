@@ -57,8 +57,8 @@ export const api = {
   workspace: (ws: string) => request(workspacePath(ws), WorkspaceState),
   updateWorkspace: (ws: string, body: UpdateWorkspaceRequest) => request(workspacePath(ws), Workspace, withBody('PATCH', body)),
   addAgent: (ws: string, instruction: string) => request(`${workspacePath(ws)}/agents`, Agent, withBody('POST', { instruction })),
-  sendMessage: (ws: string, agent: string, text: string, focus?: Focus, images: Array<{ type: ImageType; data: string }> = []) =>
-    request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/messages`, undefined, withBody('POST', { text, focus, ...(images.length > 0 ? { images } : {}) })),
+  sendMessage: (ws: string, agent: string, text: string, focus?: Focus, images: Array<{ type: ImageType; data: string }> = [], about?: string) =>
+    request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/messages`, undefined, withBody('POST', { text, focus, ...(about ? { about } : {}), ...(images.length > 0 ? { images } : {}) })),
   imageUrl: (ws: string, name: string) => `${workspacePath(ws)}/images/${encodeURIComponent(name)}`,
   stop: (ws: string, agent: string) =>
     request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/stop`, undefined, { method: 'POST' }),

@@ -10,7 +10,7 @@ import type { AgentBackend } from '../ports/agent-backend.js';
 import type { Clock } from '../ports/clock.js';
 import type { Ids } from '../ports/ids.js';
 import type { RolePicker } from '../ports/role-picker.js';
-import type { ImageStore, PostStore, TurnStore, WorkspaceStore } from '../ports/store.js';
+import type { ImageStore, PostStore, TaskStore, TurnStore, WorkspaceStore } from '../ports/store.js';
 import type { PostService } from '../posts/post-service.js';
 import { pickOneRole } from '../roles/pick-role.js';
 import type { RoleRegistry } from '../roles/registry.js';
@@ -44,7 +44,7 @@ export interface AgentService {
   /** Add agent: drums picks the role from the instruction. */
   add(workspace: WorkspaceId, instruction: string): Promise<Agent>;
   /** A message from the composer: it shows in the thread and goes to the agent. Refused while the agent runs. */
-  send(workspace: WorkspaceId, agent: AgentId, text: string, focus?: Focus, images?: PastedImage[]): Promise<void>;
+  send(workspace: WorkspaceId, agent: AgentId, text: string, focus?: Focus, images?: PastedImage[], about?: TaskId): Promise<void>;
   /** Holds these agents for a `deliver`, all or none: refused if any of them runs, so nothing is half sent. */
   reserve(workspace: WorkspaceId, agents: AgentId[]): Promise<void>;
   release(agents: AgentId[]): void;
@@ -84,7 +84,7 @@ export interface AgentService {
 }
 
 export interface AgentServiceDeps {
-  store: WorkspaceStore & PostStore & ImageStore & TurnStore;
+  store: WorkspaceStore & PostStore & ImageStore & TurnStore & Pick<TaskStore, 'getTask'>;
   backend: AgentBackend;
   events: EventBus;
   clock: Clock;
@@ -208,15 +208,17 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const pick = await pickOneRole({ picker: rolePicker, roles, fallback: firstRole }, { instruction, overview: view, hasRepos });
       return service.start(workspace, pick.role, pick.instruction);
     },
-    async send(workspace, id, text, focus, images = []) {
+    async send(workspace, id, text, focus, images = [], about) {
       const agent = await records.findOpen(workspace, id);
       claims.claim(agent);
       const message = await claims.whilePreparing(id, async () => {
         await handover.reset(workspace);
         await deps.orchestration().userSpoke(workspace);
-        const block = focus && focusBlock(focus, await artifacts.get(workspace, focus.artifact), await service.namer(workspace));
+        const task = about ? await store.getTask(workspace, about) : undefined;
+        if (about && !task) throw new NotFoundError(`No task ${about}.`);
+        const block = focusBlock(focus, focus && (await artifacts.get(workspace, focus.artifact)), await service.namer(workspace), task);
         const saved = await savePastedImages(store, ids, workspace, images);
-        await posts.add(workspace, id, { kind: 'message', text, ...(focus ? { focus } : {}), ...(saved.length > 0 ? { images: saved.map(({ name }) => name) } : {}) });
+        await posts.add(workspace, id, { kind: 'message', text, ...(focus ? { focus } : {}), ...(about ? { about } : {}), ...(saved.length > 0 ? { images: saved.map(({ name }) => name) } : {}) });
         return `${block ? `${block}\n` : ''}${text}${imagesBlock(saved)}`;
       });
       await sessions.deliver(workspace, id, message);

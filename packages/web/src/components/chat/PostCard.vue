@@ -7,19 +7,10 @@ import { useArtifacts } from '../../stores/artifacts';
 import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import { shortTime } from '../../time';
+import LogLine from '../orchestration/LogLine.vue';
 
 defineProps<{ post: Post }>();
 
-/** A task line reads as a log entry. The full task log comes with M12. */
-const TASK_EVENT = {
-  delegated: 'Delegated',
-  received: 'Working on',
-  done: 'Done:',
-  failed: 'Failed:',
-  waiting: 'Waiting:',
-  retried: 'Retried:',
-  cancelled: 'Cancelled:',
-} as const;
 
 const agents = useAgents();
 const workspaces = useWorkspaces();
@@ -76,15 +67,7 @@ const show = (artifact: string, version?: number) => {
     <div class="md" v-html="renderMarkdown(post.instruction)" />
   </article>
 
-  <p v-else-if="post.kind === 'task'" class="task-line">
-    <time>{{ shortTime(post.at) }}</time>
-    <span>{{ TASK_EVENT[post.event] }} {{ post.task }} “{{ post.title }}” · {{ post.role }}</span>
-  </p>
-
-  <p v-else-if="post.kind === 'decision'" class="task-line">
-    <time>{{ shortTime(post.at) }}</time>
-    <span>Decided: {{ post.decision }}<template v-if="post.task"> ({{ post.task }})</template> — {{ post.reason }}</span>
-  </p>
+  <LogLine v-else-if="post.kind === 'task' || post.kind === 'decision'" :post="post" />
 
   <article v-else class="post">
     <p class="by">{{ agents.nameOf(post.agent) }} · {{ shortTime(post.at) }}</p>
@@ -216,12 +199,5 @@ h3 {
   margin-left: auto;
   font-weight: 500;
   color: var(--accent);
-}
-.task-line {
-  display: flex;
-  gap: 8px;
-  margin: 2px 0;
-  color: var(--muted);
-  font-size: 12.5px;
 }
 </style>

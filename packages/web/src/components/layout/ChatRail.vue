@@ -6,8 +6,11 @@ import AgentTabs from '../chat/AgentTabs.vue';
 import Composer from '../chat/Composer.vue';
 import Thread from '../chat/Thread.vue';
 import WorkspaceHeading from './WorkspaceHeading.vue';
+import OrchestratorRail from '../orchestration/OrchestratorRail.vue';
+import { useOrchestration } from '../../stores/orchestration';
 
 const ui = useUi();
+const orchestration = useOrchestration();
 const rail = ref<HTMLElement>();
 const resize = useRailResize(rail);
 const { dragging } = resize;
@@ -16,9 +19,13 @@ const { dragging } = resize;
 <template>
   <section ref="rail" class="rail" aria-label="Chat">
     <WorkspaceHeading />
-    <AgentTabs />
-    <Thread />
-    <Composer />
+    <!-- The only place the rail depends on the mode. -->
+    <OrchestratorRail v-if="orchestration.orchestrated" />
+    <template v-else>
+      <AgentTabs />
+      <Thread />
+      <Composer />
+    </template>
     <div
       class="resize"
       :class="{ dragging }"

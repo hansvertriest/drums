@@ -1,11 +1,17 @@
-import type { Artifact, Focus } from '@drums/protocol';
+import type { Artifact, Focus, Task } from '@drums/protocol';
 import { NotFoundError } from '../errors.js';
 import { escapeXml } from '../text/escape-xml.js';
 
 type NameOf = (agent: string) => string;
 
-/** Turns a Focus into the block sent in front of the user's text (spec §4.2). Refuses a version that doesn't exist. */
-export function focusBlock(focus: Focus, artifact: Artifact, nameOf: NameOf): string {
+/** What the user looks at, as the block sent in front of their text (spec §4.2): an artifact version, a task, or both. */
+export function focusBlock(focus: Focus | undefined, artifact: Artifact | undefined, nameOf: NameOf, task?: Task): string | undefined {
+  const lines = [...(focus && artifact ? [artifactLine(focus, artifact, nameOf)] : []), ...(task ? [`  task: ${task.id} "${escapeXml(task.title)}", ${task.status}`] : [])];
+  return lines.length > 0 ? ['<drums-focus>', ...lines, '</drums-focus>'].join('\n') : undefined;
+}
+
+/** Refuses a version that doesn't exist. */
+function artifactLine(focus: Focus, artifact: Artifact, nameOf: NameOf): string {
   const viewing = artifact.versions.find((v) => v.version === focus.version);
   const latest = artifact.versions.at(-1);
   if (!viewing || !latest) throw new NotFoundError(`Artifact ${focus.artifact} has no version ${focus.version}.`);
@@ -13,9 +19,5 @@ export function focusBlock(focus: Focus, artifact: Artifact, nameOf: NameOf): st
     viewing === latest
       ? `latest, by ${nameOf(viewing.by)}`
       : `by ${nameOf(viewing.by)}; the latest is v${latest.version}, by ${nameOf(latest.by)}`;
-  return [
-    '<drums-focus>',
-    `  artifact: ${artifact.id} "${escapeXml(artifact.title)}", viewing v${viewing.version} (${escapeXml(where)})`,
-    '</drums-focus>',
-  ].join('\n');
+  return `  artifact: ${artifact.id} "${escapeXml(artifact.title)}", viewing v${viewing.version} (${escapeXml(where)})`;
 }

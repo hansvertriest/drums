@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AgentId, TaskId } from '@drums/protocol';
 import { computed, nextTick, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { usePastedImages } from '../../composables/usePastedImages';
@@ -8,6 +9,10 @@ import { useThreads } from '../../stores/threads';
 import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import FocusChip from './FocusChip.vue';
+import { useTasks } from '../../stores/tasks';
+
+/** `to`: always this agent, whatever tab is open (the orchestrator). `about`: the task on screen, sent along. */
+const props = defineProps<{ to?: AgentId | undefined; about?: TaskId | undefined }>();
 
 const workspaces = useWorkspaces();
 const agents = useAgents();
@@ -18,7 +23,9 @@ const text = ref('');
 const field = ref<HTMLTextAreaElement>();
 const { images, paste, remove, take } = usePastedImages((message) => ui.report(message));
 
-const agent = computed(() => agents.current);
+const tasks = useTasks();
+const agent = computed(() => (props.to ? agents.agents.find((a) => a.id === props.to) : agents.current));
+const aboutTask = computed(() => tasks.tasks.find((task) => task.id === props.about));
 const running = computed(() => agent.value?.status === 'running');
 /** Its turn waits on an allow or a deny: nothing can be sent, but it can be stopped. */
 const asking = computed(() => threads.permissions.some((request) => request.agent === agent.value?.id && request.status === 'pending'));
@@ -50,7 +57,7 @@ const send = async () => {
   const { upload, restore } = take();
   text.value = '';
   try {
-    await api.sendMessage(workspaces.currentId, agent.value!.id, message, focus.focus, upload);
+    await api.sendMessage(workspaces.currentId, agent.value!.id, message, focus.focus, upload, props.about);
   } catch (error) {
     text.value = message;
     restore();
@@ -68,6 +75,7 @@ const stop = () => {
     <div v-if="busy" class="working">
       <span>● {{ asking ? 'Waiting for your answer' : working }}</span>
     </div>
+    <p v-if="props.to && agent" class="to">To: {{ agent.name }}<template v-if="aboutTask"> · about {{ aboutTask.id }} “{{ aboutTask.title }}”</template></p>
     <FocusChip />
     <div v-if="images.length > 0" class="images">
       <span v-for="(image, i) in images" :key="image.id" class="image">
@@ -114,6 +122,11 @@ const stop = () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.to {
+  margin: 0 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .images {
   display: flex;
