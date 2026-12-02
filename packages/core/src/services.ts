@@ -17,7 +17,7 @@ import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
 import type { Store } from './ports/store.js';
-import { createTaskService, type TaskService } from './orchestration/index.js';
+import { createAgentRunner, createOrchestrator, createTaskService, type Orchestrator, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
@@ -58,6 +58,8 @@ export interface Services {
   workspaces: WorkspaceService;
   code: CodeService;
   tasks: TaskService;
+  /** Delegation: tasks handed to fresh sub-agents, and their results back to the delegating agent. */
+  orchestrator: Orchestrator;
   /** The metrics read model. */
   tracking: TrackingService;
   /** Each role's approach: the built-in one or a saved override. */
@@ -82,7 +84,8 @@ export function createServices(deps: ServiceDeps): Services {
     posts,
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
-  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code });
+  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator });
+  const orchestrator = createOrchestrator({ tasks, runner: createAgentRunner(agents, store), posts, roles, events });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
@@ -97,7 +100,9 @@ export function createServices(deps: ServiceDeps): Services {
     tasks,
     tracking,
     rolePrompts,
+    orchestrator,
     async close() {
+      orchestrator.close();
       agents.closeAll();
       tracking.close();
       await sessions.close();

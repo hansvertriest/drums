@@ -3,10 +3,12 @@ import { artifactCreateTool } from './artifact-create.js';
 import { artifactListTool } from './artifact-list.js';
 import { artifactReadTool } from './artifact-read.js';
 import { artifactUpdateTool } from './artifact-update.js';
+import { delegateTool } from './delegate.js';
 import { feedTool } from './feed.js';
 import { handoverTool } from './handover.js';
 import { impactTool } from './impact.js';
 import { postTool } from './post.js';
+import { reportBackTool } from './report-back.js';
 import { requestInputTool } from './request-input.js';
 import type { ToolDefinition } from './tool-definition.js';
 
@@ -21,6 +23,8 @@ export const tools: readonly ToolDefinition[] = [
   handoverTool,
   feedTool,
   impactTool,
+  delegateTool,
+  reportBackTool,
 ];
 
 export type ToolRegistry = Registry<ToolDefinition>;

@@ -1,4 +1,4 @@
-import type { Agent, AgentId, Focus, NudgeCounts, PermissionDecision, RoleId, WorkspaceId } from '@drums/protocol';
+import type { Agent, AgentId, Focus, NudgeCounts, PermissionDecision, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import type { EventBus } from '../events/event-bus.js';
@@ -24,11 +24,20 @@ import { createAgentRecords, refuseIfArchived } from './agent-records.js';
 import { createAgentSessions } from './agent-sessions.js';
 import { createEndOfTurn } from './turn-checks/end-of-turn.js';
 import type { TurnCheckRegistry } from './turn-checks/registry.js';
+import type { TurnCheckServices } from './turn-checks/turn-check.js';
 import type { RolePromptService } from '../roles/role-prompt-service.js';
+
+/** What ties an agent started for a task to it: the task, and the agent that delegated it. */
+export interface TaskLink {
+  task: TaskId;
+  parent: AgentId;
+}
 
 export interface AgentService {
   /** Adds an agent of this role to the workspace and gives it its first message, after an overview. */
   start(workspace: WorkspaceId, role: RoleId, instruction: string): Promise<Agent>;
+  /** Starts a fresh agent for a task, linked to it and to the agent that delegated it. */
+  startForTask(workspace: WorkspaceId, role: RoleId, opening: AgentOpening, link: TaskLink): Promise<{ agent: Agent; delivered: boolean }>;
   /** A line in this agent's thread about something that went wrong around it. */
   reportError(workspace: WorkspaceId, agent: AgentId, text: string): Promise<void>;
   /** Add agent: drums picks the role from the instruction. */
@@ -83,6 +92,8 @@ export interface AgentServiceDeps {
   rolePrompts: Pick<RolePromptService, 'current' | 'resolve'>;
   /** Supplied lazily: the code service is made after this one. */
   code: () => CodeService;
+  /** Supplied lazily, like `code`: delegation for the tools, and whether a task agent reported back. */
+  orchestration: () => ToolServices['orchestration'] & TurnCheckServices['tasks'];
   /** What Add agent falls back on when the picker returns nothing usable. */
   firstRole: RoleId;
 }
@@ -92,7 +103,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const records = createAgentRecords({ store, events, clock });
   const claims = createAgentClaims();
   const permissions = createAgentPermissions({ store, events, clock });
-  const endOfTurn = createEndOfTurn({ checks: turnChecks, store, clock, roles, posts, records, services: () => ({ code: deps.code() }) });
+  const endOfTurn = createEndOfTurn({ checks: turnChecks, store, clock, roles, posts, records, services: () => ({ code: deps.code(), tasks: deps.orchestration() }) });
   const sessions = createAgentSessions({
     backend,
     clock,
@@ -111,7 +122,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         workspace,
         agent: agent.id,
         ...(role.defaultArtifactKind ? { defaultArtifactKind: role.defaultArtifactKind } : {}),
-        services: { posts, artifacts, agents: service, code: lazyCode },
+        services: { posts, artifacts, agents: service, code: lazyCode, orchestration: lazyOrchestration },
       };
       return {
         cwd: store.workspacePath(workspace),
@@ -124,17 +135,21 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const lazyCode: ToolServices['code'] = {
     impact: (...args) => deps.code().impact(...args),
   };
+  const lazyOrchestration: ToolServices['orchestration'] = {
+    delegate: (...args) => deps.orchestration().delegate(...args),
+    report: (...args) => deps.orchestration().report(...args),
+  };
   const overview = (workspace: WorkspaceId, reader?: AgentId) =>
     workspaceOverview({ store, artifacts, posts, roles, code: deps.code }, workspace, reader);
 
   /** The agent is new, so the overview goes in front of what it is told. */
-  const startAgent = async (workspace: WorkspaceId, roleId: RoleId, { post, text }: AgentOpening) => {
+  const startAgent = async (workspace: WorkspaceId, roleId: RoleId, { post, text }: AgentOpening, link?: TaskLink) => {
     const role = roles.get(roleId);
     const id = ids.next();
     const promptVersion = await rolePrompts.current(role.id);
     const added = await store.updateWorkspace(workspace, (w) => ({
       ...w,
-      agents: [...w.agents, { id, role: role.id, name: uniqueAgentName(role.name, w.agents), status: 'idle', promptVersion }],
+      agents: [...w.agents, { id, role: role.id, name: uniqueAgentName(role.name, w.agents), status: 'idle', promptVersion, ...link }],
     }));
     const agent = added.agents.find((a) => a.id === id) as Agent;
     claims.add(id);
@@ -153,6 +168,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const { agent } = await startAgent(workspace, roleId, { post: { kind: 'message', text: instruction }, text: instruction });
       return agent;
     },
+    startForTask: (workspace, roleId, opening, link) => startAgent(workspace, roleId, opening, link),
     reportError: (workspace, agent, text) => records.addError(workspace, agent, text),
     async add(workspace, instruction) {
       const [view, found] = await Promise.all([overview(workspace), store.getWorkspace(workspace)]);

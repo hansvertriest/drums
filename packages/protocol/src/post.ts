@@ -3,7 +3,8 @@ import { ImageName } from './image.js';
 import { Answer } from './artifact.js';
 import { CheckpointRepo } from './branch-map.js';
 import { Focus } from './focus.js';
-import { AgentId, ArtifactId, RepoName, VersionNumber } from './ids.js';
+import { AgentId, ArtifactId, RepoName, RoleId, VersionNumber } from './ids.js';
+import { TaskId } from './task.js';
 
 const Base = z.object({
   /** Position in the workspace's feed: `posts/0007.json`. */
@@ -72,8 +73,23 @@ export const HandoverPost = Base.extend({
 });
 export type HandoverPost = z.infer<typeof HandoverPost>;
 
+/**
+ * A line in the task log. In the delegating agent's thread: `delegated`, and then what became of it.
+ * In the sub-agent's thread: `received`, with the instruction as `text`.
+ */
+export const TaskPost = Base.extend({
+  kind: z.literal('task'),
+  task: TaskId,
+  event: z.enum(['delegated', 'received', 'done', 'failed', 'waiting', 'retried', 'cancelled']),
+  title: z.string(),
+  role: RoleId,
+  /** The instruction, the result or the failure, when there is one. */
+  text: z.string().optional(),
+});
+export type TaskPost = z.infer<typeof TaskPost>;
+
 /** A thread entry. */
-export const Post = z.discriminatedUnion('kind', [NotePost, VersionPost, CheckpointPost, MessagePost, FeedbackPost, HandoverPost]);
+export const Post = z.discriminatedUnion('kind', [NotePost, VersionPost, CheckpointPost, MessagePost, FeedbackPost, HandoverPost, TaskPost]);
 export type Post = z.infer<typeof Post>;
 
 /** A post before the store gives it its place in the feed. */

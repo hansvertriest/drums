@@ -1,4 +1,4 @@
-import type { AgentId, ArtifactKindId, RoleId, ToolId, WorkspaceId } from '@drums/protocol';
+import type { AgentId, ArtifactKindId, RoleId, Task, ToolId, WorkspaceId } from '@drums/protocol';
 import type { z } from 'zod';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
@@ -17,6 +17,11 @@ export interface ToolServices {
     namer(workspace: WorkspaceId): Promise<(agent: AgentId) => string>;
   };
   code: Pick<CodeService, 'impact'>;
+  /** Delegating tasks and reporting on them. Defined here, implemented by `orchestration/`, so tools don't depend on it. */
+  orchestration: {
+    delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string }): Promise<Task>;
+    report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void>;
+  };
 }
 
 /** Knows the calling agent, so attribution is automatic. */

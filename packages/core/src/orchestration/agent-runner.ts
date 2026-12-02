@@ -1,0 +1,35 @@
+import type { Agent, AgentId, RoleId, WorkspaceId } from '@drums/protocol';
+import { ConflictError } from '../errors.js';
+import type { AgentOpening, AgentService, TaskLink } from '../agents/index.js';
+import type { WorkspaceStore } from '../ports/store.js';
+
+/** `busy`: it runs or is held, so try again when it stops. `failed`: its session could not take it (an error step says why). */
+export type Delivery = 'delivered' | 'busy' | 'failed';
+
+/** All orchestration may do to agents. It learns what they do only from events. */
+export interface AgentRunner {
+  startForTask(workspace: WorkspaceId, role: RoleId, opening: AgentOpening, link: TaskLink): Promise<Agent>;
+  deliver(workspace: WorkspaceId, agent: AgentId, text: string): Promise<Delivery>;
+  find(workspace: WorkspaceId, agent: AgentId): Promise<Agent | undefined>;
+  close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  reportError(workspace: WorkspaceId, agent: AgentId, text: string): Promise<void>;
+}
+
+/** `AgentRunner` over the agent service: the one place orchestration touches it. */
+export function createAgentRunner(agents: AgentService, store: Pick<WorkspaceStore, 'getWorkspace'>): AgentRunner {
+  return {
+    startForTask: async (workspace, role, opening, link) => (await agents.startForTask(workspace, role, opening, link)).agent,
+    async deliver(workspace, agent, text) {
+      try {
+        await agents.reserve(workspace, [agent]);
+      } catch (error) {
+        if (error instanceof ConflictError) return 'busy';
+        throw error;
+      }
+      return (await agents.deliver(workspace, agent, text)) ? 'delivered' : 'failed';
+    },
+    find: async (workspace, agent) => (await store.getWorkspace(workspace))?.agents.find((a) => a.id === agent),
+    close: (workspace, agent) => agents.close(workspace, agent),
+    reportError: (workspace, agent, text) => agents.reportError(workspace, agent, text),
+  };
+}

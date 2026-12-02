@@ -1,4 +1,4 @@
-import type { Agent, Post, Workspace } from '@drums/protocol';
+import type { Agent, AgentId, Post, Workspace, WorkspaceId } from '@drums/protocol';
 import type { CodeService } from '../../code/code-service.js';
 import type { RoleDefinition } from '../../roles/role-definition.js';
 
@@ -16,6 +16,8 @@ export interface EndedTurn {
 /** What checks may call. Services only, as with tools. */
 export interface TurnCheckServices {
   code: Pick<CodeService, 'uncommitted'>;
+  /** Whether an agent working on a task reported back this turn. */
+  tasks: { hasReported(workspace: WorkspaceId, agent: AgentId): boolean };
 }
 
 /**
