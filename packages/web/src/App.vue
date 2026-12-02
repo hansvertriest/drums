@@ -11,20 +11,35 @@ import PhoneTabs from './components/layout/PhoneTabs.vue';
 import PhoneTopBar from './components/layout/PhoneTopBar.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
+import SettingsPage from './components/settings/SettingsPage.vue';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
-import { useUi } from './stores/ui';
+import { DISCARD, useRolePrompts } from './stores/role-prompts';
+import { SETTINGS_HASH, isSettingsHash, useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
 
 const workspaces = useWorkspaces();
 const ui = useUi();
+const rolePrompts = useRolePrompts();
 useKeyboardViewport();
+
+/** The page follows the hash: `#/settings/roles` or a workspace's `#/w/<id>`. */
+const onHash = () => {
+  const settings = isSettingsHash(window.location.hash);
+  if (ui.page === 'settings' && !settings && rolePrompts.dirty && !window.confirm(DISCARD)) {
+    window.location.hash = SETTINGS_HASH;
+    return;
+  }
+  ui.page = settings ? 'settings' : 'workspace';
+  const id = /^#\/w\/(.+)$/.exec(window.location.hash)?.[1];
+  if (!settings && id && id !== workspaces.currentId) void workspaces.open(id).catch(ui.report);
+};
 
 /** Never while typing: `\\` is a character there. */
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null);
 
 const onKey = (event: KeyboardEvent) => {
-  if (event.key !== '\\' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || !workspaces.current) return;
+  if (ui.page !== 'workspace' || event.key !== '\\' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || !workspaces.current) return;
   event.preventDefault();
   ui.toggleRail();
 };
@@ -36,10 +51,12 @@ const onVisible = () => {
 
 onMounted(() => {
   window.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVisible);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
+  window.removeEventListener('hashchange', onHash);
   document.removeEventListener('visibilitychange', onVisible);
 });
 </script>
@@ -47,19 +64,22 @@ onBeforeUnmount(() => {
 <template>
   <div class="app" :style="ui.keyboardHeight === undefined ? undefined : { height: `${ui.keyboardHeight}px` }">
     <WorkspaceStrip />
-    <PhoneTopBar />
-    <div class="body" :class="{ 'no-chat': !ui.booting && !workspaces.current, collapsed: ui.railCollapsed }" :style="{ '--rail-width': `${ui.railWidth}px` }" :data-tab="ui.phoneTab">
-      <template v-if="ui.booting">
-        <section class="rail" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></section>
-        <main class="stage" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
-      </template>
-      <template v-else>
-        <ChatRail v-if="workspaces.current" />
-        <ArtifactStage />
-      </template>
-    </div>
-    <PhoneTabs v-if="workspaces.current && !ui.booting && ui.keyboardHeight === undefined" />
-    <ChatFab v-if="workspaces.current && !ui.booting && ui.railCollapsed" />
+    <SettingsPage v-if="ui.page === 'settings'" />
+    <template v-else>
+      <PhoneTopBar />
+      <div class="body" :class="{ 'no-chat': !ui.booting && !workspaces.current, collapsed: ui.railCollapsed }" :style="{ '--rail-width': `${ui.railWidth}px` }" :data-tab="ui.phoneTab">
+        <template v-if="ui.booting">
+          <section class="rail" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></section>
+          <main class="stage" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
+        </template>
+        <template v-else>
+          <ChatRail v-if="workspaces.current" />
+          <ArtifactStage />
+        </template>
+      </div>
+      <PhoneTabs v-if="workspaces.current && !ui.booting && ui.keyboardHeight === undefined" />
+      <ChatFab v-if="workspaces.current && !ui.booting && ui.railCollapsed" />
+    </template>
     <WorkspaceDetails v-if="ui.detailsOpen && workspaces.current" />
     <SendPopover v-if="ui.sendOpen && workspaces.current" />
     <NewWorkspace v-if="ui.newWorkspaceOpen" />

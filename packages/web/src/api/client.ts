@@ -5,6 +5,10 @@ import {
   Artifact,
   MapState,
   ProjectList,
+  RolePrompt,
+  RolePromptList,
+  RolePromptText,
+  RolePromptVersions,
   VersionResponse,
   WorkspaceList,
   WorkspaceState,
@@ -41,6 +45,7 @@ const withBody = (method: string, body: unknown): RequestInit => ({
 });
 
 const workspacePath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+const rolePath = (role: string) => `/api/roles/${encodeURIComponent(role)}`;
 
 /** The typed client for the HTTP API. Everything it returns went through the protocol's schemas. */
 export const api = {
@@ -69,4 +74,9 @@ export const api = {
     request<void>(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/permissions/${encodeURIComponent(id)}`, undefined, withBody('POST', { decision })),
   send: (ws: string, body: { overall?: string | undefined; to?: string | undefined }) =>
     request<void>(`${workspacePath(ws)}/send`, undefined, withBody('POST', body)),
+  roles: () => request('/api/roles', RolePromptList),
+  roleVersions: (role: string) => request(`${rolePath(role)}/versions`, RolePromptVersions),
+  roleVersion: (role: string, version: number) => request(`${rolePath(role)}/versions/${version}`, RolePromptText),
+  saveRole: (role: string, approach: string) => request(rolePath(role), RolePrompt, withBody('PUT', { approach })),
+  resetRole: (role: string) => request(`${rolePath(role)}/reset`, RolePrompt, { method: 'POST' }),
 };

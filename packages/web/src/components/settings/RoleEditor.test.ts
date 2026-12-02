@@ -1,0 +1,109 @@
+import type { RolePrompt } from '@drums/protocol';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useRolePrompts } from '../../stores/role-prompts';
+import { useUi } from '../../stores/ui';
+import RoleEditor from './RoleEditor.vue';
+
+const coder = (over: Partial<RolePrompt> = {}): RolePrompt => ({ id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '# The artifact contract', ...over });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+let routes: Record<string, () => Response>;
+const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+  const key = `${init?.method ?? 'GET'} ${path}`;
+  const route = routes[key];
+  if (!route) throw new Error(`Unexpected ${key}`);
+  return route();
+});
+
+const setup = async () => {
+  const prompts = useRolePrompts();
+  await prompts.load();
+  const editor = mount(RoleEditor);
+  await flushPromises();
+  const save = () => editor.findAll('button').find((b) => b.text() === 'Save')!;
+  const reset = () => editor.findAll('button').find((b) => b.text() === 'Reset to built-in')!;
+  return { prompts, editor, save, reset };
+};
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  routes = {
+    'GET /api/roles': () => json([coder()]),
+    'GET /api/roles/coder/versions': () => json([]),
+  };
+  fetchMock.mockClear();
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('the role editor', () => {
+  it('enables Save only once the approach changed', async () => {
+    const { editor, save } = await setup();
+    expect(save().attributes('disabled')).toBeDefined();
+    await editor.get('textarea').setValue('Built-in, and more');
+    expect(save().attributes('disabled')).toBeUndefined();
+    await editor.get('textarea').setValue('Built-in');
+    expect(save().attributes('disabled')).toBeDefined();
+  });
+
+  it('saves a new version and shows it as current', async () => {
+    const { editor, save, prompts } = await setup();
+    routes['PUT /api/roles/coder'] = () => json(coder({ version: 1, approach: 'Mine' }));
+    routes['GET /api/roles/coder/versions'] = () => json([{ version: 1, savedAt: '2026-01-01T10:00:00.000Z' }]);
+    await editor.get('textarea').setValue('Mine');
+    await save().trigger('click');
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith('/api/roles/coder', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ approach: 'Mine' }) }));
+    expect(prompts.current?.version).toBe(1);
+    expect(prompts.dirty).toBe(false);
+    expect(editor.text()).toContain('v1');
+    expect(editor.text()).toContain('current');
+  });
+
+  it('resets to the built-in approach only after confirming', async () => {
+    routes['GET /api/roles'] = () => json([coder({ version: 2, approach: 'Mine' })]);
+    routes['POST /api/roles/coder/reset'] = () => json(coder());
+    const { reset, prompts } = await setup();
+    vi.stubGlobal('confirm', () => false);
+    await reset().trigger('click');
+    expect(prompts.current?.version).toBe(2);
+    vi.stubGlobal('confirm', () => true);
+    await reset().trigger('click');
+    await flushPromises();
+    expect(prompts.current?.version).toBe(0);
+    expect(prompts.draft).toBe('Built-in');
+  });
+
+  it('shows a saved version read-only, and restores it as a new one', async () => {
+    routes['GET /api/roles/coder/versions'] = () => json([{ version: 1, savedAt: '2026-01-01T10:00:00.000Z' }]);
+    routes['GET /api/roles/coder/versions/1'] = () => json({ version: 1, approach: 'Old one' });
+    routes['PUT /api/roles/coder'] = () => json(coder({ version: 2, approach: 'Old one' }));
+    const { editor, prompts } = await setup();
+    await editor.findAll('.versions button')[0]!.trigger('click');
+    await flushPromises();
+    expect(editor.get('textarea').attributes('readonly')).toBeDefined();
+    expect((editor.get('textarea').element as HTMLTextAreaElement).value).toBe('Old one');
+    await editor.findAll('button').find((b) => b.text() === 'Restore')!.trigger('click');
+    await flushPromises();
+    expect(prompts.current?.version).toBe(2);
+    expect(prompts.viewing).toBeUndefined();
+  });
+
+  it('shows a refusal', async () => {
+    const { editor, save } = await setup();
+    routes['PUT /api/roles/coder'] = () => json({ error: 'The approach is empty.' }, 400);
+    await editor.get('textarea').setValue('x');
+    await save().trigger('click');
+    await flushPromises();
+    expect(useUi().error).toBe('The approach is empty.');
+  });
+
+  it('keeps the shared blocks read-only, apart from the approach', async () => {
+    const { editor } = await setup();
+    expect(editor.get('details.shared summary').text()).toBe('Shared by every role');
+    expect(editor.get('details.shared pre').text()).toContain('# The artifact contract');
+    expect(editor.findAll('textarea')).toHaveLength(1);
+  });
+});

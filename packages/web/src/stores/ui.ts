@@ -5,6 +5,10 @@ const RAIL_KEY = 'drums.rail';
 const RAIL_WIDTH_KEY = 'drums.rail-width';
 export const RAIL_WIDTH = { default: 360, min: 280, max: 900 };
 
+/** The hash of the settings page for role prompts. Anything else is the workspace view. */
+export const SETTINGS_HASH = '#/settings/roles';
+export const isSettingsHash = (hash: string) => hash.startsWith('#/settings');
+
 const stored = (key: string) => {
   try {
     return localStorage.getItem(key);
@@ -54,6 +58,8 @@ export const useUi = defineStore('ui', () => {
   const booting = ref(false);
   /** The server doesn't answer: an installed app has no address bar to reload from. */
   const offline = ref(false);
+  /** Which page is on screen; follows the URL's hash. */
+  const page = ref<'workspace' | 'settings'>(isSettingsHash(window.location.hash) ? 'settings' : 'workspace');
 
   const report = (cause: unknown) => {
     error.value = cause instanceof Error ? cause.message : String(cause);
@@ -76,6 +82,7 @@ export const useUi = defineStore('ui', () => {
   };
 
   return {
+    page,
     showSteps,
     showChanges,
     newWorkspaceOpen,

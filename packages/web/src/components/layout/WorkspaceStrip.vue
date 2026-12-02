@@ -2,7 +2,7 @@
 import type { WorkspaceSummary } from '@drums/protocol';
 import { computed, ref } from 'vue';
 import { useNews } from '../../stores/news';
-import { useUi } from '../../stores/ui';
+import { SETTINGS_HASH, isSettingsHash, useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import { workspaceName } from '../../composables/useWorkspaceSummary';
 import StatusDot from '../shared/StatusDot.vue';
@@ -24,7 +24,14 @@ const initials = (workspace: WorkspaceSummary) =>
 
 const open = (id: string) => {
   ui.drawerOpen = false;
-  void workspaces.open(id).catch(ui.report);
+  // From the settings page, the address change takes it back, and opens the workspace (see App.vue).
+  if (isSettingsHash(window.location.hash)) window.location.hash = `#/w/${id}`;
+  else void workspaces.open(id).catch(ui.report);
+};
+
+const openSettings = () => {
+  ui.drawerOpen = false;
+  window.location.hash = SETTINGS_HASH;
 };
 </script>
 
@@ -51,6 +58,9 @@ const open = (id: string) => {
         {{ showArchived ? 'Hide archived' : `Archived (${archived.length})` }}
       </button>
     </div>
+    <button class="settings" type="button" :class="{ on: ui.page === 'settings' }" @click="openSettings">
+      <span class="plus" aria-hidden="true">⚙</span>Role prompts
+    </button>
     <button class="new" type="button" @click="(ui.newWorkspaceOpen = true), (ui.drawerOpen = false)">
       <span class="plus" aria-hidden="true">+</span>New workspace
     </button>
@@ -227,7 +237,8 @@ const open = (id: string) => {
   font-size: 12px;
   color: var(--muted);
 }
-.new {
+.new,
+.settings {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -242,7 +253,9 @@ const open = (id: string) => {
   text-align: left;
   white-space: nowrap;
 }
-.new:hover {
+.new:hover,
+.settings:hover,
+.settings.on {
   background: var(--surface-2);
 }
 .plus {
@@ -267,6 +280,9 @@ const open = (id: string) => {
   .item,
   .toggle {
     width: 100%;
+  }
+  .settings {
+    width: auto;
   }
   .new {
     width: auto;

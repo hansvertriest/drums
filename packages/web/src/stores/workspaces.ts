@@ -9,7 +9,7 @@ import { useAgents } from './agents';
 import { useArtifacts } from './artifacts';
 import { recallTabs, rememberTabs } from './last-tabs';
 import { useNews } from './news';
-import { useUi } from './ui';
+import { isSettingsHash, useUi } from './ui';
 
 /** A busy workspace changes many times a second; the strip needs no more than this. */
 const LIST_REFRESH_MS = 250;
@@ -96,7 +96,8 @@ export const useWorkspaces = defineStore('workspaces', () => {
     ui.chatNews = false;
     ui.detailsOpen = false;
     for (const module of live) module.reset?.();
-    window.location.hash = `#/w/${id}`;
+    // The settings page keeps its own address; a workspace opening behind it doesn't take that over.
+    if (!isSettingsHash(window.location.hash)) window.location.hash = `#/w/${id}`;
     unsubscribe = subscribe(id, {
       onEvent(event) {
         for (const missed of inFlight) missed.push(event);
