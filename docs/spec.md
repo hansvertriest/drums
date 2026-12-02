@@ -338,6 +338,7 @@ All state is files, so it is inspectable and survives restarts. Behind the `Stor
   .drums/
     workspace.json            goal, repos, branch, bases, agents (role, session id, status)
     posts/0007.json           the feed (one file per post)
+    turns/0012.json           one per finished agent turn: outcome and usage (tokens, cost)
     artifacts/<id>/meta.json  title, kind, whether it is archived
     artifacts/<id>/v3.html    versions are immutable
     artifacts/<id>/v3.json    author, note, time

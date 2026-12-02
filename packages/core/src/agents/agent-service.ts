@@ -9,7 +9,7 @@ import type { AgentBackend } from '../ports/agent-backend.js';
 import type { Clock } from '../ports/clock.js';
 import type { Ids } from '../ports/ids.js';
 import type { RolePicker } from '../ports/role-picker.js';
-import type { ImageStore, PostStore, WorkspaceStore } from '../ports/store.js';
+import type { ImageStore, PostStore, TurnStore, WorkspaceStore } from '../ports/store.js';
 import type { PostService } from '../posts/post-service.js';
 import { pickOneRole } from '../roles/pick-role.js';
 import type { RoleRegistry } from '../roles/registry.js';
@@ -67,7 +67,7 @@ export interface AgentService {
 }
 
 export interface AgentServiceDeps {
-  store: WorkspaceStore & PostStore & ImageStore;
+  store: WorkspaceStore & PostStore & ImageStore & TurnStore;
   backend: AgentBackend;
   events: EventBus;
   clock: Clock;

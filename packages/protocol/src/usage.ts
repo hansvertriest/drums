@@ -1,0 +1,37 @@
+import { z } from 'zod';
+import { AgentId, RoleId } from './ids.js';
+
+const Count = z.number().int().nonnegative();
+
+/** What one turn cost, as the backend reports it. An estimate, not a bill. */
+export const TurnUsage = z.object({
+  costUsd: z.number().nonnegative(),
+  inputTokens: Count,
+  outputTokens: Count,
+  cacheReadTokens: Count,
+  cacheCreationTokens: Count,
+  durationMs: Count,
+  numTurns: Count,
+});
+export type TurnUsage = z.infer<typeof TurnUsage>;
+
+export const TurnOutcome = z.enum(['success', 'error', 'stopped']);
+export type TurnOutcome = z.infer<typeof TurnOutcome>;
+
+/** One finished turn of one agent: the raw material of every metric. */
+export const TurnRecord = z.object({
+  seq: z.number().int().positive(),
+  agent: AgentId,
+  role: RoleId,
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime(),
+  outcome: TurnOutcome,
+  /** Absent when the backend could not say, e.g. for an interrupted turn. */
+  usage: TurnUsage.optional(),
+  /** The task the agent worked on. Filled from M4 on. */
+  task: z.string().optional(),
+  /** The role prompt version the agent ran with. Filled from M6 on. */
+  promptVersion: z.number().int().nonnegative().optional(),
+});
+export type TurnRecord = z.infer<typeof TurnRecord>;
+export type TurnDraft = Omit<TurnRecord, 'seq'>;

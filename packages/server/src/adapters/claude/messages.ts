@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@drums/core';
+import type { TurnUsage } from '@drums/protocol';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { writtenFiles } from './file-writes.js';
 
@@ -31,20 +32,23 @@ function fromAssistant(message: Extract<SDKMessage, { type: 'assistant' }>, cwd:
   });
 }
 
-function fromResult(message: Extract<SDKMessage, { type: 'result' }>): AgentEvent {
-  if (message.subtype === 'success' && !message.is_error) return { type: 'turn.ended', outcome: 'success' };
+export type Result = Extract<SDKMessage, { type: 'result' }>;
+
+function fromResult(message: Result, usage: TurnUsage | undefined): AgentEvent {
+  const withUsage = usage ? { usage } : {};
+  if (message.subtype === 'success' && !message.is_error) return { type: 'turn.ended', outcome: 'success', ...withUsage };
   const error =
     message.subtype === 'success' ? message.result : message.errors.join('\n') || `The turn ended with ${message.subtype}.`;
-  return { type: 'turn.ended', outcome: 'error', error };
+  return { type: 'turn.ended', outcome: 'error', error, ...withUsage };
 }
 
 /** Everything drums cares about in the SDK's stream. All SDK message shapes stay in this file. */
-export function toAgentEvents(message: SDKMessage, cwd: string): AgentEvent[] {
+export function toAgentEvents(message: SDKMessage, cwd: string, measure?: (result: Result) => TurnUsage | undefined): AgentEvent[] {
   if (message.type === 'system' && message.subtype === 'init') return [{ type: 'session', sessionId: message.session_id }];
   if (message.type === 'system' && message.subtype === 'permission_denied') {
     return [{ type: 'step', tool: 'denied', summary: `${toolName(message.tool_name)}: ${message.decision_reason ?? 'refused by the permission check'}`.slice(0, SUMMARY_LENGTH) }];
   }
   if (message.type === 'assistant') return fromAssistant(message, cwd);
-  if (message.type === 'result') return [fromResult(message)];
+  if (message.type === 'result') return [fromResult(message, measure?.(message))];
   return [];
 }

@@ -9,4 +9,5 @@ export * from './ids.js';
 export * from './image.js';
 export * from './permission.js';
 export * from './post.js';
+export * from './usage.js';
 export * from './workspace.js';

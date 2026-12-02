@@ -3,6 +3,7 @@ import type { AgentEvent, AgentSession } from '@drums/core';
 import { createInputQueue } from './input-queue.js';
 import { toAgentEvents } from './messages.js';
 import type { PermissionGate } from './permission-gate.js';
+import { createUsageMeter } from './usage-meter.js';
 
 export type RunQuery = (io: { prompt: AsyncIterable<SDKUserMessage>; emit(event: AgentEvent): void }) => {
   query: Query;
@@ -20,17 +21,18 @@ function reportedMode(message: SDKMessage) {
  * One long-lived streaming query per agent: `send` starts a turn, a `result` message ends it.
  * Permission requests arrive beside the query's messages, so one queue carries both.
  */
-export function createClaudeSession(run: RunQuery, cwd: string): AgentSession {
+export function createClaudeSession(run: RunQuery, cwd: string, { resumed = false }: { resumed?: boolean } = {}): AgentSession {
   const input = createInputQueue<SDKUserMessage>();
   const output = createInputQueue<AgentEvent>();
   const { query, gate } = run({ prompt: input.iterable, emit: output.push });
+  const meter = createUsageMeter({ resumed });
 
   const pump = async () => {
     try {
       for await (const message of query) {
         const mode = gate && reportedMode(message);
         for (const event of mode ? gate.observeMode(mode) : []) output.push(event);
-        for (const event of toAgentEvents(message, cwd)) output.push(event);
+        for (const event of toAgentEvents(message, cwd, meter.measure)) output.push(event);
       }
       output.close();
     } catch (error) {

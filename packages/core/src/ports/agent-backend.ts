@@ -1,4 +1,4 @@
-import type { PermissionDecision, ToolId } from '@drums/protocol';
+import type { PermissionDecision, ToolId, TurnUsage } from '@drums/protocol';
 import type { z } from 'zod';
 
 /** What a session reports while it runs. */
@@ -15,7 +15,8 @@ export type AgentEvent =
   | { type: 'permission.requested'; id: string; tool: string; title: string; detail: string }
   /** The backend stopped waiting for that answer, because its turn was cancelled. */
   | { type: 'permission.cancelled'; id: string }
-  | { type: 'turn.ended'; outcome: 'success' | 'error'; error?: string };
+  /** `usage` is what this turn alone cost, when the backend can tell. */
+  | { type: 'turn.ended'; outcome: 'success' | 'error'; error?: string; usage?: TurnUsage };
 
 export interface ToolCallResult {
   text: string;

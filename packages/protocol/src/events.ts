@@ -4,6 +4,7 @@ import { AnswerSet, Artifact } from './artifact.js';
 import { AgentId, ArtifactId, RepoName, VersionNumber, WorkspaceId } from './ids.js';
 import { PermissionRequest } from './permission.js';
 import { Post, Step } from './post.js';
+import { TurnRecord } from './usage.js';
 
 export const AgentAddedEvent = z.object({
   type: z.literal('agent.added'),
@@ -33,6 +34,14 @@ export const AgentStepEvent = z.object({
   step: Step,
 });
 export type AgentStepEvent = z.infer<typeof AgentStepEvent>;
+
+/** An agent's turn ended, however it ended, with what it cost. */
+export const AgentTurnEvent = z.object({
+  type: z.literal('agent.turn'),
+  workspace: WorkspaceId,
+  turn: TurnRecord,
+});
+export type AgentTurnEvent = z.infer<typeof AgentTurnEvent>;
 
 export const PostCreatedEvent = z.object({
   type: z.literal('post.created'),
@@ -87,6 +96,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   AgentStatusEvent,
   AgentClosedEvent,
   AgentStepEvent,
+  AgentTurnEvent,
   PostCreatedEvent,
   ArtifactVersionEvent,
   ArtifactArchivedEvent,

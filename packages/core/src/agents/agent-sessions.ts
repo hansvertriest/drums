@@ -6,7 +6,7 @@ import type { AgentClaims } from './agent-claims.js';
 import type { HandoverRequest } from './agent-handover.js';
 import type { AgentPermissions } from './agent-permissions.js';
 import type { AgentRecords } from './agent-records.js';
-import type { EndOfTurn, TurnRecord } from './turn-checks/end-of-turn.js';
+import type { EndOfTurn, TurnInProgress } from './turn-checks/end-of-turn.js';
 
 /** What only exists while the server runs. */
 interface Live {
@@ -24,7 +24,7 @@ interface Live {
   abandoned: boolean;
   /** The message of the turn in progress, to send again if a stored session turns out not to resume. */
   sent?: string;
-  turn: TurnRecord;
+  turn: TurnInProgress;
 }
 
 export interface AgentSessionsDeps {
@@ -47,7 +47,7 @@ export type AgentSessions = ReturnType<typeof createAgentSessions>;
 export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, handOver }: AgentSessionsDeps) {
   const live = new Map<AgentId, Live>();
 
-  const newTurn = (answering: string[] = []): TurnRecord => ({ startedAt: clock.now().toISOString(), writes: [], answering });
+  const newTurn = (answering: string[] = []): TurnInProgress => ({ startedAt: clock.now().toISOString(), writes: [], answering });
 
   const whenRequested = async (workspace: WorkspaceId, agent: AgentId, event: Extract<AgentEvent, { type: 'permission.requested' }>) => {
     const { id, tool, title, detail } = event;
@@ -93,7 +93,19 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     }
   };
 
+  /** Every ended turn is written down exactly once, before anything decides what comes next. */
+  const recordTurn = async (workspace: WorkspaceId, agent: AgentId, state: Live, event: Extract<AgentEvent, { type: 'turn.ended' }>) => {
+    try {
+      const outcome = state.stopping ? 'stopped' : event.outcome;
+      await records.addTurn(workspace, agent, { startedAt: state.turn.startedAt, outcome, usage: event.usage });
+    } catch (error) {
+      // Bookkeeping never gets in the way of the agent's own work.
+      await records.addError(workspace, agent, `Could not record the turn: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   const whenEnded = async (workspace: WorkspaceId, agent: AgentId, state: Live, event: Extract<AgentEvent, { type: 'turn.ended' }>) => {
+    await recordTurn(workspace, agent, state, event);
     if (state.unproven && event.outcome === 'error' && !state.stopping) return startOver(workspace, agent, state);
     state.unproven = false;
     await permissions.expireAll(workspace, agent);

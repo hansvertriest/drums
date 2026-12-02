@@ -104,6 +104,8 @@ export const useWorkspaces = defineStore('workspaces', () => {
     'agent.status': (event) => agents.setStatus(event.agent, event.status),
     'agent.closed': (event) => agents.close(event.agent),
     'agent.step': (event) => threads.addStep(event.step),
+    // Usage is shown by the metrics read model (M13), not from single turns.
+    'agent.turn': () => {},
     'post.created': (event) => {
       if (threads.addPost(event.post) && isAgentPost(event.post)) ui.noteAgentPost();
     },

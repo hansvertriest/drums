@@ -113,7 +113,7 @@ describe('the session', () => {
     expect(events[1]).toEqual({ type: 'text', text: 'Looking' });
     expect(events[2]).toMatchObject({ type: 'step', tool: 'artifact_create' });
     expect((events[2] as { summary: string }).summary.length).toBeLessThanOrEqual(120);
-    expect(events[3]).toEqual({ type: 'turn.ended', outcome: 'success' });
+    expect(events[3]).toMatchObject({ type: 'turn.ended', outcome: 'success' });
   });
 
   it('reports failed turns', async () => {
@@ -121,10 +121,48 @@ describe('the session', () => {
       { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['boom'] },
       { type: 'result', subtype: 'success', is_error: true, result: 'Not logged in' },
     ]);
-    expect(await collect((await backend.start(session)).events)).toEqual([
+    expect(await collect((await backend.start(session)).events)).toMatchObject([
       { type: 'turn.ended', outcome: 'error', error: 'boom' },
       { type: 'turn.ended', outcome: 'error', error: 'Not logged in' },
     ]);
+  });
+
+  /** A result as the SDK sends it in a streaming session: cost and model usage are running totals. */
+  const result = (costUsd: number, tokens: number) => ({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'done',
+    duration_ms: 1500,
+    num_turns: 3,
+    total_cost_usd: costUsd,
+    modelUsage: {
+      big: { inputTokens: tokens, outputTokens: 2 * tokens, cacheReadInputTokens: 3 * tokens, cacheCreationInputTokens: 4 * tokens },
+      small: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+    },
+  });
+
+  it('reports what each turn cost, from the running totals', async () => {
+    const { backend } = start([result(0.5, 100), result(0.75, 150)]);
+    const ended = (await collect((await backend.start(session)).events)).map((e) => (e as { usage?: unknown }).usage);
+    expect(ended).toEqual([
+      { costUsd: 0.5, inputTokens: 101, outputTokens: 201, cacheReadTokens: 300, cacheCreationTokens: 400, durationMs: 1500, numTurns: 3 },
+      { costUsd: 0.25, inputTokens: 50, outputTokens: 100, cacheReadTokens: 150, cacheCreationTokens: 200, durationMs: 1500, numTurns: 3 },
+    ]);
+  });
+
+  it('reports no usage for the first turn of a resumed session, whose totals hold earlier turns', async () => {
+    const { backend } = start([result(2, 1000), result(2.5, 1100)]);
+    const ended = (await collect((await backend.resume('s-1', session)).events)).map((e) => (e as { usage?: { costUsd: number } }).usage);
+    expect(ended[0]).toBeUndefined();
+    expect(ended[1]).toMatchObject({ costUsd: 0.5, inputTokens: 100 });
+  });
+
+  it('reports no usage when the totals went down, and measures from there', async () => {
+    const { backend } = start([result(1, 100), result(0, 0), result(0.25, 10)]);
+    const ended = (await collect((await backend.start(session)).events)).map((e) => (e as { usage?: { costUsd: number } }).usage);
+    expect(ended[1]).toBeUndefined();
+    expect(ended[2]).toMatchObject({ costUsd: 0.25, inputTokens: 10 });
   });
 
   it('keeps the prompt open between turns and streams each message', async () => {

@@ -9,7 +9,7 @@ import type { TurnCheckRegistry } from './registry.js';
 import type { EndedTurn, TurnCheck, TurnCheckServices } from './turn-check.js';
 
 /** What a session remembers about the turn in progress. */
-export interface TurnRecord {
+export interface TurnInProgress {
   startedAt: string;
   writes: string[];
   /** The checks whose nudge this turn answers. Such a turn is never nudged again. */
@@ -46,7 +46,7 @@ export function createEndOfTurn({ checks, store, clock, roles, posts, records, s
   const note = (workspace: WorkspaceId, agent: AgentId, summary: string) =>
     records.addStep(workspace, { kind: 'tool', agent, at: clock.now().toISOString(), tool: 'drums', summary });
 
-  const endedTurn = async (workspace: WorkspaceId, id: AgentId, turn: TurnRecord): Promise<EndedTurn> => {
+  const endedTurn = async (workspace: WorkspaceId, id: AgentId, turn: TurnInProgress): Promise<EndedTurn> => {
     const found = await store.getWorkspace(workspace);
     if (!found) throw new NotFoundError(`No workspace ${workspace}.`);
     const agent = await records.find(workspace, id);
@@ -92,7 +92,7 @@ export function createEndOfTurn({ checks, store, clock, roles, posts, records, s
 
   return {
     /** A turn ended normally. Says what to nudge the agent with, if anything. */
-    async review(workspace: WorkspaceId, agent: AgentId, turn: TurnRecord): Promise<Nudge | undefined> {
+    async review(workspace: WorkspaceId, agent: AgentId, turn: TurnInProgress): Promise<Nudge | undefined> {
       const ended = await endedTurn(workspace, agent, turn);
       if (turn.answering.length > 0) {
         await settle(ended, turn.answering);

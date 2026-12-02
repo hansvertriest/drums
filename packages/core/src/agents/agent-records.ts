@@ -1,8 +1,8 @@
-import type { Agent, AgentId, AgentStatus, StepDraft, Workspace, WorkspaceId } from '@drums/protocol';
+import type { Agent, AgentId, AgentStatus, StepDraft, TurnOutcome, TurnUsage, Workspace, WorkspaceId } from '@drums/protocol';
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { PostStore, WorkspaceStore } from '../ports/store.js';
+import type { PostStore, TurnStore, WorkspaceStore } from '../ports/store.js';
 
 export type AgentRecords = ReturnType<typeof createAgentRecords>;
 
@@ -12,7 +12,7 @@ export function refuseIfArchived(workspace: Workspace | undefined): void {
 }
 
 /** What is stored about an agent, and the events that go with changing it. */
-export function createAgentRecords({ store, events, clock }: { store: WorkspaceStore & PostStore; events: EventBus; clock: Clock }) {
+export function createAgentRecords({ store, events, clock }: { store: WorkspaceStore & PostStore & TurnStore; events: EventBus; clock: Clock }) {
   const patch = (workspace: WorkspaceId, agent: AgentId, change: Partial<Agent>) =>
     store.updateWorkspace(workspace, (w) => ({
       ...w,
@@ -38,6 +38,19 @@ export function createAgentRecords({ store, events, clock }: { store: WorkspaceS
     async setStatus(workspace: WorkspaceId, agent: AgentId, status: AgentStatus) {
       await patch(workspace, agent, { status });
       events.emit({ type: 'agent.status', workspace, agent, status });
+    },
+    /** Writes down a finished turn and announces it. */
+    async addTurn(workspace: WorkspaceId, id: AgentId, ended: { startedAt: string; outcome: TurnOutcome; usage?: TurnUsage | undefined }) {
+      const agent = locate(await store.getWorkspace(workspace), id);
+      const turn = await store.appendTurn(workspace, {
+        agent: id,
+        role: agent.role,
+        startedAt: ended.startedAt,
+        endedAt: clock.now().toISOString(),
+        outcome: ended.outcome,
+        ...(ended.usage ? { usage: ended.usage } : {}),
+      });
+      events.emit({ type: 'agent.turn', workspace, turn });
     },
     find: async (workspace: WorkspaceId, id: AgentId) => locate(await store.getWorkspace(workspace), id),
     /** The door for new work: refuses a closed agent, and every agent of an archived workspace. */

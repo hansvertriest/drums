@@ -115,6 +115,23 @@ describe('posts and steps', () => {
   });
 });
 
+describe('turns', () => {
+  it('stores one numbered file per turn and reads it back through the schema', async () => {
+    const usage = { costUsd: 0.1, inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 5, durationMs: 900, numTurns: 1 };
+    await store.appendTurn('w1', { agent: 'a', role: 'coder', startedAt: at, endedAt: at, outcome: 'success', usage });
+    await store.appendTurn('w1', { agent: 'a', role: 'coder', startedAt: at, endedAt: at, outcome: 'stopped' });
+    expect(existsSync(data('turns', '0002.json'))).toBe(true);
+    expect(await store.listTurns('w1')).toEqual([
+      { seq: 1, agent: 'a', role: 'coder', startedAt: at, endedAt: at, outcome: 'success', usage },
+      { seq: 2, agent: 'a', role: 'coder', startedAt: at, endedAt: at, outcome: 'stopped' },
+    ]);
+  });
+
+  it('is empty for a workspace from before turns were recorded', async () => {
+    expect(await store.listTurns('w1')).toEqual([]);
+  });
+});
+
 describe('artifacts', () => {
   const version = (n: number) => ({ version: n, by: 'a', note: `n${n}`, at });
   const meta = { title: 'T', kind: 'html', createdAt: at };

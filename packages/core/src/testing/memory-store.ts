@@ -2,6 +2,7 @@ import type { Store } from '../ports/store.js';
 import { createMemoryArtifactStore } from './memory-store/artifacts.js';
 import { createMemoryImageStore } from './memory-store/images.js';
 import { createMemoryPostStore } from './memory-store/posts.js';
+import { createMemoryTurnStore } from './memory-store/turns.js';
 import { createMemoryWorkspaceStore } from './memory-store/workspaces.js';
 
 /** The `Store` port without files, for core's tests: one part per concept, spread together. */
@@ -11,5 +12,6 @@ export function createMemoryStore(): Store {
     ...createMemoryPostStore(),
     ...createMemoryArtifactStore(),
     ...createMemoryImageStore(),
+    ...createMemoryTurnStore(),
   };
 }

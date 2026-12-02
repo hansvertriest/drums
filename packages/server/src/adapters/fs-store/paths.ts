@@ -13,6 +13,7 @@ export function createPaths(root: string) {
     workspaceFile: (id: string) => join(data(id), 'workspace.json'),
     posts: (id: string) => join(data(id), 'posts'),
     steps: (id: string) => join(data(id), 'steps'),
+    turns: (id: string) => join(data(id), 'turns'),
     image: (id: string, name: string) => join(data(id), 'images', ImageName.parse(name)),
     artifacts,
     artifact,
