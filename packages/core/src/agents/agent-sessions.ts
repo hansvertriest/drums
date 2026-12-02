@@ -47,6 +47,8 @@ export type AgentSessions = ReturnType<typeof createAgentSessions>;
 /** Running sessions: opening them, following their events, and what those do to the agent's status. */
 export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, handOver }: AgentSessionsDeps) {
   const live = new Map<AgentId, Live>();
+  /** Agents whose next message opens a new session on purpose: it goes after the overview, as after a failed resume. */
+  const fresh = new Set<AgentId>();
 
   const newTurn = (answering: string[] = []): TurnInProgress => ({ startedAt: clock.now().toISOString(), writes: [], answering });
 
@@ -210,6 +212,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       await permissions.expireAll(workspace, id);
       await records.setStatus(workspace, id, 'running');
       const agent = await records.find(workspace, id);
+      if (fresh.delete(id)) text = `${await overview(workspace, id)}\n\n${text}`;
       try {
         await send(await open(workspace, agent), text);
       } catch (error) {
@@ -258,6 +261,16 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       }
       await permissions.settle(workspace, id, decision === 'allow' ? 'allowed' : 'denied');
       await backToWork(workspace, agent);
+    },
+    /** Ends the session; the next message opens a new one and goes after the overview. */
+    startFresh(id: AgentId) {
+      const state = live.get(id);
+      if (state) {
+        state.abandoned = true;
+        state.session.close();
+      }
+      live.delete(id);
+      fresh.add(id);
     },
     /** Ends the session without a word from it. A stored one resumes with the next message. */
     close(id: AgentId) {

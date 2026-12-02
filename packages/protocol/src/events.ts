@@ -4,6 +4,7 @@ import { AnswerSet, Artifact } from './artifact.js';
 import { AgentId, ArtifactId, RepoName, VersionNumber, WorkspaceId } from './ids.js';
 import { PermissionRequest } from './permission.js';
 import { Post, Step } from './post.js';
+import { Decision } from './decision.js';
 import { Task } from './task.js';
 import { TurnRecord } from './usage.js';
 
@@ -58,6 +59,14 @@ export const MetricsChangedEvent = z.object({
   workspace: WorkspaceId,
 });
 export type MetricsChangedEvent = z.infer<typeof MetricsChangedEvent>;
+
+/** The orchestrator logged a decision. */
+export const DecisionAddedEvent = z.object({
+  type: z.literal('decision.added'),
+  workspace: WorkspaceId,
+  decision: Decision,
+});
+export type DecisionAddedEvent = z.infer<typeof DecisionAddedEvent>;
 
 export const PostCreatedEvent = z.object({
   type: z.literal('post.created'),
@@ -115,6 +124,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   AgentTurnEvent,
   TaskChangedEvent,
   MetricsChangedEvent,
+  DecisionAddedEvent,
   PostCreatedEvent,
   ArtifactVersionEvent,
   ArtifactArchivedEvent,

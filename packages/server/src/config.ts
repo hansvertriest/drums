@@ -11,7 +11,7 @@ const ConfigFile = z.object({
   models: z.object({ agent: z.string().min(1).optional(), rolePicker: z.string().min(1).optional() }).optional(),
   /** How long a workspace's code sessions outlast the last reason to keep them. */
   sessionGraceMs: z.number().int().nonnegative().optional(),
-  orchestration: z.object({ maxParallel: z.number().int().positive().optional() }).optional(),
+  orchestration: z.object({ maxParallel: z.number().int().positive().optional(), rolloverTokens: z.number().int().positive().optional() }).optional(),
 });
 
 const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -29,7 +29,8 @@ export interface DrumsConfig {
   models: { agent: string; rolePicker: string };
   sessionGraceMs: number;
   /** How many delegated tasks may run at once per workspace. */
-  orchestration: { maxParallel: number };
+  /** How many delegated tasks may run at once per workspace, and the context size at which the orchestrator starts fresh. */
+  orchestration: { maxParallel: number; rolloverTokens?: number };
   /** Extra hostnames the server answers to, for a proxy in front of it. */
   allowedHosts: string[];
 }
@@ -75,7 +76,10 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
       rolePicker: env.DRUMS_ROLE_PICKER_MODEL ?? file.models?.rolePicker ?? DEFAULT_MODEL,
     },
     sessionGraceMs: overrides.sessionGraceMs ?? file.sessionGraceMs ?? DEFAULT_SESSION_GRACE_MS,
-    orchestration: { maxParallel: positiveInt(env.DRUMS_MAX_PARALLEL) ?? file.orchestration?.maxParallel ?? DEFAULT_MAX_PARALLEL },
+    orchestration: {
+      maxParallel: positiveInt(env.DRUMS_MAX_PARALLEL) ?? file.orchestration?.maxParallel ?? DEFAULT_MAX_PARALLEL,
+      ...(file.orchestration?.rolloverTokens ? { rolloverTokens: file.orchestration.rolloverTokens } : {}),
+    },
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
   };
 }

@@ -88,8 +88,17 @@ export const TaskPost = Base.extend({
 });
 export type TaskPost = z.infer<typeof TaskPost>;
 
+/** A line in the decision log: something the orchestrator decided on its own, and why. */
+export const DecisionPost = Base.extend({
+  kind: z.literal('decision'),
+  decision: z.string(),
+  reason: z.string(),
+  task: TaskId.optional(),
+});
+export type DecisionPost = z.infer<typeof DecisionPost>;
+
 /** A thread entry. */
-export const Post = z.discriminatedUnion('kind', [NotePost, VersionPost, CheckpointPost, MessagePost, FeedbackPost, HandoverPost, TaskPost]);
+export const Post = z.discriminatedUnion('kind', [NotePost, VersionPost, CheckpointPost, MessagePost, FeedbackPost, HandoverPost, TaskPost, DecisionPost]);
 export type Post = z.infer<typeof Post>;
 
 /** A post before the store gives it its place in the feed. */

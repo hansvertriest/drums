@@ -15,6 +15,8 @@ const projects = ref<ProjectList>([]);
 /** Repo name → the base it starts from, for the repos picked. */
 const picked = ref<Record<string, string>>({});
 const branch = ref('');
+/** One orchestrator takes the goal and delegates, instead of agents you guide. */
+const orchestrate = ref(false);
 
 const toggle = (name: string, base: string) => {
   const next = { ...picked.value };
@@ -34,7 +36,7 @@ const start = async () => {
   try {
     const repos = Object.entries(picked.value).map(([name, base]) => ({ name, base }));
     const named = repos.length > 0 && branch.value.trim() ? { branch: branch.value.trim() } : {};
-    await workspaces.create({ goal: goal.value.trim(), repos, ...named });
+    await workspaces.create({ goal: goal.value.trim(), repos, ...named, ...(orchestrate.value ? { mode: 'orchestrated' as const } : {}) });
     ui.newWorkspaceOpen = false;
   } catch (error) {
     ui.report(error);
@@ -63,6 +65,7 @@ const start = async () => {
         <label for="branch">Branch</label>
         <input id="branch" v-model="branch" placeholder="Leave empty and drums names it" />
       </template>
+      <label class="pick orchestrate"><input v-model="orchestrate" type="checkbox" /> Orchestrate: one agent delegates the work</label>
       <div class="acts">
         <button type="button" @click="ui.newWorkspaceOpen = false">Cancel</button>
         <button class="primary" type="submit" :disabled="!goal.trim() || starting">{{ starting ? 'Starting…' : 'Start' }}</button>

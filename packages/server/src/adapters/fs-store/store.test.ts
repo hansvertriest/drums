@@ -159,6 +159,14 @@ describe('tasks', () => {
   });
 });
 
+describe('decisions', () => {
+  it('stores one numbered file per decision, and reads them back', async () => {
+    await store.appendDecision('w1', { agent: 'o', at, decision: 'Split it', reason: 'Parallel', task: 't1' });
+    expect(existsSync(data('decisions', '0001.json'))).toBe(true);
+    expect(await store.listDecisions('w1')).toEqual([{ seq: 1, agent: 'o', at, decision: 'Split it', reason: 'Parallel', task: 't1' }]);
+  });
+});
+
 describe('artifacts', () => {
   const version = (n: number) => ({ version: n, by: 'a', note: `n${n}`, at });
   const meta = { title: 'T', kind: 'html', createdAt: at };

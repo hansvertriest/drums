@@ -16,8 +16,10 @@ export interface OverviewData {
   /** Who reads it. Absent when the agent doesn't exist yet: the role picker gets the overview too. */
   reader?: Agent;
   agents: Agent[];
-  /** The roles this workspace can hand over to. Only for a reader: tool descriptions are static, so it learns them here. */
+  /** The roles the reader can hand over or delegate to. Only for a reader: tool descriptions are static, so it learns them here. */
   roles?: Array<{ id: string; summary: string }>;
+  /** Whether those roles are for `handover` (peer workspaces) or `delegate` (the orchestrator). */
+  rolesFor?: 'handover' | 'delegate';
   artifacts: Artifact[];
   posts: FeedEntry[];
   /** On code: the branch and how far it got. */
@@ -29,7 +31,7 @@ const clip = (text: string, length: number) => (text.length > length ? `${text.s
 const section = (title: string, lines: string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
 
 /** Spec §4.2: pointers, not content. Agents fetch the detail with their tools. Everything here was typed by someone else. */
-export function formatOverview({ goal, reader, agents, roles = [], artifacts, posts, code }: OverviewData): string {
+export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code }: OverviewData): string {
   const nameOf = (id: AgentId) => escapeXml(agents.find((agent) => agent.id === id)?.name ?? id);
   const others = agents.filter((agent) => agent.id !== reader?.id && !agent.closed);
   return [
@@ -44,7 +46,7 @@ export function formatOverview({ goal, reader, agents, roles = [], artifacts, po
       ),
     ),
     ...section('other agents', others.map((agent) => `${escapeXml(agent.name)} (${escapeXml(agent.role)}), ${agent.status}`)),
-    ...section('roles you can hand over to', roles.map(({ id, summary }) => `${escapeXml(id)}: ${escapeXml(summary)}`)),
+    ...section(rolesFor === 'delegate' ? 'roles you can delegate to' : 'roles you can hand over to', roles.map(({ id, summary }) => `${escapeXml(id)}: ${escapeXml(summary)}`)),
     ...section(
       'artifacts',
       artifacts.flatMap(({ id, title, versions }) => {
@@ -67,7 +69,7 @@ export interface OverviewDeps {
   store: Pick<WorkspaceStore, 'getWorkspace'>;
   artifacts: ArtifactService;
   posts: PostService;
-  roles: Pick<RoleRegistry, 'list'>;
+  roles: Pick<RoleRegistry, 'list' | 'get'>;
   code(): Pick<CodeService, 'mapState'>;
 }
 
@@ -78,9 +80,14 @@ export async function workspaceOverview({ store, artifacts, posts, roles, code }
   const [artifactViews, feed] = await Promise.all([artifacts.list(id), posts.feed(id, reader ?? '')]);
   const self = workspace.agents.find((agent) => agent.id === reader);
   const map = workspace.branch ? await code().mapState(id) : undefined;
+  const usable = roles.list().filter((role) => !role.orchestrates && (!role.needsRepo || workspace.repos.length > 0));
+  // In an orchestrated workspace only the orchestrator passes work on, by delegating; its sub-agents report back instead.
+  const orchestrated = workspace.mode === 'orchestrated';
+  const delegates = orchestrated && self !== undefined && roles.get(self.role).orchestrates === true;
+  const readerRoles = orchestrated && !delegates ? {} : { roles: usable, rolesFor: delegates ? ('delegate' as const) : ('handover' as const) };
   return formatOverview({
     goal: workspace.goal,
-    ...(self ? { reader: self, roles: roles.list().filter((role) => !role.needsRepo || workspace.repos.length > 0) } : {}),
+    ...(self ? { reader: self, ...readerRoles } : {}),
     agents: workspace.agents,
     artifacts: artifactViews.filter((artifact) => !artifact.archived),
     posts: feed.posts.slice(-RECENT_POSTS),

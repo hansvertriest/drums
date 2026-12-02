@@ -26,10 +26,13 @@ describe('built-in registries', () => {
     }
   });
 
+  /** The roles that work side by side in a peer workspace, and are delegated to in an orchestrated one. */
+  const peers = () => createRoleRegistry().list().filter((role) => !role.orchestrates);
+
   it('hold the roles, all with a shell, and only the one that needs a repo asks for impact', () => {
     const registry = createRoleRegistry();
-    expect(registry.list().map((role) => role.id)).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer']);
-    const [coders, others] = [registry.list().filter((role) => role.needsRepo), registry.list().filter((role) => !role.needsRepo)];
+    expect(registry.list().map((role) => role.id)).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer', 'orchestrator']);
+    const [coders, others] = [peers().filter((role) => role.needsRepo), peers().filter((role) => !role.needsRepo)];
     expect(coders.map((role) => role.id)).toEqual(['coder']);
     expect(registry.list().every((role) => role.access === 'shell-and-files')).toBe(true);
     expect(coders[0]!.tools).toEqual(expect.arrayContaining(['impact']));
@@ -41,8 +44,8 @@ describe('built-in registries', () => {
     }
   });
 
-  it('tell every role how to work beside the others', () => {
-    for (const role of createRoleRegistry().list()) {
+  it('tell every peer role how to work beside the others', () => {
+    for (const role of peers()) {
       expect(composePrompt(role.approach, role.shared), role.id).toContain('<drums-focus>');
       expect(composePrompt(role.approach, role.shared), role.id).toContain('<drums-workspace>');
       expect(composePrompt(role.approach, role.shared), role.id).toContain('request_input');
@@ -50,6 +53,17 @@ describe('built-in registries', () => {
       expect(composePrompt(role.approach, role.shared), role.id).toContain('<drums-handover');
       expect(composePrompt(role.approach, role.shared), role.id).toContain(`You are the ${role.name}`);
     }
+  });
+
+  it('give the orchestrator the delegation tools and no handover, and tell it how to delegate', () => {
+    const orchestrator = createRoleRegistry().list().filter((role) => role.orchestrates);
+    expect(orchestrator.map((role) => role.id)).toEqual(['orchestrator']);
+    const [role] = orchestrator;
+    expect(role!.tools).toEqual(expect.arrayContaining(['delegate', 'task_board', 'answer_task', 'retry_task', 'cancel_task', 'decide', 'request_input']));
+    expect(role!.tools).not.toContain('handover');
+    expect(role!.tools).not.toContain('report_back');
+    const prompt = composePrompt(role!.approach, role!.shared);
+    for (const block of ['<drums-task-update', '<drums-briefing>', '<drums-workspace>', '<drums-focus>']) expect(prompt).toContain(block);
   });
 
   it('give every role a summary for the picker', () => {

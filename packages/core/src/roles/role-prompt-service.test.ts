@@ -19,6 +19,7 @@ describe('role prompts', () => {
       ['designer', 0],
       ['coder', 0],
       ['reviewer', 0],
+      ['orchestrator', 0],
     ]);
     expect(list[0]!.approach).toBe(scoperRole.approach);
     expect(list[0]!.shared).toContain('# The artifact contract');

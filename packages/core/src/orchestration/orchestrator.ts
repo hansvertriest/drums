@@ -1,12 +1,15 @@
-import type { AgentId, AgentStatus, RoleId, Task, TaskId, TaskPost, TurnOutcome, WorkspaceId } from '@drums/protocol';
+import type { AgentId, AgentStatus, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { EventBus, Unsubscribe } from '../events/event-bus.js';
 import type { PostService } from '../posts/post-service.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import type { AgentRunner } from './agent-runner.js';
+import { formatBriefing } from './briefing.js';
+import type { DecideRequest, Decisions } from './decisions.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
+import { taskBoard } from './task-board.js';
 import { taskAnswer, taskOpening, taskUpdate } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
@@ -23,9 +26,15 @@ export interface OrchestratorDeps {
   posts: Pick<PostService, 'add'>;
   roles: RoleRegistry;
   events: EventBus;
+  decisions: Decisions;
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
+  /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
+  rolloverTokens: number;
 }
+
+/** About how big the context was in a turn: the tokens each model call read, on average over its calls. */
+export const contextSize = (usage: TurnUsage) => (usage.inputTokens + usage.cacheReadTokens + usage.cacheCreationTokens) / Math.max(1, usage.numTurns);
 
 export type Orchestrator = ReturnType<typeof createOrchestrator>;
 
@@ -34,7 +43,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, maxParallel }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, maxParallel, rolloverTokens }: OrchestratorDeps) {
   const inbox = createInbox(runner);
   /** Events of one workspace are handled one at a time, in order. */
   const inTurn = createTurns();
@@ -45,6 +54,9 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, maxPar
   const lastError = new Map<string, string>();
   const lastOutcome = new Map<string, TurnOutcome>();
   const asking = new Set<string>();
+  /** Orchestrating agents whose context grew too big: their session starts fresh once their turn is over. */
+  const rollover = new Set<string>();
+  const orchestrates = (role: RoleId) => roles.has(role) && roles.get(role).orchestrates === true;
   const limits = { maxParallel, exclusive: (role: RoleId) => roles.has(role) && roles.get(role).needsRepo === true };
 
   const forget = (k: string) => {
@@ -105,10 +117,18 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, maxPar
     if (status !== 'review' && status !== 'idle') return;
     try {
       if (await settle(workspace, agent, status)) return;
+      if (rollover.delete(key(workspace, agent))) await runner.resetSession(workspace, agent);
       await inbox.flush(workspace, agent);
     } catch (error) {
       await runner.reportError(workspace, agent, `Could not settle its task: ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
     }
+  };
+
+  /** The names of the agents working on these tasks, as the agents know each other. */
+  const namesOf = async (workspace: WorkspaceId, all: readonly Task[]) => {
+    const names = new Map<string, string>();
+    for (const id of new Set(all.flatMap((task) => (task.agent ? [task.agent] : [])))) names.set(id, (await runner.find(workspace, id))?.name ?? id);
+    return (id: AgentId) => names.get(id) ?? id;
   };
 
   /** A task the caller may act on: one it delegated. */
@@ -123,7 +143,10 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, maxPar
       if (step.kind === 'text') lastText.set(key(workspace, step.agent), step.text);
       if (step.kind === 'error') lastError.set(key(workspace, step.agent), step.text);
     }),
-    events.on('agent.turn', ({ workspace, turn }) => void lastOutcome.set(key(workspace, turn.agent), turn.outcome)),
+    events.on('agent.turn', ({ workspace, turn }) => {
+      lastOutcome.set(key(workspace, turn.agent), turn.outcome);
+      if (turn.usage && orchestrates(turn.role) && contextSize(turn.usage) > rolloverTokens) rollover.add(key(workspace, turn.agent));
+    }),
     events.on('agent.status', ({ workspace, agent, status }) => void inTurn(workspace, () => onStatus(workspace, agent, status))),
     events.on('task.changed', ({ workspace }) => void inTurn(workspace, () => schedule(workspace).catch(() => undefined))),
   ];
@@ -193,6 +216,19 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, maxPar
         cancelled.push(done);
       }
       return cancelled;
+    },
+    /** The board as the orchestrator reads it, with the names agents know each other by. */
+    async board(workspace: WorkspaceId) {
+      const all = await tasks.list(workspace);
+      return taskBoard(all, await namesOf(workspace, all));
+    },
+    decide: (workspace: WorkspaceId, agent: AgentId, request: DecideRequest) => decisions.decide(workspace, agent, request),
+    /** For an orchestrating agent whose session starts fresh: the board and its recent decisions. Empty for any other agent. */
+    async briefing(workspace: WorkspaceId, agent: AgentId): Promise<string> {
+      const found = await runner.find(workspace, agent);
+      if (!found || !orchestrates(found.role)) return '';
+      const [all, logged] = await Promise.all([tasks.list(workspace), decisions.list(workspace)]);
+      return formatBriefing(all, logged, await namesOf(workspace, all));
     },
     /** For the end-of-turn check: a task agent that reported, or asked and waits for the answer, owes nothing. */
     owesReport: (workspace: WorkspaceId, agent: AgentId) => !reports.has(key(workspace, agent)) && !asking.has(key(workspace, agent)),

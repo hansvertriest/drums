@@ -6,6 +6,7 @@ import { artifactReadTool } from './artifact-read.js';
 import { artifactUpdateTool } from './artifact-update.js';
 import { delegateTool } from './delegate.js';
 import { cancelTaskTool } from './cancel-task.js';
+import { decideTool } from './decide.js';
 import { feedTool } from './feed.js';
 import { handoverTool } from './handover.js';
 import { impactTool } from './impact.js';
@@ -13,6 +14,7 @@ import { postTool } from './post.js';
 import { reportBackTool } from './report-back.js';
 import { requestInputTool } from './request-input.js';
 import { retryTaskTool } from './retry-task.js';
+import { taskBoardTool } from './task-board.js';
 import type { ToolDefinition } from './tool-definition.js';
 
 /** Add a tool: one new file in this folder, one line here. */
@@ -31,6 +33,8 @@ export const tools: readonly ToolDefinition[] = [
   answerTaskTool,
   retryTaskTool,
   cancelTaskTool,
+  taskBoardTool,
+  decideTool,
 ];
 
 export type ToolRegistry = Registry<ToolDefinition>;

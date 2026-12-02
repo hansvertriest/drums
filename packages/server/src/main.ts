@@ -72,6 +72,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     firstRole: FIRST_ROLE,
     sessionGraceMs: config.sessionGraceMs,
     maxParallel: config.orchestration.maxParallel,
+    ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),
   });
   await services.agents.recover();
 

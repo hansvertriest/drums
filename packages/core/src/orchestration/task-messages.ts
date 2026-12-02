@@ -8,7 +8,7 @@ export const taskOpening = (task: Task, from: string) =>
 ${task.instruction}
 </drums-task>
 
-Work on this task only. When it is done, call report_back with what you did and what came out of it: that summary is all ${from} gets. If you can't go on without an answer, call request_input: the question goes to ${from}, not to the user.`;
+Work on this task only. When it is done, call report_back with what you did and what came out of it: that summary is all ${from} gets. If you can't go on without an answer, call request_input: the question goes to ${from}, not to the user. You don't hand over: other work is ${from}'s to delegate.`;
 
 /** What the agent that delegated a task hears about it: the result, the failure or the question. */
 export const taskUpdate = (task: Task, text?: string) =>

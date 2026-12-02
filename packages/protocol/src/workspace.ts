@@ -19,6 +19,25 @@ export type WorkspaceRepo = z.infer<typeof WorkspaceRepo>;
 export const NudgeCounts = z.record(RoleId, z.record(z.string(), z.number().int().nonnegative()));
 export type NudgeCounts = z.infer<typeof NudgeCounts>;
 
+/**
+ * - `peer`: agents work side by side, guided by you, and hand work to each other.
+ * - `orchestrated`: one orchestrator takes the goal and delegates tasks to fresh sub-agents.
+ */
+export const WorkspaceMode = z.enum(['peer', 'orchestrated']);
+export type WorkspaceMode = z.infer<typeof WorkspaceMode>;
+
+/** How much the orchestrator may do before you approve: 1 asks most, 3 least. Enforced from M11. */
+export const Autonomy = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+export type Autonomy = z.infer<typeof Autonomy>;
+
+/** Limits after which an orchestrated workspace stops delegating and asks you. Enforced from M11. */
+export const Budget = z.object({
+  costUsd: z.number().positive().optional(),
+  minutes: z.number().int().positive().optional(),
+  tasks: z.number().int().positive().optional(),
+});
+export type Budget = z.infer<typeof Budget>;
+
 export const Workspace = z.object({
   id: WorkspaceId,
   goal: z.string().min(1),
@@ -36,6 +55,11 @@ export const Workspace = z.object({
   handoversInARow: z.number().int().nonnegative().default(0),
   /** Archived by the user: out of the strip, its sessions stopped, until it is restored. */
   archivedAt: z.iso.datetime().optional(),
+  /** Absent means `peer`, as for every workspace made before modes. */
+  mode: WorkspaceMode.optional(),
+  /** Absent means 2. */
+  autonomy: Autonomy.optional(),
+  budget: Budget.optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 

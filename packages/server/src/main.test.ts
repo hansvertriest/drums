@@ -60,7 +60,7 @@ describe('main', () => {
     const response = await get('/api/health');
     expect(response.status).toBe(200);
     const body = HealthResponse.parse(await response.json());
-    expect(body.roles).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer']);
+    expect(body.roles).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer', 'orchestrator']);
     expect(body.artifactKinds).toEqual(['html', 'branch-map']);
     expect(body.tools).toContain('artifact_update');
   });

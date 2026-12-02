@@ -45,6 +45,8 @@ export const agentsLive: LiveModuleFactory = () => {
       'task.changed': () => {},
       // The metrics store arrives with M13.
       'metrics.changed': () => {},
+      // Decisions show as posts in the thread; the log view comes with M12.
+      'decision.added': () => {},
     },
     load: (state) => agents.load(state.workspace.agents),
   };

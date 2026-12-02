@@ -22,4 +22,9 @@ export interface RoleDefinition {
   /** What it can touch besides `tools`. Without this, nothing. */
   access?: SystemAccess;
   defaultArtifactKind?: ArtifactKindId;
+  /**
+   * Leads an orchestrated workspace. Started only there, never picked for a goal or handed work to.
+   * It gets a briefing when its session starts fresh, and its session starts fresh when its context grows too big.
+   */
+  orchestrates?: boolean;
 }

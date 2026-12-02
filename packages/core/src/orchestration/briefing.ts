@@ -1,0 +1,28 @@
+import type { Decision, Task } from '@drums/protocol';
+import { escapeXml } from '../text/escape-xml.js';
+import { taskBoard } from './task-board.js';
+
+/** How many recent decisions a fresh session of the orchestrator reads. */
+export const BRIEFING_DECISIONS = 30;
+
+/**
+ * What the orchestrator needs after its session starts fresh, having lost its conversation: where every
+ * task stands and what it decided lately. The overview has the rest.
+ */
+export function formatBriefing(tasks: readonly Task[], decisions: readonly Decision[], nameOf: (agent: string) => string): string {
+  const board = taskBoard(tasks, nameOf).map((entry) => {
+    const extra = [entry.parent && `under ${entry.parent}`, entry.agent && `by ${entry.agent}`, entry.retryOf && `retries ${entry.retryOf}`].filter(Boolean).join(', ');
+    const outcome = entry.result ?? entry.failure;
+    return `    - ${entry.id} [${entry.status}] ${escapeXml(entry.title)} (${escapeXml(entry.role)}${extra ? `, ${escapeXml(extra)}` : ''})${outcome ? `: ${escapeXml(outcome.replace(/\s+/g, ' '))}` : ''}`;
+  });
+  const recent = decisions.slice(-BRIEFING_DECISIONS).map((d) => `    - ${escapeXml(d.decision)}${d.task ? ` (${d.task})` : ''}: ${escapeXml(d.reason)}`);
+  return [
+    '<drums-briefing>',
+    '  Your session started fresh. This is where things stand; your earlier messages are gone.',
+    '  tasks:',
+    ...(board.length > 0 ? board : ['    none yet']),
+    '  recent decisions:',
+    ...(recent.length > 0 ? recent : ['    none yet']),
+    '</drums-briefing>',
+  ].join('\n');
+}

@@ -81,6 +81,11 @@ const show = (artifact: string, version?: number) => {
     <span>{{ TASK_EVENT[post.event] }} {{ post.task }} “{{ post.title }}” · {{ post.role }}</span>
   </p>
 
+  <p v-else-if="post.kind === 'decision'" class="task-line">
+    <time>{{ shortTime(post.at) }}</time>
+    <span>Decided: {{ post.decision }}<template v-if="post.task"> ({{ post.task }})</template> — {{ post.reason }}</span>
+  </p>
+
   <article v-else class="post">
     <p class="by">{{ agents.nameOf(post.agent) }} · {{ shortTime(post.at) }}</p>
     <h3>{{ post.title }}</h3>

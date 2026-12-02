@@ -3,6 +3,7 @@ export * from './api.js';
 export * from './artifact.js';
 export * from './branch-map.js';
 export * from './bridge.js';
+export * from './decision.js';
 export * from './events.js';
 export * from './focus.js';
 export * from './ids.js';

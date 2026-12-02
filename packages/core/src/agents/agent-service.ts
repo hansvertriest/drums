@@ -55,6 +55,8 @@ export interface AgentService {
   stop(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** Ends the agent's session, whatever it was doing, and takes it out of the workspace. What it posted stays. */
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /** Ends the agent's session between turns. Its next message opens a fresh one, after the overview and its briefing. */
+  restartSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** Ends every session in the workspace, as for archiving. The agents resume with their next message. */
   pause(workspace: WorkspaceId): Promise<void>;
   requestInput(workspace: WorkspaceId, agent: AgentId, reason: string): Promise<void>;
@@ -97,6 +99,8 @@ export interface AgentServiceDeps {
     TurnCheckServices['tasks'] & {
       /** True if the question went to the agent that delegated this agent's task, rather than to the user. */
       question(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean>;
+      /** Extra first-turn context for an agent whose session starts fresh. Empty for most. */
+      briefing(workspace: WorkspaceId, agent: AgentId): Promise<string>;
     };
   /** What Add agent falls back on when the picker returns nothing usable. */
   firstRole: RoleId;
@@ -115,10 +119,13 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     claims,
     permissions,
     endOfTurn,
-    overview: (workspace, agent) => overview(workspace, agent),
+    overview: (workspace, agent) => freshStart(workspace, agent),
     handOver: (workspace, sender, request) => handover.whenTurnEnded(workspace, sender, request),
     async options(workspace, agent) {
       const role = roles.get(agent.role);
+      // In an orchestrated workspace an agent started for a task reports back instead of handing over.
+      const orchestrated = agent.task !== undefined && (await store.getWorkspace(workspace))?.mode === 'orchestrated';
+      const toolIds = orchestrated ? [...role.tools.filter((id) => id !== 'handover'), 'report_back'] : role.tools;
       const version = agent.promptVersion ?? 0;
       const { prompt, missing } = await rolePrompts.resolve(role.id, version);
       if (missing) await records.addError(workspace, agent.id, `Version ${version} of the ${role.name} approach is gone, so this agent runs with the built-in one.`);
@@ -131,7 +138,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       return {
         cwd: store.workspacePath(workspace),
         prompt,
-        tools: role.tools.map((id) => bindTool(tools.get(id), ctx)),
+        tools: toolIds.map((id) => bindTool(tools.get(id), ctx)),
         access: role.access ?? 'tools-only',
       };
     },
@@ -145,9 +152,16 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     answer: (...args) => deps.orchestration().answer(...args),
     retry: (...args) => deps.orchestration().retry(...args),
     cancel: (...args) => deps.orchestration().cancel(...args),
+    board: (...args) => deps.orchestration().board(...args),
+    decide: (...args) => deps.orchestration().decide(...args),
   };
   const overview = (workspace: WorkspaceId, reader?: AgentId) =>
     workspaceOverview({ store, artifacts, posts, roles, code: deps.code }, workspace, reader);
+  /** For a session that starts over without its conversation: the overview, and the briefing if the agent gets one. */
+  const freshStart = async (workspace: WorkspaceId, agent: AgentId) => {
+    const [view, briefing] = await Promise.all([overview(workspace, agent), deps.orchestration().briefing(workspace, agent)]);
+    return briefing ? `${view}\n\n${briefing}` : view;
+  };
 
   /** The agent is new, so the overview goes in front of what it is told. */
   const startAgent = async (workspace: WorkspaceId, roleId: RoleId, { post, text }: AgentOpening, link?: TaskLink) => {
@@ -210,6 +224,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await permissions.expireAll(workspace, id);
       await records.patch(workspace, id, { closed: true, status: 'idle' });
       events.emit({ type: 'agent.closed', workspace, agent: id });
+    },
+    async restartSession(workspace, id) {
+      await records.find(workspace, id);
+      sessions.startFresh(id);
+      await records.patch(workspace, id, { sessionId: undefined });
     },
     async pause(workspace) {
       for (const agent of (await store.getWorkspace(workspace))?.agents ?? []) {

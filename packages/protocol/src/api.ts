@@ -6,7 +6,7 @@ import { AgentId, ArtifactKindId, BranchName, RepoName, RoleId, ToolId, VersionN
 import { PermissionDecision } from './permission.js';
 import { Post, Step } from './post.js';
 import { Task } from './task.js';
-import { Workspace, WorkspaceSummary } from './workspace.js';
+import { Workspace, WorkspaceMode, WorkspaceSummary } from './workspace.js';
 
 /** `GET /api/health` */
 export const HealthResponse = z.object({
@@ -35,6 +35,8 @@ export const CreateWorkspaceRequest = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   /** Skips the role picker: exactly these agents start, with exactly this text. */
   agents: z.array(z.object({ role: RoleId, instruction: z.string().trim().min(1).max(20_000) })).min(1).max(20).optional(),
+  /** `orchestrated` starts one orchestrator on the goal instead of the picked roles. */
+  mode: WorkspaceMode.optional(),
 });
 export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequest>;
 

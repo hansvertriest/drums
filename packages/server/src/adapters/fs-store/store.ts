@@ -1,5 +1,6 @@
 import type { Store } from '@drums/core';
 import { createArtifactStore } from './artifacts.js';
+import { createDecisionStore } from './decisions.js';
 import { createImageStore } from './images.js';
 import { createPaths } from './paths.js';
 import { createPostStore } from './posts.js';
@@ -19,5 +20,6 @@ export function createFsStore(workspacesRoot: string): Store {
     ...createTurnStore(paths),
     ...createTaskStore(paths),
     ...createStatusStore(paths),
+    ...createDecisionStore(paths),
   };
 }

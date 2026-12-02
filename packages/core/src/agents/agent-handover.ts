@@ -129,7 +129,8 @@ export function createAgentHandover({ store, ids, roles, posts, records, claims,
   return {
     /** What the tool refuses straight away, so the agent can correct itself in the same turn. */
     async validate(workspace: WorkspaceId, senderId: AgentId, roleId: RoleId) {
-      if (!roles.has(roleId)) throw new InvalidError(`No role ${roleId}. The roles are: ${roles.list().map((role) => role.id).join(', ')}.`);
+      const targets = roles.list().filter((role) => !role.orchestrates);
+      if (!targets.some((role) => role.id === roleId)) throw new InvalidError(`No role ${roleId} to hand over to. The roles are: ${targets.map((role) => role.id).join(', ')}.`);
       const role = roles.get(roleId);
       const found = await load(workspace);
       if (role.needsRepo && found.repos.length === 0) throw new InvalidError(`${role.name} needs a repo, and this workspace has none.`);

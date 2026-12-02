@@ -13,6 +13,8 @@ export interface AgentRunner {
   find(workspace: WorkspaceId, agent: AgentId): Promise<Agent | undefined>;
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   reportError(workspace: WorkspaceId, agent: AgentId, text: string): Promise<void>;
+  /** Ends the agent's session; its next message opens a fresh one, with the overview and its briefing. */
+  resetSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
 }
 
 /** `AgentRunner` over the agent service: the one place orchestration touches it. */
@@ -31,5 +33,6 @@ export function createAgentRunner(agents: AgentService, store: Pick<WorkspaceSto
     find: async (workspace, agent) => (await store.getWorkspace(workspace))?.agents.find((a) => a.id === agent),
     close: (workspace, agent) => agents.close(workspace, agent),
     reportError: (workspace, agent, text) => agents.reportError(workspace, agent, text),
+    resetSession: (workspace, agent) => agents.restartSession(workspace, agent),
   };
 }

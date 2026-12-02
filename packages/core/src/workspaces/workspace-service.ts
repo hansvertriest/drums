@@ -47,6 +47,7 @@ export interface WorkspaceServiceDeps {
 function refuseUnstartable(roles: RoleRegistry, picks: readonly RolePick[], hasRepos: boolean): void {
   for (const { role } of picks) {
     if (!roles.has(role)) throw new InvalidError(`Unknown role: ${role}.`);
+    if (roles.get(role).orchestrates) throw new InvalidError(`The ${roles.get(role).name} starts only in an orchestrated workspace.`);
     if (roles.get(role).needsRepo && !hasRepos) throw new InvalidError(`The role ${role} needs a repo, and none is attached.`);
   }
 }
@@ -76,26 +77,32 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
   };
 
   return {
-    async create({ goal, repos: requested = [], branch, title: requestedTitle, agents: requestedAgents }) {
+    async create({ goal, repos: requested = [], branch, title: requestedTitle, agents: requestedAgents, mode }) {
       const hasRepos = requested.length > 0;
       if (requestedAgents) refuseUnstartable(roles, requestedAgents, hasRepos);
+      const orchestrator = roles.list().find((role) => role.orchestrates);
+      if (mode === 'orchestrated' && requestedAgents) throw new InvalidError('An orchestrated workspace starts its orchestrator only: leave out the agents.');
+      if (mode === 'orchestrated' && !orchestrator) throw new InvalidError('There is no orchestrator role.');
+      const modeField = mode === 'orchestrated' ? { mode } : {};
       const id = workspaceSlug(goal, ids.next());
       const createdAt = clock.now().toISOString();
       const decide = async () => {
-        const { picks, title: pickedTitle } = requestedAgents ? { picks: requestedAgents, title: undefined } : await pick(goal, hasRepos);
+        // Orchestrated: the orchestrator takes the goal, and the picker is skipped.
+        const chosen = mode === 'orchestrated' ? [{ role: orchestrator!.id, instruction: goal }] : requestedAgents;
+        const { picks, title: pickedTitle } = chosen ? { picks: chosen, title: undefined } : await pick(goal, hasRepos);
         const title = requestedTitle ?? pickedTitle;
         return { picks, titled: title ? { title } : {} };
       };
       if (!hasRepos) {
         const { picks, titled } = await decide();
-        await store.createWorkspace({ id, goal, ...titled, createdAt, agents: [], repos: [], permissions: [], nudges: {}, handoversInARow: 0 });
+        await store.createWorkspace({ id, goal, ...titled, ...modeField, createdAt, agents: [], repos: [], permissions: [], nudges: {}, handoversInARow: 0 });
         await startAll(id, picks);
         return state(id);
       }
       const name = branch ?? `drums/${id}`;
       const { repos, failedInstalls } = await code.attach(id, requested, name);
       const { picks, titled } = await decide();
-      await store.createWorkspace({ id, goal, ...titled, createdAt, agents: [], repos, branch: name, permissions: [], nudges: {}, handoversInARow: 0 });
+      await store.createWorkspace({ id, goal, ...titled, ...modeField, createdAt, agents: [], repos, branch: name, permissions: [], nudges: {}, handoversInARow: 0 });
       await artifacts.createEmpty(id, { title: branchMapArtifactKind.name, kind: branchMapArtifactKind.id });
       await code.openAll(id);
       const [first] = await startAll(id, picks);

@@ -17,7 +17,7 @@ import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
 import type { Store } from './ports/store.js';
-import { createAgentRunner, createOrchestrator, createTaskService, type Orchestrator, type TaskService } from './orchestration/index.js';
+import { createAgentRunner, createDecisions, createOrchestrator, createTaskService, type Orchestrator, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
@@ -27,6 +27,8 @@ import { createWorkspaceService, type WorkspaceService } from './workspaces/work
 
 /** Enough to work in parallel, few enough to follow. */
 export const DEFAULT_MAX_PARALLEL = 3;
+/** Well short of the context window, so the briefing and the next turns still fit. */
+export const DEFAULT_ROLLOVER_TOKENS = 150_000;
 
 export interface ServiceDeps {
   store: Store;
@@ -51,6 +53,8 @@ export interface ServiceDeps {
   firstRole: string;
   /** How many delegated tasks may run at once per workspace. 3 if not given. */
   maxParallel?: number;
+  /** The context size, in tokens, past which the orchestrator's session starts fresh. 150k if not given. */
+  rolloverTokens?: number;
   /** How long a workspace's code sessions outlast the last reason to keep them, so a reload doesn't churn them. */
   sessionGraceMs: number;
 }
@@ -90,7 +94,16 @@ export function createServices(deps: ServiceDeps): Services {
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
   const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator });
-  const orchestrator = createOrchestrator({ tasks, runner: createAgentRunner(agents, store), posts, roles, events, maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL });
+  const orchestrator = createOrchestrator({
+    tasks,
+    runner: createAgentRunner(agents, store),
+    posts,
+    roles,
+    events,
+    decisions: createDecisions({ store, events, posts, clock }),
+    maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL,
+    rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
+  });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });

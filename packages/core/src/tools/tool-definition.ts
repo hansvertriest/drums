@@ -1,4 +1,4 @@
-import type { AgentId, ArtifactKindId, RoleId, Task, TaskId, ToolId, WorkspaceId } from '@drums/protocol';
+import type { AgentId, ArtifactKindId, Decision, RoleId, Task, TaskId, ToolId, WorkspaceId } from '@drums/protocol';
 import type { z } from 'zod';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
@@ -24,6 +24,9 @@ export interface ToolServices {
     answer(workspace: WorkspaceId, by: AgentId, task: TaskId, text: string): Promise<Task>;
     retry(workspace: WorkspaceId, by: AgentId, task: TaskId, instruction?: string): Promise<Task>;
     cancel(workspace: WorkspaceId, by: AgentId, task: TaskId): Promise<Task[]>;
+    /** Every task, as the orchestrator reads it. */
+    board(workspace: WorkspaceId): Promise<unknown[]>;
+    decide(workspace: WorkspaceId, agent: AgentId, request: { decision: string; reason: string; task?: TaskId | undefined }): Promise<Decision>;
   };
 }
 
