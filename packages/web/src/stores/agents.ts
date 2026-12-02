@@ -41,8 +41,6 @@ export const agentsLive: LiveModuleFactory = () => {
       'agent.closed': (event) => agents.close(event.agent),
       // Usage is shown by the metrics read model (M13), not from single turns.
       'agent.turn': () => {},
-      // The metrics store arrives with M13.
-      'metrics.changed': () => {},
       // Decisions show as posts in the thread; the log view comes with M12.
       'decision.added': () => {},
     },

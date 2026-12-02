@@ -7,6 +7,7 @@ import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import ResponsivePanel from '../shared/ResponsivePanel.vue';
 import AutonomyControl from '../orchestration/AutonomyControl.vue';
+import MetricStrip from '../metrics/MetricStrip.vue';
 import { useOrchestration } from '../../stores/orchestration';
 
 const workspaces = useWorkspaces();
@@ -42,6 +43,7 @@ const archive = () => {
         <dd><code>{{ repos }}</code></dd>
       </template>
     </dl>
+    <MetricStrip class="phone-only" />
     <AutonomyControl v-if="orchestration.orchestrated" />
     <div class="acts">
       <button type="button" class="action-button" @click="archive">{{ workspaces.current?.archived ? 'Restore' : 'Archive' }}</button>

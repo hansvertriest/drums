@@ -9,6 +9,7 @@ import ArtifactTabs from '../artifacts/ArtifactTabs.vue';
 import ChangesSwitch from '../artifacts/ChangesSwitch.vue';
 import StatusDot from '../shared/StatusDot.vue';
 import SendButton from './SendButton.vue';
+import MetricStrip from '../metrics/MetricStrip.vue';
 
 const workspaces = useWorkspaces();
 const artifacts = useArtifacts();
@@ -26,6 +27,7 @@ const showsChanges = computed(() => artifacts.current !== undefined && !renderer
     </button>
     <ArtifactTabs v-if="hasArtifacts" />
     <div class="actions">
+      <MetricStrip class="metrics" />
       <ChangesSwitch v-if="showsChanges" />
       <SendButton />
     </div>
@@ -77,6 +79,12 @@ const showsChanges = computed(() => artifacts.current !== undefined && !renderer
   .stage-bar.no-tabs,
   .crumb,
   .actions {
+    display: none;
+  }
+}
+/* On phones the figures sit in the workspace details. */
+@media (max-width: 900px) {
+  .metrics {
     display: none;
   }
 }

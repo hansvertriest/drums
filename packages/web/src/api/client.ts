@@ -12,6 +12,7 @@ import {
   VersionResponse,
   Workspace,
   WorkspaceList,
+  WorkspaceMetrics,
   WorkspaceState,
   type Answer,
   type CreateWorkspaceRequest,
@@ -55,6 +56,7 @@ export const api = {
   createWorkspace: (body: CreateWorkspaceRequest) => request('/api/workspaces', WorkspaceState, withBody('POST', body)),
   projects: () => request('/api/projects', ProjectList),
   workspace: (ws: string) => request(workspacePath(ws), WorkspaceState),
+  metrics: (ws: string) => request(workspacePath(ws) + '/metrics', WorkspaceMetrics),
   updateWorkspace: (ws: string, body: UpdateWorkspaceRequest) => request(workspacePath(ws), Workspace, withBody('PATCH', body)),
   addAgent: (ws: string, instruction: string) => request(`${workspacePath(ws)}/agents`, Agent, withBody('POST', { instruction })),
   sendMessage: (ws: string, agent: string, text: string, focus?: Focus, images: Array<{ type: ImageType; data: string }> = [], about?: string) =>
