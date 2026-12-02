@@ -18,5 +18,7 @@ export const Agent = z.object({
   task: TaskId.optional(),
   /** The agent that delegated that task. */
   parent: AgentId.optional(),
+  /** The version of its role's approach it started with, and keeps. Absent means the built-in one (0). */
+  promptVersion: z.number().int().nonnegative().optional(),
 });
 export type Agent = z.infer<typeof Agent>;

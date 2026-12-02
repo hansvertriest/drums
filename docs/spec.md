@@ -334,6 +334,8 @@ All state is files, so it is inspectable and survives restarts. Behind the `Stor
 ```
 ~/.drums/
   config.json                 projects (repo paths), workspaces root, model ids
+  roles/<role>/v3.md          saved overrides of a role's approach, never rewritten
+  roles/<role>/current.json   which version new agents of that role start with (0: built-in)
 <workspaces root>/<workspace-slug>/
   .drums/
     workspace.json            goal, repos, branch, bases, agents (role, session id, status)

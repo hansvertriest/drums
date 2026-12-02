@@ -15,11 +15,13 @@ import type { Git } from './ports/git.js';
 import type { Ids } from './ports/ids.js';
 import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
+import type { RolePrompts } from './ports/role-prompts.js';
 import type { Store } from './ports/store.js';
 import { createTaskService, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
+import { createRolePromptService, type RolePromptService } from './roles/role-prompt-service.js';
 import type { ToolRegistry } from './tools/registry.js';
 import { createWorkspaceService, type WorkspaceService } from './workspaces/workspace-service.js';
 
@@ -34,6 +36,8 @@ export interface ServiceDeps {
   artifactKinds: ArtifactKindRegistry;
   turnChecks: TurnCheckRegistry;
   rolePicker: RolePicker;
+  /** Saved overrides of each role's approach. */
+  rolePrompts: RolePrompts;
   git: Git;
   dependencies: Dependencies;
   projects: Projects;
@@ -56,6 +60,8 @@ export interface Services {
   tasks: TaskService;
   /** The metrics read model. */
   tracking: TrackingService;
+  /** Each role's approach: the built-in one or a saved override. */
+  rolePrompts: RolePromptService;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -67,6 +73,7 @@ export function createServices(deps: ServiceDeps): Services {
   const posts = createPostService({ store, events, clock });
   const tasks = createTaskService({ store, events, clock });
   const tracking = createTrackingService({ store, events, clock });
+  const rolePrompts = createRolePromptService({ roles, prompts: deps.rolePrompts });
   const artifacts = createArtifactService({
     store,
     events,
@@ -75,7 +82,7 @@ export function createServices(deps: ServiceDeps): Services {
     posts,
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
-  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, code: () => code });
+  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
@@ -89,6 +96,7 @@ export function createServices(deps: ServiceDeps): Services {
     code,
     tasks,
     tracking,
+    rolePrompts,
     async close() {
       agents.closeAll();
       tracking.close();

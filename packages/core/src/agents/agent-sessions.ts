@@ -34,7 +34,8 @@ export interface AgentSessionsDeps {
   claims: AgentClaims;
   permissions: AgentPermissions;
   endOfTurn: EndOfTurn;
-  options(workspace: WorkspaceId, agent: Agent): AgentSessionOptions;
+  /** Read when a session opens: an agent keeps the prompt version it started with. */
+  options(workspace: WorkspaceId, agent: Agent): Promise<AgentSessionOptions>;
   /** What a session that starts over needs up front, having lost its conversation. */
   overview(workspace: WorkspaceId, agent: AgentId): Promise<string>;
   /** The turn ended cleanly with a handover recorded. Never rejects. */
@@ -169,7 +170,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   const open = async (workspace: WorkspaceId, agent: Agent) => {
     const existing = live.get(agent.id);
     if (existing) return existing;
-    const sessionOptions = options(workspace, agent);
+    const sessionOptions = await options(workspace, agent);
     const session = agent.sessionId ? await backend.resume(agent.sessionId, sessionOptions) : await backend.start(sessionOptions);
     const state: Live = { session, stopping: false, wantsInput: false, settling: false, unproven: !!agent.sessionId, abandoned: false, turn: newTurn() };
     live.set(agent.id, state);

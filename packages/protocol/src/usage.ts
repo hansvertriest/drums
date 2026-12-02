@@ -31,7 +31,7 @@ export const TurnRecord = z.object({
   usage: TurnUsage.optional(),
   /** The task the agent worked on, if it was started for one. */
   task: TaskId.optional(),
-  /** The role prompt version the agent ran with. Filled from M6 on. */
+  /** The version of its role's approach the agent ran with. */
   promptVersion: z.number().int().nonnegative().optional(),
 });
 export type TurnRecord = z.infer<typeof TurnRecord>;

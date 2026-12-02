@@ -24,6 +24,7 @@ import { createAgentRecords, refuseIfArchived } from './agent-records.js';
 import { createAgentSessions } from './agent-sessions.js';
 import { createEndOfTurn } from './turn-checks/end-of-turn.js';
 import type { TurnCheckRegistry } from './turn-checks/registry.js';
+import type { RolePromptService } from '../roles/role-prompt-service.js';
 
 export interface AgentService {
   /** Adds an agent of this role to the workspace and gives it its first message, after an overview. */
@@ -78,6 +79,8 @@ export interface AgentServiceDeps {
   artifacts: ArtifactService;
   rolePicker: RolePicker;
   turnChecks: TurnCheckRegistry;
+  /** Which approach each role's agents start with, and the whole prompt for a version. */
+  rolePrompts: Pick<RolePromptService, 'current' | 'resolve'>;
   /** Supplied lazily: the code service is made after this one. */
   code: () => CodeService;
   /** What Add agent falls back on when the picker returns nothing usable. */
@@ -85,7 +88,7 @@ export interface AgentServiceDeps {
 }
 
 export function createAgentService(deps: AgentServiceDeps): AgentService {
-  const { store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole } = deps;
+  const { store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts } = deps;
   const records = createAgentRecords({ store, events, clock });
   const claims = createAgentClaims();
   const permissions = createAgentPermissions({ store, events, clock });
@@ -99,8 +102,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     endOfTurn,
     overview: (workspace, agent) => overview(workspace, agent),
     handOver: (workspace, sender, request) => handover.whenTurnEnded(workspace, sender, request),
-    options(workspace, agent) {
+    async options(workspace, agent) {
       const role = roles.get(agent.role);
+      const version = agent.promptVersion ?? 0;
+      const { prompt, missing } = await rolePrompts.resolve(role.id, version);
+      if (missing) await records.addError(workspace, agent.id, `Version ${version} of the ${role.name} approach is gone, so this agent runs with the built-in one.`);
       const ctx = {
         workspace,
         agent: agent.id,
@@ -109,7 +115,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       };
       return {
         cwd: store.workspacePath(workspace),
-        prompt: role.prompt,
+        prompt,
         tools: role.tools.map((id) => bindTool(tools.get(id), ctx)),
         access: role.access ?? 'tools-only',
       };
@@ -125,9 +131,10 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const startAgent = async (workspace: WorkspaceId, roleId: RoleId, { post, text }: AgentOpening) => {
     const role = roles.get(roleId);
     const id = ids.next();
+    const promptVersion = await rolePrompts.current(role.id);
     const added = await store.updateWorkspace(workspace, (w) => ({
       ...w,
-      agents: [...w.agents, { id, role: role.id, name: uniqueAgentName(role.name, w.agents), status: 'idle' }],
+      agents: [...w.agents, { id, role: role.id, name: uniqueAgentName(role.name, w.agents), status: 'idle', promptVersion }],
     }));
     const agent = added.agents.find((a) => a.id === id) as Agent;
     claims.add(id);

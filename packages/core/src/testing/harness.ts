@@ -9,6 +9,7 @@ import { createServices } from '../services.js';
 import { createToolRegistry } from '../tools/registry.js';
 import { createFakeBackend } from './fake-backend.js';
 import { createFakeCode } from './fake-code.js';
+import { createMemoryRolePrompts } from './memory-role-prompts.js';
 import { createMemoryStore } from './memory-store.js';
 
 /** All of core against in-memory fakes, with the real registries. */
@@ -57,6 +58,7 @@ export function createHarness() {
     },
   };
   const code = createFakeCode();
+  const rolePrompts = createMemoryRolePrompts();
   const services = createServices({
     store,
     backend,
@@ -68,6 +70,7 @@ export function createHarness() {
     artifactKinds: createArtifactKindRegistry(),
     turnChecks: createTurnCheckRegistry(),
     rolePicker: picker,
+    rolePrompts,
     git: code.git,
     dependencies: code.dependencies,
     projects: code.projects,
@@ -76,7 +79,7 @@ export function createHarness() {
     firstRole: 'scoper',
     sessionGraceMs: 60_000,
   });
-  return { store, backend, events, seen, services, picker, code, timers };
+  return { store, backend, events, seen, services, picker, code, timers, rolePrompts };
 }
 
 /** Lets the agent service's event loop catch up with what a test emitted. */

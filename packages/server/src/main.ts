@@ -2,6 +2,7 @@ import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createS
 import { createClaudeBackend } from './adapters/claude/backend.js';
 import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
+import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
 import { createFsStore } from './adapters/fs-store/store.js';
 import { createLockfileDependencies } from './adapters/dependencies/lockfile.js';
 import { createExecaGit } from './adapters/git/git.js';
@@ -62,6 +63,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     turnChecks: createTurnCheckRegistry(),
     // The key goes to the SDK's client and nowhere else. Without one, the picker runs on the machine's Claude Code login.
     rolePicker: rolePicker ?? createClaudeRolePicker({ model: config.models.rolePicker, apiKey: process.env.ANTHROPIC_API_KEY }),
+    rolePrompts: createFsRolePrompts(config.home),
     git: git ?? createExecaGit(),
     dependencies: createLockfileDependencies(),
     projects: createConfigProjects(config.projects),

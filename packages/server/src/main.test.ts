@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HealthResponse, MAX_MESSAGE_BODY_BYTES, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
+import { HealthResponse, MAX_MESSAGE_BODY_BYTES, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main, type RunningDrums } from './main.js';
 import { fakeBackend } from './testing/fake-backend.js';
@@ -75,6 +75,19 @@ describe('main', () => {
     expect(metrics.usage).toMatchObject({ costUsd: 0.2, turns: 1 });
     expect(metrics.tasks.total).toBe(0);
     expect((await get('/api/workspaces/nope/metrics')).status).toBe(404);
+  });
+
+  it('lists, saves and resets role prompts', async () => {
+    const list = RolePromptList.parse(await (await get('/api/roles')).json());
+    expect(list.find((role) => role.id === 'reviewer')).toMatchObject({ version: 0, shared: expect.stringContaining('artifact contract') });
+    const saved = RolePrompt.parse(await (await send('PUT', '/api/roles/reviewer', { approach: 'Review hard.' })).json());
+    expect(saved).toMatchObject({ version: 1, approach: 'Review hard.' });
+    expect(await (await get('/api/roles/reviewer/versions')).json()).toEqual([{ version: 1, savedAt: expect.any(String) }]);
+    expect(await (await get('/api/roles/reviewer/versions/1')).json()).toEqual({ version: 1, approach: 'Review hard.' });
+    expect((await send('PUT', '/api/roles/reviewer', { approach: '  ' })).status).toBe(400);
+    expect((await get('/api/roles/nobody')).status).toBe(404);
+    const reset = RolePrompt.parse(await (await send('POST', '/api/roles/reviewer/reset', {})).json());
+    expect(reset.version).toBe(0);
   });
 
   it('answers unknown API paths with a 404, not the web app', async () => {

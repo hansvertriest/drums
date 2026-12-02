@@ -1,14 +1,19 @@
 import type { ArtifactKindId, RoleId, ToolId } from '@drums/protocol';
 import type { SystemAccess } from '../ports/agent-backend.js';
 
-/** A role is data plus a prompt, so adding one never touches the core. */
+/** A role is data plus a prompt, so adding one never touches the core. The prompt is `composePrompt(approach, shared)`. */
 export interface RoleDefinition {
   id: RoleId;
   name: string;
   /** Used by the role picker to choose roles. */
   summary: string;
-  /** The role prompt, including its work loop. */
-  prompt: string;
+  /**
+   * The role's own part of its prompt: who it is and how it works. This is what the user can override
+   * per role (version 0 is this text), so it holds nothing every role needs.
+   */
+  approach: string;
+  /** The blocks every role shares (the code, working together, the artifact contract). Locked: never overridden. */
+  shared: readonly string[];
   /** Which registered tools it gets. */
   tools: ToolId[];
   needsRepo?: boolean;

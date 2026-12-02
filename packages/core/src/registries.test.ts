@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createArtifactKindRegistry, createRoleRegistry, createToolRegistry } from './index.js';
+import { composePrompt } from './roles/compose-prompt.js';
 
 describe('built-in registries', () => {
   it('only give roles tools and kinds that exist', () => {
@@ -13,9 +14,9 @@ describe('built-in registries', () => {
 
   it('carry the artifact contract in every role prompt', () => {
     for (const role of createRoleRegistry().list()) {
-      expect(role.prompt).toContain('# The artifact contract');
-      expect(role.prompt).toContain('class="chg"');
-      expect(role.prompt).toContain('base_version');
+      expect(composePrompt(role.approach, role.shared)).toContain('# The artifact contract');
+      expect(composePrompt(role.approach, role.shared)).toContain('class="chg"');
+      expect(composePrompt(role.approach, role.shared)).toContain('base_version');
     }
   });
 
@@ -35,19 +36,19 @@ describe('built-in registries', () => {
     expect(coders[0]!.tools).not.toContain('checkpoint');
     for (const role of others) {
       expect(role.tools).toEqual(['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed']);
-      expect(role.prompt).toContain('read and search the code');
-      expect(role.prompt).not.toContain('no files');
+      expect(composePrompt(role.approach, role.shared)).toContain('read and search the code');
+      expect(composePrompt(role.approach, role.shared)).not.toContain('no files');
     }
   });
 
   it('tell every role how to work beside the others', () => {
     for (const role of createRoleRegistry().list()) {
-      expect(role.prompt, role.id).toContain('<drums-focus>');
-      expect(role.prompt, role.id).toContain('<drums-workspace>');
-      expect(role.prompt, role.id).toContain('request_input');
+      expect(composePrompt(role.approach, role.shared), role.id).toContain('<drums-focus>');
+      expect(composePrompt(role.approach, role.shared), role.id).toContain('<drums-workspace>');
+      expect(composePrompt(role.approach, role.shared), role.id).toContain('request_input');
       expect(role.tools, role.id).toContain('handover');
-      expect(role.prompt, role.id).toContain('<drums-handover');
-      expect(role.prompt, role.id).toContain(`You are the ${role.name}`);
+      expect(composePrompt(role.approach, role.shared), role.id).toContain('<drums-handover');
+      expect(composePrompt(role.approach, role.shared), role.id).toContain(`You are the ${role.name}`);
     }
   });
 

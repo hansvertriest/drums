@@ -16,6 +16,7 @@ import { metricsRoutes } from './routes/metrics.js';
 import { nudgeRoutes } from './routes/nudges.js';
 import { permissionRoutes } from './routes/permissions.js';
 import { projectRoutes } from './routes/projects.js';
+import { roleRoutes } from './routes/roles.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { streamRoutes } from './stream.js';
 
@@ -36,6 +37,7 @@ const routeGroups: readonly RouteGroup[] = [
   mapViewerRoutes,
   nudgeRoutes,
   metricsRoutes,
+  roleRoutes,
 ];
 
 export interface AppOptions {
