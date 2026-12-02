@@ -29,6 +29,14 @@ describe('loadConfig', () => {
     expect(loadConfig({ home }, { DRUMS_ROLE_PICKER_MODEL: 'env-model' }).models.rolePicker).toBe('env-model');
   });
 
+  it('takes how many tasks run at once from the environment, then the file, else 3', () => {
+    expect(loadConfig({ home }, {}).orchestration.maxParallel).toBe(3);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ orchestration: { maxParallel: 5 } }));
+    expect(loadConfig({ home }, {}).orchestration.maxParallel).toBe(5);
+    expect(loadConfig({ home }, { DRUMS_MAX_PARALLEL: '2' }).orchestration.maxParallel).toBe(2);
+    expect(loadConfig({ home }, { DRUMS_MAX_PARALLEL: 'lots' }).orchestration.maxParallel).toBe(5);
+  });
+
   it('reads extra allowed hosts from the environment, with none by default', () => {
     expect(loadConfig({ home }, {}).allowedHosts).toEqual([]);
     expect(loadConfig({ home }, { DRUMS_ALLOWED_HOSTS: ' Box.example , ,other.example' }).allowedHosts).toEqual(['box.example', 'other.example']);

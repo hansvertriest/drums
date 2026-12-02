@@ -14,8 +14,11 @@ const setup = async () => {
     await settle();
   };
   const agentOf = async (id: string) => (await harness.store.getWorkspace(ws))!.agents.find((a) => a.id === id)!;
-  const delegate = async (title = 'Review paging') => {
-    const task = await harness.services.orchestrator.delegate(ws, parent.id, { role: 'reviewer', title, instruction: `Check ${title}` });
+  /** Delegates and lets the queue start it. */
+  const delegate = async (title = 'Review paging', role = 'reviewer', by = parent.id) => {
+    const queued = await harness.services.orchestrator.delegate(ws, by, { role, title, instruction: `Check ${title}` });
+    await settle();
+    const task = await harness.services.tasks.get(ws, queued.id);
     return { task, session: harness.backend.last(), agent: task.agent! };
   };
   const updates = () => parentSession.received.filter((text) => text.includes('<drums-task-update'));
@@ -46,7 +49,7 @@ describe('delegating', () => {
     const { delegate, services, ws } = await setup();
     const { agent } = await delegate();
     const sub = await services.orchestrator.delegate(ws, agent, { role: 'researcher', title: 'Dig', instruction: 'Dig in' });
-    expect(sub.parent).toBe('t1');
+    expect(sub).toMatchObject({ parent: 't1', status: 'queued' });
   });
 });
 
@@ -100,23 +103,20 @@ describe('reporting back', () => {
     expect(updates()[0]).toContain('status="failed"');
   });
 
-  it('never finishes a task on Stop or when its agent asks a question', async () => {
+  it('never finishes a task on Stop', async () => {
     const { delegate, endTurn, services, ws, parentSession } = await setup();
     await endTurn(parentSession);
-    const asking = await delegate('Ask');
-    await asking.session.tool('request_input', { reason: 'Which page size?' });
-    await endTurn(asking.session);
     const stopped = await delegate('Stop');
     await services.agents.stop(ws, stopped.agent);
     await endTurn(stopped.session, 'error');
-    expect((await services.tasks.list(ws)).map((task) => task.status)).toEqual(['running', 'running']);
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
   });
 
   it('keeps a task open while subtasks it started are still running', async () => {
     const { delegate, endTurn, services, ws, parentSession } = await setup();
     await endTurn(parentSession);
     const { session, agent } = await delegate();
-    await services.orchestrator.delegate(ws, agent, { role: 'researcher', title: 'Dig', instruction: 'Dig in' });
+    await delegate('Dig', 'researcher', agent);
     await services.orchestrator.report(ws, agent, 'Waiting on the research');
     await endTurn(session);
     expect((await services.tasks.get(ws, 't1')).status).toBe('running');
@@ -125,5 +125,84 @@ describe('reporting back', () => {
   it('refuses a report from an agent that has no task', async () => {
     const { services, ws, parent } = await setup();
     await expect(services.orchestrator.report(ws, parent.id, 'Done')).rejects.toThrow(ConflictError);
+  });
+});
+
+describe('the queue', () => {
+  it('runs at most three at once, and starts the oldest queued when one finishes', async () => {
+    const { delegate, endTurn, services, ws, parentSession } = await setup();
+    await endTurn(parentSession);
+    const started = [];
+    for (const title of ['A', 'B', 'C', 'D', 'E']) started.push(await delegate(title));
+    expect((await services.tasks.list(ws)).map((task) => task.status)).toEqual(['running', 'running', 'running', 'queued', 'queued']);
+    await services.orchestrator.report(ws, started[1]!.agent, 'B done');
+    await endTurn(started[1]!.session);
+    expect((await services.tasks.list(ws)).map((task) => task.status)).toEqual(['running', 'done', 'running', 'running', 'queued']);
+  });
+
+  it('never runs two Coder tasks at once', async () => {
+    const { delegate, services, ws } = await setup();
+    await delegate('Code one', 'coder');
+    await delegate('Code two', 'coder');
+    await delegate('Review', 'reviewer');
+    expect((await services.tasks.list(ws)).map((task) => [task.role, task.status])).toEqual([
+      ['coder', 'running'],
+      ['coder', 'queued'],
+      ['reviewer', 'running'],
+    ]);
+  });
+});
+
+describe('questions', () => {
+  it('go to the delegating agent, never to the user, and the answer goes back to the sub-agent', async () => {
+    const { delegate, endTurn, services, ws, parentSession, agentOf, updates, parent } = await setup();
+    await endTurn(parentSession);
+    const { session, agent } = await delegate();
+    await session.tool('request_input', { reason: 'Which page size?' });
+    await endTurn(session);
+    expect((await agentOf(agent)).status).toBe('review');
+    expect((await services.workspaces.list()).find((w) => w.id === ws)?.status).not.toBe('input');
+    expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'waiting' });
+    expect(session.received.some((text) => text.includes('report_back') && text.startsWith('<drums-system>'))).toBe(false);
+    expect(updates()[0]).toBe('<drums-task-update id="t1" status="waiting" title="Review paging">\nWhich page size?\n</drums-task-update>');
+
+    await endTurn(parentSession);
+    await services.orchestrator.answer(ws, parent.id, 't1', '50 per page');
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+    expect(session.received.at(-1)).toBe('<drums-task-answer id="t1" from="Scoper">\n50 per page\n</drums-task-answer>');
+  });
+
+  it('refuses an answer to a task that is not waiting, or not yours', async () => {
+    const { delegate, services, ws, parent } = await setup();
+    const { agent } = await delegate();
+    await expect(services.orchestrator.answer(ws, parent.id, 't1', 'x')).rejects.toThrow(/not waiting/);
+    await expect(services.orchestrator.answer(ws, agent, 't1', 'x')).rejects.toThrow(/another agent/);
+  });
+});
+
+describe('retry and cancel', () => {
+  it('retries a failed task as a new one on a fresh agent', async () => {
+    const { delegate, endTurn, services, ws, parent, parentSession } = await setup();
+    await endTurn(parentSession);
+    const { session } = await delegate();
+    await endTurn(session, 'error');
+    const retry = await services.orchestrator.retry(ws, parent.id, 't1', 'Try with the fixture');
+    await settle();
+    expect(retry).toMatchObject({ id: 't2', retryOf: 't1', instruction: 'Try with the fixture' });
+    expect((await services.tasks.get(ws, 't2')).status).toBe('running');
+    await expect(services.orchestrator.retry(ws, parent.id, 't2')).rejects.toThrow(/only a failed task/);
+  });
+
+  it('cancels a task with the open tasks under it, and stops their agents', async () => {
+    const { delegate, services, ws, parent, agentOf } = await setup();
+    const top = await delegate('Top');
+    const sub = await delegate('Sub', 'researcher', top.agent);
+    const cancelled = await services.orchestrator.cancel(ws, parent.id, 't1');
+    await settle();
+    expect(cancelled.map((task) => task.id)).toEqual(['t1', 't2']);
+    expect((await services.tasks.list(ws)).map((task) => task.status)).toEqual(['cancelled', 'cancelled']);
+    expect((await agentOf(top.agent)).closed).toBe(true);
+    expect((await agentOf(sub.agent)).closed).toBe(true);
   });
 });

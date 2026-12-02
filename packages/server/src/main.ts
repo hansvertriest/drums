@@ -71,6 +71,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     viewerUrl: (workspace, repo) => `${origin}/map/${mapToken}/${workspace}/${repo}/`,
     firstRole: FIRST_ROLE,
     sessionGraceMs: config.sessionGraceMs,
+    maxParallel: config.orchestration.maxParallel,
   });
   await services.agents.recover();
 

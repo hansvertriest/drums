@@ -12,6 +12,6 @@ Call it for each piece of work another role should do. The agent starts with no 
   }),
   async handle(request, { workspace, agent, services }) {
     const task = await services.orchestration.delegate(workspace, agent, request);
-    return jsonResult({ task: task.id, status: task.status, next: 'It runs now. Its result arrives as a <drums-task-update> message.' });
+    return jsonResult({ task: task.id, status: task.status, next: 'It starts as soon as a slot is free. Its result arrives as a <drums-task-update> message.' });
   },
 });

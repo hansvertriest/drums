@@ -1,4 +1,4 @@
-import type { AgentId, ArtifactKindId, RoleId, Task, ToolId, WorkspaceId } from '@drums/protocol';
+import type { AgentId, ArtifactKindId, RoleId, Task, TaskId, ToolId, WorkspaceId } from '@drums/protocol';
 import type { z } from 'zod';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
@@ -21,6 +21,9 @@ export interface ToolServices {
   orchestration: {
     delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string }): Promise<Task>;
     report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void>;
+    answer(workspace: WorkspaceId, by: AgentId, task: TaskId, text: string): Promise<Task>;
+    retry(workspace: WorkspaceId, by: AgentId, task: TaskId, instruction?: string): Promise<Task>;
+    cancel(workspace: WorkspaceId, by: AgentId, task: TaskId): Promise<Task[]>;
   };
 }
 

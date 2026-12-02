@@ -23,6 +23,7 @@ State lives in files, per spec §8. These environment variables move it; use the
 | `DRUMS_WORKSPACES_ROOT` | `workspacesRoot` in `config.json`, else `<home>/workspaces` | where workspaces live |
 | `DRUMS_AGENT_MODEL` | `models.agent` in `config.json`, else the default in `packages/server/src/config.ts` | the agents' model |
 | `DRUMS_ROLE_PICKER_MODEL` | `models.rolePicker` in `config.json`, else the same default | the model that picks roles |
+| `DRUMS_MAX_PARALLEL` | `orchestration.maxParallel` in `config.json`, else 3 | how many delegated tasks run at once per workspace; more wait in a queue |
 | `DRUMS_ALLOWED_HOSTS` | none | comma-separated hostnames, without port, that a proxy such as `tailscale serve` reaches the server by; they get the API and map, and `X-Forwarded-Proto` is believed for them only |
 | `ANTHROPIC_API_KEY` | none | with a key, roles are picked over the Anthropic API; without one, on the machine's Claude Code login |
 

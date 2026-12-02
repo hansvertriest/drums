@@ -11,11 +11,14 @@ const ConfigFile = z.object({
   models: z.object({ agent: z.string().min(1).optional(), rolePicker: z.string().min(1).optional() }).optional(),
   /** How long a workspace's code sessions outlast the last reason to keep them. */
   sessionGraceMs: z.number().int().nonnegative().optional(),
+  orchestration: z.object({ maxParallel: z.number().int().positive().optional() }).optional(),
 });
 
 const DEFAULT_MODEL = 'claude-opus-5-5';
 /** Long enough for a reload, a switch to another workspace and back, or a short loss of the connection. */
 const DEFAULT_SESSION_GRACE_MS = 60_000;
+/** Enough to work in parallel, few enough to follow. */
+const DEFAULT_MAX_PARALLEL = 3;
 
 export interface DrumsConfig {
   home: string;
@@ -25,6 +28,8 @@ export interface DrumsConfig {
   baseCacheDir: string;
   models: { agent: string; rolePicker: string };
   sessionGraceMs: number;
+  /** How many delegated tasks may run at once per workspace. */
+  orchestration: { maxParallel: number };
   /** Extra hostnames the server answers to, for a proxy in front of it. */
   allowedHosts: string[];
 }
@@ -50,7 +55,13 @@ function readConfigFile(path: string): z.infer<typeof ConfigFile> {
   return parsed.data;
 }
 
-/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`), which wins over the file. */
+/** A count from the environment: ignored unless it is a positive whole number. */
+const positiveInt = (value: string | undefined) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+};
+
+/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`), which wins over the file. */
 export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.env): DrumsConfig {
   const home = resolve(overrides.home ?? env.DRUMS_HOME ?? join(homedir(), '.drums'));
   const file = readConfigFile(join(home, 'config.json'));
@@ -64,6 +75,7 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
       rolePicker: env.DRUMS_ROLE_PICKER_MODEL ?? file.models?.rolePicker ?? DEFAULT_MODEL,
     },
     sessionGraceMs: overrides.sessionGraceMs ?? file.sessionGraceMs ?? DEFAULT_SESSION_GRACE_MS,
+    orchestration: { maxParallel: positiveInt(env.DRUMS_MAX_PARALLEL) ?? file.orchestration?.maxParallel ?? DEFAULT_MAX_PARALLEL },
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
   };
 }

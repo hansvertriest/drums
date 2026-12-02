@@ -15,7 +15,9 @@ describe('task not reported', () => {
     const harness = createHarness();
     const { workspace } = await harness.services.workspaces.create({ goal: 'Scope' });
     const ws = workspace.id;
-    const { agent } = await harness.services.orchestrator.delegate(ws, workspace.agents[0]!.id, { role: 'reviewer', title: 'Check', instruction: 'Check it' });
+    await harness.services.orchestrator.delegate(ws, workspace.agents[0]!.id, { role: 'reviewer', title: 'Check', instruction: 'Check it' });
+    await settle();
+    const { agent } = await harness.services.tasks.get(ws, 't1');
     const session = harness.backend.last();
     await harness.services.orchestrator.report(ws, agent!, 'Checked');
     session.emit({ type: 'turn.ended', outcome: 'success' });

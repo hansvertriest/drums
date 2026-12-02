@@ -93,7 +93,11 @@ export interface AgentServiceDeps {
   /** Supplied lazily: the code service is made after this one. */
   code: () => CodeService;
   /** Supplied lazily, like `code`: delegation for the tools, and whether a task agent reported back. */
-  orchestration: () => ToolServices['orchestration'] & TurnCheckServices['tasks'];
+  orchestration: () => ToolServices['orchestration'] &
+    TurnCheckServices['tasks'] & {
+      /** True if the question went to the agent that delegated this agent's task, rather than to the user. */
+      question(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean>;
+    };
   /** What Add agent falls back on when the picker returns nothing usable. */
   firstRole: RoleId;
 }
@@ -138,6 +142,9 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const lazyOrchestration: ToolServices['orchestration'] = {
     delegate: (...args) => deps.orchestration().delegate(...args),
     report: (...args) => deps.orchestration().report(...args),
+    answer: (...args) => deps.orchestration().answer(...args),
+    retry: (...args) => deps.orchestration().retry(...args),
+    cancel: (...args) => deps.orchestration().cancel(...args),
   };
   const overview = (workspace: WorkspaceId, reader?: AgentId) =>
     workspaceOverview({ store, artifacts, posts, roles, code: deps.code }, workspace, reader);
@@ -212,9 +219,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       }
     },
     async requestInput(workspace, id, reason) {
-      sessions.wantsInput(id);
-      await posts.add(workspace, id, { kind: 'note', title: 'Needs input', message: reason });
-      await records.setStatus(workspace, id, 'input');
+      // A task agent asks the agent that delegated its task. Its turn then ends in review: the user isn't asked.
+      const routed = await deps.orchestration().question(workspace, id, reason);
+      if (!routed) sessions.wantsInput(id);
+      await posts.add(workspace, id, { kind: 'note', title: routed ? 'Asked' : 'Needs input', message: reason });
+      if (!routed) await records.setStatus(workspace, id, 'input');
     },
     async handover(workspace, id, request) {
       await handover.validate(workspace, id, request.role);

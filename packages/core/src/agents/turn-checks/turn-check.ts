@@ -16,8 +16,8 @@ export interface EndedTurn {
 /** What checks may call. Services only, as with tools. */
 export interface TurnCheckServices {
   code: Pick<CodeService, 'uncommitted'>;
-  /** Whether an agent working on a task reported back this turn. */
-  tasks: { hasReported(workspace: WorkspaceId, agent: AgentId): boolean };
+  /** Whether an agent working on a task still owes a report: it neither reported back nor waits on an answer. */
+  tasks: { owesReport(workspace: WorkspaceId, agent: AgentId): boolean };
 }
 
 /**

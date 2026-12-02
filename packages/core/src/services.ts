@@ -25,6 +25,9 @@ import { createRolePromptService, type RolePromptService } from './roles/role-pr
 import type { ToolRegistry } from './tools/registry.js';
 import { createWorkspaceService, type WorkspaceService } from './workspaces/workspace-service.js';
 
+/** Enough to work in parallel, few enough to follow. */
+export const DEFAULT_MAX_PARALLEL = 3;
+
 export interface ServiceDeps {
   store: Store;
   backend: AgentBackend;
@@ -46,6 +49,8 @@ export interface ServiceDeps {
   viewerUrl(workspace: string, repo: string): string;
   /** The role drums falls back on when the picker returns nothing usable. */
   firstRole: string;
+  /** How many delegated tasks may run at once per workspace. 3 if not given. */
+  maxParallel?: number;
   /** How long a workspace's code sessions outlast the last reason to keep them, so a reload doesn't churn them. */
   sessionGraceMs: number;
 }
@@ -85,7 +90,7 @@ export function createServices(deps: ServiceDeps): Services {
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
   const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator });
-  const orchestrator = createOrchestrator({ tasks, runner: createAgentRunner(agents, store), posts, roles, events });
+  const orchestrator = createOrchestrator({ tasks, runner: createAgentRunner(agents, store), posts, roles, events, maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });

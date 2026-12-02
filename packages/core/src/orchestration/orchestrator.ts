@@ -1,4 +1,4 @@
-import type { AgentId, AgentStatus, RoleId, Task, TurnOutcome, WorkspaceId } from '@drums/protocol';
+import type { AgentId, AgentStatus, RoleId, Task, TaskId, TaskPost, TurnOutcome, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { EventBus, Unsubscribe } from '../events/event-bus.js';
@@ -6,7 +6,8 @@ import type { PostService } from '../posts/post-service.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import type { AgentRunner } from './agent-runner.js';
 import { createInbox } from './inbox.js';
-import { taskOpening, taskUpdate } from './task-messages.js';
+import { nextToStart } from './scheduler.js';
+import { taskAnswer, taskOpening, taskUpdate } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -22,36 +23,61 @@ export interface OrchestratorDeps {
   posts: Pick<PostService, 'add'>;
   roles: RoleRegistry;
   events: EventBus;
+  /** How many tasks may run at once per workspace. */
+  maxParallel: number;
 }
 
 export type Orchestrator = ReturnType<typeof createOrchestrator>;
 
 /**
- * Delegation: an agent hands a task to a fresh sub-agent, and hears back when it is done or failed.
- * It drives agents only through `AgentRunner`, and learns what they do only from events.
+ * Delegation: an agent hands a task to a fresh sub-agent and hears back when it is done, failed or has a
+ * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
+ * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, maxParallel }: OrchestratorDeps) {
   const inbox = createInbox(runner);
   /** Events of one workspace are handled one at a time, in order. */
   const inTurn = createTurns();
   const key = (workspace: WorkspaceId, agent: AgentId) => `${workspace}/${agent}`;
-  /** What each task agent reported this task, its last words and how its last turn ended. Only while the server runs. */
+  /** Only while the server runs: what each task agent reported, its last words, how its last turn ended, and who asked a question. */
   const reports = new Map<string, string>();
   const lastText = new Map<string, string>();
   const lastError = new Map<string, string>();
   const lastOutcome = new Map<string, TurnOutcome>();
+  const asking = new Set<string>();
+  const limits = { maxParallel, exclusive: (role: RoleId) => roles.has(role) && roles.get(role).needsRepo === true };
 
-  const log = (workspace: WorkspaceId, agent: AgentId, task: Task, event: 'delegated' | 'done' | 'failed' | 'cancelled', text?: string) =>
-    posts.add(workspace, agent, { kind: 'task', task: task.id, event, title: task.title, role: task.role, ...(text ? { text } : {}) });
-
-  /** The task is over: say so in the delegating agent's thread, and wake it with the update. */
-  const report = async (workspace: WorkspaceId, task: Task) => {
-    const event = task.status === 'done' ? 'done' : task.status === 'failed' ? 'failed' : 'cancelled';
-    await log(workspace, task.by, task, event, task.result ?? task.failure);
-    await inbox.add(workspace, task.by, taskUpdate(task));
+  const forget = (k: string) => {
+    for (const map of [reports, lastText, lastError, lastOutcome]) map.delete(k);
+    asking.delete(k);
   };
 
-  /** A task agent's turn really ended. `review`: it finished, unless subtasks it started are still open. `idle`: it failed, or was stopped. */
+  const log = (workspace: WorkspaceId, agent: AgentId, task: Task, event: TaskPost['event'], text?: string) =>
+    posts.add(workspace, agent, { kind: 'task', task: task.id, event, title: task.title, role: task.role, ...(text ? { text } : {}) });
+
+  /** Tell the delegating agent: a line in its thread, and the update in its inbox. */
+  const tell = async (workspace: WorkspaceId, task: Task, event: TaskPost['event'], text?: string) => {
+    await log(workspace, task.by, task, event, text);
+    await inbox.add(workspace, task.by, taskUpdate(task, text));
+  };
+
+  const start = async (workspace: WorkspaceId, task: Task) => {
+    try {
+      const caller = await runner.find(workspace, task.by);
+      const opening = { post: { kind: 'task' as const, task: task.id, event: 'received' as const, title: task.title, role: task.role, text: task.instruction }, text: taskOpening(task, caller?.name ?? 'the agent that delegated it') };
+      const agent = await runner.startForTask(workspace, task.role, opening, { task: task.id, parent: task.by });
+      await tasks.assign(workspace, task.id, agent.id);
+    } catch (error) {
+      await tell(workspace, await tasks.cancel(workspace, task.id), 'cancelled', `It could not start: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const schedule = async (workspace: WorkspaceId) => {
+    const all = await tasks.list(workspace);
+    for (const id of nextToStart(all, limits)) await start(workspace, all.find((task) => task.id === id)!);
+  };
+
+  /** A task agent's turn really ended. `review`: it finished, unless it waits on a question or on subtasks. `idle`: it failed, or was stopped. */
   const settle = async (workspace: WorkspaceId, agent: AgentId, status: AgentStatus) => {
     const found = await runner.find(workspace, agent);
     if (!found?.task || found.closed) return false;
@@ -59,27 +85,20 @@ export function createOrchestrator({ tasks, runner, posts, roles, events }: Orch
     if (task.status !== 'running') return false;
     const k = key(workspace, agent);
     if (status === 'review') {
-      const open = (await tasks.list(workspace)).some((other) => other.parent === task.id && !isFinal(other.status));
-      if (open) return false;
+      if ((await tasks.list(workspace)).some((other) => other.parent === task.id && !isFinal(other.status))) return false;
       const result = reports.get(k) ?? `${lastText.get(k) ?? 'It said nothing.'}\n\n(no report)`;
       forget(k);
-      await report(workspace, await tasks.finish(workspace, task.id, result));
+      const done = await tasks.finish(workspace, task.id, result);
       await runner.close(workspace, agent);
+      await tell(workspace, done, 'done', result);
       return true;
     }
     if (status === 'idle' && lastOutcome.get(k) === 'error') {
-      const failure = lastError.get(k) ?? 'The turn failed.';
       reports.delete(k);
-      await report(workspace, await tasks.fail(workspace, task.id, failure));
+      const failure = lastError.get(k) ?? 'The turn failed.';
+      await tell(workspace, await tasks.fail(workspace, task.id, failure), 'failed', failure);
     }
     return false;
-  };
-
-  const forget = (k: string) => {
-    reports.delete(k);
-    lastText.delete(k);
-    lastError.delete(k);
-    lastOutcome.delete(k);
   };
 
   const onStatus = async (workspace: WorkspaceId, agent: AgentId, status: AgentStatus) => {
@@ -92,6 +111,13 @@ export function createOrchestrator({ tasks, runner, posts, roles, events }: Orch
     }
   };
 
+  /** A task the caller may act on: one it delegated. */
+  const own = async (workspace: WorkspaceId, by: AgentId, id: TaskId) => {
+    const task = await tasks.get(workspace, id);
+    if (task.by !== by) throw new ConflictError(`Task ${id} was delegated by another agent.`);
+    return task;
+  };
+
   const subscriptions: Unsubscribe[] = [
     events.on('agent.step', ({ workspace, step }) => {
       if (step.kind === 'text') lastText.set(key(workspace, step.agent), step.text);
@@ -99,24 +125,18 @@ export function createOrchestrator({ tasks, runner, posts, roles, events }: Orch
     }),
     events.on('agent.turn', ({ workspace, turn }) => void lastOutcome.set(key(workspace, turn.agent), turn.outcome)),
     events.on('agent.status', ({ workspace, agent, status }) => void inTurn(workspace, () => onStatus(workspace, agent, status))),
+    events.on('task.changed', ({ workspace }) => void inTurn(workspace, () => schedule(workspace).catch(() => undefined))),
   ];
 
   return {
-    /** Creates the task and starts a fresh agent on it. The calling agent hears back through its inbox. */
+    /** Queues the task; it starts on a fresh agent as soon as a slot is free. The caller hears back through its inbox. */
     async delegate(workspace: WorkspaceId, by: AgentId, { role, title, instruction }: DelegateRequest): Promise<Task> {
       if (!roles.has(role)) throw new InvalidError(`Unknown role: ${role}.`);
       const caller = await runner.find(workspace, by);
       if (!caller) throw new NotFoundError(`No agent ${by} in this workspace.`);
       const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task });
       await log(workspace, by, task, 'delegated', instruction);
-      try {
-        const opening = { post: { kind: 'task' as const, task: task.id, event: 'received' as const, title, role, text: instruction }, text: taskOpening(task, caller.name) };
-        const agent = await runner.startForTask(workspace, role, opening, { task: task.id, parent: by });
-        return await tasks.assign(workspace, task.id, agent.id);
-      } catch (error) {
-        await log(workspace, by, await tasks.cancel(workspace, task.id), 'cancelled', error instanceof Error ? error.message : String(error));
-        throw error;
-      }
+      return task;
     },
     /** Recorded now, acted on when the agent's turn really ends. */
     async report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void> {
@@ -124,7 +144,58 @@ export function createOrchestrator({ tasks, runner, posts, roles, events }: Orch
       if (!found?.task) throw new ConflictError('You are not working on a delegated task, so there is nothing to report back on.');
       reports.set(key(workspace, agent), summary);
     },
-    hasReported: (workspace: WorkspaceId, agent: AgentId) => reports.has(key(workspace, agent)),
+    /**
+     * A task agent asked a question: it goes to the agent that delegated the task, not to the user.
+     * False if the agent has no task, and the question is the user's.
+     */
+    async question(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean> {
+      const found = await runner.find(workspace, agent);
+      if (!found?.task) return false;
+      const task = await tasks.get(workspace, found.task);
+      if (task.status !== 'running') return false;
+      asking.add(key(workspace, agent));
+      await tell(workspace, await tasks.wait(workspace, task.id), 'waiting', text);
+      return true;
+    },
+    /** The answer to a waiting task's question. It reaches the sub-agent as soon as its turn is over. */
+    async answer(workspace: WorkspaceId, by: AgentId, id: TaskId, text: string): Promise<Task> {
+      const task = await own(workspace, by, id);
+      if (task.status !== 'waiting' || !task.agent) throw new ConflictError(`Task ${id} is ${task.status}, not waiting for an answer.`);
+      const caller = await runner.find(workspace, by);
+      asking.delete(key(workspace, task.agent));
+      const resumed = await tasks.resume(workspace, id);
+      await inbox.add(workspace, task.agent, taskAnswer(task, caller?.name ?? 'The agent that delegated it', text));
+      return resumed;
+    },
+    /** A failed task again, on a fresh agent, as a new task that says which one it retries. */
+    async retry(workspace: WorkspaceId, by: AgentId, id: TaskId, instruction?: string): Promise<Task> {
+      const failed = await own(workspace, by, id);
+      if (failed.status !== 'failed') throw new ConflictError(`Task ${id} is ${failed.status}: only a failed task can be retried.`);
+      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id });
+      await log(workspace, by, task, 'retried', instruction);
+      return task;
+    },
+    /** Stops the task, its agent, and every open task under it. */
+    async cancel(workspace: WorkspaceId, by: AgentId, id: TaskId): Promise<Task[]> {
+      const root = await own(workspace, by, id);
+      if (isFinal(root.status)) throw new ConflictError(`Task ${id} is already ${root.status}.`);
+      const all = await tasks.list(workspace);
+      const under = (task: Task): Task[] => [task, ...all.filter((t) => t.parent === task.id).flatMap(under)];
+      const cancelled: Task[] = [];
+      for (const task of under(root).filter((t) => !isFinal(t.status))) {
+        if (task.agent) {
+          forget(key(workspace, task.agent));
+          const agent = await runner.find(workspace, task.agent);
+          if (agent && !agent.closed) await runner.close(workspace, task.agent);
+        }
+        const done = await tasks.cancel(workspace, task.id);
+        await log(workspace, task.by, done, 'cancelled');
+        cancelled.push(done);
+      }
+      return cancelled;
+    },
+    /** For the end-of-turn check: a task agent that reported, or asked and waits for the answer, owes nothing. */
+    owesReport: (workspace: WorkspaceId, agent: AgentId) => !reports.has(key(workspace, agent)) && !asking.has(key(workspace, agent)),
     /** Updates still waiting for an agent that runs. */
     pendingFor: inbox.pendingFor,
     close() {

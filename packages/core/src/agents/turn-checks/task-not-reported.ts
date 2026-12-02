@@ -7,5 +7,5 @@ import type { TurnCheck } from './turn-check.js';
 export const taskNotReported: TurnCheck = {
   id: 'task-not-reported',
   nudge: 'You work on a delegated task and did not call report_back. Call it now with what you did and what came out of it: that summary is all the agent that delegated it gets.',
-  detect: async ({ workspace, agent }, services) => agent.task !== undefined && !services.tasks.hasReported(workspace.id, agent.id),
+  detect: async ({ workspace, agent }, services) => agent.task !== undefined && services.tasks.owesReport(workspace.id, agent.id),
 };
