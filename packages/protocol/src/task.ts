@@ -1,0 +1,42 @@
+import { z } from 'zod';
+import { AgentId, RoleId } from './ids.js';
+
+/** `t1`, `t2`… per workspace. Ends up in file names. */
+export const TaskId = z.string().regex(/^t\d+$/);
+export type TaskId = z.infer<typeof TaskId>;
+
+/**
+ * - `queued`: waiting for a free slot.
+ * - `running`: an agent works on it.
+ * - `waiting`: its agent asked a question and waits for the answer.
+ * - `done`, `failed`, `cancelled`: final.
+ */
+export const TaskStatus = z.enum(['queued', 'running', 'waiting', 'done', 'failed', 'cancelled']);
+export type TaskStatus = z.infer<typeof TaskStatus>;
+
+export const FINAL_TASK_STATUSES: readonly TaskStatus[] = ['done', 'failed', 'cancelled'];
+
+/** One piece of delegated work: the unit throughput, cycle time and the task tree are measured in. */
+export const Task = z.object({
+  id: TaskId,
+  /** The task this one was delegated from. */
+  parent: TaskId.optional(),
+  /** The agent that delegated it. */
+  by: AgentId,
+  role: RoleId,
+  title: z.string().trim().min(1).max(80),
+  instruction: z.string().min(1),
+  status: TaskStatus,
+  /** The agent that works on it, once it runs. */
+  agent: AgentId.optional(),
+  createdAt: z.iso.datetime(),
+  startedAt: z.iso.datetime().optional(),
+  /** Set once, when it reaches a final status. */
+  endedAt: z.iso.datetime().optional(),
+  result: z.string().optional(),
+  failure: z.string().optional(),
+  /** The failed task this one tries again. */
+  retryOf: TaskId.optional(),
+});
+export type Task = z.infer<typeof Task>;
+export type TaskDraft = Omit<Task, 'id'>;

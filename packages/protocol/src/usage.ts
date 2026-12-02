@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentId, RoleId } from './ids.js';
+import { TaskId } from './task.js';
 
 const Count = z.number().int().nonnegative();
 
@@ -28,8 +29,8 @@ export const TurnRecord = z.object({
   outcome: TurnOutcome,
   /** Absent when the backend could not say, e.g. for an interrupted turn. */
   usage: TurnUsage.optional(),
-  /** The task the agent worked on. Filled from M4 on. */
-  task: z.string().optional(),
+  /** The task the agent worked on, if it was started for one. */
+  task: TaskId.optional(),
   /** The role prompt version the agent ran with. Filled from M6 on. */
   promptVersion: z.number().int().nonnegative().optional(),
 });

@@ -15,6 +15,7 @@ import { pickRoles } from '../roles/pick-role.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import { workspaceSlug } from './slug.js';
 import { workspaceStatus } from './status.js';
+import type { TaskService } from '../orchestration/index.js';
 
 export interface WorkspaceService {
   /** Creates the workspace, with its worktrees if repos are attached, and starts the agents the request names, or else those drums picks for the goal. */
@@ -30,6 +31,7 @@ export interface WorkspaceServiceDeps {
   store: WorkspaceStore & Pick<PostStore, 'listSteps'>;
   clock: Clock;
   ids: Ids;
+  tasks: Pick<TaskService, 'list'>;
   agents: AgentService;
   artifacts: ArtifactService;
   posts: PostService;
@@ -50,7 +52,7 @@ function refuseUnstartable(roles: RoleRegistry, picks: readonly RolePick[], hasR
 }
 
 export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceService {
-  const { store, clock, ids, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole } = deps;
+  const { store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole } = deps;
 
   const pick = (goal: string, hasRepos: boolean) => pickRoles({ picker: rolePicker, roles, fallback: firstRole }, { goal, hasRepos });
 
@@ -63,13 +65,14 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
   const state: WorkspaceService['state'] = async (id) => {
     const workspace = await store.getWorkspace(id);
     if (!workspace) throw new NotFoundError(`No workspace ${id}.`);
-    const [threadPosts, steps, artifactViews, answers] = await Promise.all([
+    const [threadPosts, steps, artifactViews, answers, taskList] = await Promise.all([
       posts.list(id),
       store.listSteps(id),
       artifacts.list(id),
       feedback.latestAnswers(id),
+      tasks.list(id),
     ]);
-    return { workspace, posts: threadPosts, steps, artifacts: artifactViews, answers };
+    return { workspace, posts: threadPosts, steps, artifacts: artifactViews, answers, tasks: taskList };
   };
 
   return {

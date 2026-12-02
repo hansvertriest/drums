@@ -3,6 +3,7 @@ import { createArtifactStore } from './artifacts.js';
 import { createImageStore } from './images.js';
 import { createPaths } from './paths.js';
 import { createPostStore } from './posts.js';
+import { createTaskStore } from './tasks.js';
 import { createTurnStore } from './turns.js';
 import { createWorkspaceStore } from './workspaces.js';
 
@@ -15,5 +16,6 @@ export function createFsStore(workspacesRoot: string): Store {
     ...createArtifactStore(paths),
     ...createImageStore(paths),
     ...createTurnStore(paths),
+    ...createTaskStore(paths),
   };
 }

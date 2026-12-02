@@ -5,6 +5,7 @@ import { Focus } from './focus.js';
 import { AgentId, ArtifactKindId, BranchName, RepoName, RoleId, ToolId, VersionNumber } from './ids.js';
 import { PermissionDecision } from './permission.js';
 import { Post, Step } from './post.js';
+import { Task } from './task.js';
 import { Workspace, WorkspaceSummary } from './workspace.js';
 
 /** `GET /api/health` */
@@ -45,6 +46,8 @@ export const WorkspaceState = z.object({
   artifacts: z.array(Artifact),
   /** The latest version's answers per artifact, pending or sent. */
   answers: z.array(AnswerSet),
+  /** Oldest first. Empty unless the workspace is orchestrated. */
+  tasks: z.array(Task),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

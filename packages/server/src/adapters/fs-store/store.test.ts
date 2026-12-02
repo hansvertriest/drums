@@ -132,6 +132,33 @@ describe('turns', () => {
   });
 });
 
+describe('tasks', () => {
+  const draft = { by: 'a', role: 'coder', title: 'Add paging', instruction: 'Do it', status: 'queued' as const, createdAt: at };
+
+  it('stores tasks/t<n>.json with the next id, and reads them back in order', async () => {
+    const tasks = await Promise.all(Array.from({ length: 11 }, () => store.createTask('w1', draft)));
+    expect(new Set(tasks.map((t) => t.id)).size).toBe(11);
+    expect(existsSync(data('tasks', 't11.json'))).toBe(true);
+    expect((await store.listTasks('w1')).map((t) => t.id)).toEqual(Array.from({ length: 11 }, (_, i) => `t${i + 1}`));
+  });
+
+  it('keeps concurrent updates of one task', async () => {
+    const { id } = await store.createTask('w1', draft);
+    await Promise.all(Array.from({ length: 8 }, (_, i) => store.updateTask('w1', id, (t) => ({ ...t, instruction: `${t.instruction}${i}` }))));
+    expect((await store.getTask('w1', id))!.instruction).toHaveLength('Do it'.length + 8);
+  });
+
+  it('is empty for a workspace from before tasks, and refuses to update a task that is not there', async () => {
+    expect(await store.listTasks('w1')).toEqual([]);
+    expect(await store.getTask('w1', 't1')).toBeUndefined();
+    await expect(store.updateTask('w1', 't1', (t) => t)).rejects.toThrow(/No task t1/);
+  });
+
+  it('refuses a task id that would leave its folder', async () => {
+    await expect(store.getTask('w1', '../w2')).rejects.toThrow();
+  });
+});
+
 describe('artifacts', () => {
   const version = (n: number) => ({ version: n, by: 'a', note: `n${n}`, at });
   const meta = { title: 'T', kind: 'html', createdAt: at };

@@ -41,6 +41,8 @@ export const agentsLive: LiveModuleFactory = () => {
       'agent.closed': (event) => agents.close(event.agent),
       // Usage is shown by the metrics read model (M13), not from single turns.
       'agent.turn': () => {},
+      // The tasks store and its tree arrive with M12.
+      'task.changed': () => {},
     },
     load: (state) => agents.load(state.workspace.agents),
   };

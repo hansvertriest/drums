@@ -48,6 +48,7 @@ export function createAgentRecords({ store, events, clock }: { store: WorkspaceS
         startedAt: ended.startedAt,
         endedAt: clock.now().toISOString(),
         outcome: ended.outcome,
+        ...(agent.task ? { task: agent.task } : {}),
         ...(ended.usage ? { usage: ended.usage } : {}),
       });
       events.emit({ type: 'agent.turn', workspace, turn });

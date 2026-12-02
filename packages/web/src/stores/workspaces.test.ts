@@ -15,6 +15,7 @@ const state = (posts: Post[] = []): WorkspaceState => ({
   steps: [],
   artifacts: [],
   answers: [],
+  tasks: [],
 });
 const note = (seq: number): Post => ({ kind: 'note', seq, agent: 'ag', at, title: `p${seq}`, message: '' });
 
@@ -140,6 +141,7 @@ describe('coming back to a workspace', () => {
     steps: [],
     artifacts: tabs.artifacts,
     answers: [],
+    tasks: [],
   });
 
   let tabs: Record<string, Tabs>;

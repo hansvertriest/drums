@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { ArtifactId, ImageName, WorkspaceId, type VersionNumber } from '@drums/protocol';
+import { ArtifactId, ImageName, TaskId, WorkspaceId, type VersionNumber } from '@drums/protocol';
 
 /** The layout of spec §8, in one place. Ids are checked here too, as they become paths. */
 export function createPaths(root: string) {
@@ -14,6 +14,8 @@ export function createPaths(root: string) {
     posts: (id: string) => join(data(id), 'posts'),
     steps: (id: string) => join(data(id), 'steps'),
     turns: (id: string) => join(data(id), 'turns'),
+    tasks: (id: string) => join(data(id), 'tasks'),
+    task: (ws: string, id: string) => join(data(ws), 'tasks', `${TaskId.parse(id)}.json`),
     image: (id: string, name: string) => join(data(id), 'images', ImageName.parse(name)),
     artifacts,
     artifact,

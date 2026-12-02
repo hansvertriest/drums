@@ -4,6 +4,7 @@ import { AnswerSet, Artifact } from './artifact.js';
 import { AgentId, ArtifactId, RepoName, VersionNumber, WorkspaceId } from './ids.js';
 import { PermissionRequest } from './permission.js';
 import { Post, Step } from './post.js';
+import { Task } from './task.js';
 import { TurnRecord } from './usage.js';
 
 export const AgentAddedEvent = z.object({
@@ -42,6 +43,14 @@ export const AgentTurnEvent = z.object({
   turn: TurnRecord,
 });
 export type AgentTurnEvent = z.infer<typeof AgentTurnEvent>;
+
+/** A task was created or changed. Carries the whole task. */
+export const TaskChangedEvent = z.object({
+  type: z.literal('task.changed'),
+  workspace: WorkspaceId,
+  task: Task,
+});
+export type TaskChangedEvent = z.infer<typeof TaskChangedEvent>;
 
 export const PostCreatedEvent = z.object({
   type: z.literal('post.created'),
@@ -97,6 +106,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   AgentClosedEvent,
   AgentStepEvent,
   AgentTurnEvent,
+  TaskChangedEvent,
   PostCreatedEvent,
   ArtifactVersionEvent,
   ArtifactArchivedEvent,

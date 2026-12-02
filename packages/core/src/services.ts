@@ -16,6 +16,7 @@ import type { Ids } from './ports/ids.js';
 import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { Store } from './ports/store.js';
+import { createTaskService, type TaskService } from './orchestration/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
 import type { ToolRegistry } from './tools/registry.js';
@@ -51,6 +52,7 @@ export interface Services {
   feedback: FeedbackService;
   workspaces: WorkspaceService;
   code: CodeService;
+  tasks: TaskService;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -60,6 +62,7 @@ export function createServices(deps: ServiceDeps): Services {
   const { store, backend, events, clock, ids, roles, tools, artifactKinds, turnChecks, rolePicker, firstRole } = deps;
   const { git, dependencies, projects, codeReview, viewerUrl, sessionGraceMs } = deps;
   const posts = createPostService({ store, events, clock });
+  const tasks = createTaskService({ store, events, clock });
   const artifacts = createArtifactService({
     store,
     events,
@@ -72,7 +75,7 @@ export function createServices(deps: ServiceDeps): Services {
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
-  const workspaces = createWorkspaceService({ store, clock, ids, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole });
+  const workspaces = createWorkspaceService({ store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole });
   return {
     posts,
     artifacts,
@@ -80,6 +83,7 @@ export function createServices(deps: ServiceDeps): Services {
     feedback,
     workspaces,
     code,
+    tasks,
     async close() {
       agents.closeAll();
       await sessions.close();
