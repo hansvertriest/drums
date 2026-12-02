@@ -1,4 +1,4 @@
-import type { Agent, AgentId, RoleId, WorkspaceId } from '@drums/protocol';
+import type { Agent, AgentId, PermissionRequest, RoleId, WorkspaceId } from '@drums/protocol';
 import { ConflictError } from '../errors.js';
 import type { AgentOpening, AgentService, TaskLink } from '../agents/index.js';
 import type { WorkspaceStore } from '../ports/store.js';
@@ -15,6 +15,10 @@ export interface AgentRunner {
   reportError(workspace: WorkspaceId, agent: AgentId, text: string): Promise<void>;
   /** Ends the agent's session; its next message opens a fresh one, with the overview and its briefing. */
   resetSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /** An allow/deny row for the user; the agent shows as needing them until it is answered. */
+  addGate(workspace: WorkspaceId, agent: AgentId, row: Pick<PermissionRequest, 'title' | 'detail' | 'gate'>): Promise<void>;
+  /** Needs input, with this note: at once, or when the agent's turn ends if it runs. */
+  askUser(workspace: WorkspaceId, agent: AgentId, title: string, message: string): Promise<void>;
 }
 
 /** `AgentRunner` over the agent service: the one place orchestration touches it. */
@@ -34,5 +38,7 @@ export function createAgentRunner(agents: AgentService, store: Pick<WorkspaceSto
     close: (workspace, agent) => agents.close(workspace, agent),
     reportError: (workspace, agent, text) => agents.reportError(workspace, agent, text),
     resetSession: (workspace, agent) => agents.restartSession(workspace, agent),
+    addGate: (workspace, agent, row) => agents.addGate(workspace, agent, row),
+    askUser: (workspace, agent, title, message) => agents.askUser(workspace, agent, title, message),
   };
 }

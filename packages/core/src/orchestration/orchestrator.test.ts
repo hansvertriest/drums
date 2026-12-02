@@ -18,7 +18,7 @@ const setup = async () => {
   const delegate = async (title = 'Review paging', role = 'reviewer', by = parent.id) => {
     const queued = await harness.services.orchestrator.delegate(ws, by, { role, title, instruction: `Check ${title}` });
     await settle();
-    const task = await harness.services.tasks.get(ws, queued.id);
+    const task = await harness.services.tasks.get(ws, queued!.id);
     return { task, session: harness.backend.last(), agent: task.agent! };
   };
   const updates = () => parentSession.received.filter((text) => text.includes('<drums-task-update'));

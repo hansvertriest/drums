@@ -60,7 +60,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
 
   /** With nothing left to answer, the turn is going again. */
   const backToWork = async (workspace: WorkspaceId, agent: AgentId) => {
-    if (claims.has(agent) && (await permissions.pendingOf(workspace, agent)).length === 0) {
+    if (claims.has(agent) && (await permissions.pendingCalls(workspace, agent)).length === 0) {
       await records.setStatus(workspace, agent, 'running');
     }
   };

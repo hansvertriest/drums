@@ -1,4 +1,4 @@
-import type { Task } from '@drums/protocol';
+import type { PermissionDecision, PermissionRequest, RoleId, Task } from '@drums/protocol';
 
 const attr = (value: string) => value.replace(/["<>\n]/g, ' ');
 
@@ -19,3 +19,21 @@ export const taskAnswer = (task: Task, from: string, text: string) =>
   `<drums-task-answer id="${task.id}" from="${attr(from)}">
 ${text}
 </drums-task-answer>`;
+
+/** A plan as the user reads it in its row. */
+export const planText = (steps: ReadonlyArray<{ title: string; role: RoleId }>, nameOf: (role: RoleId) => string) =>
+  steps.map((step, i) => `${i + 1}. ${step.title} (${nameOf(step.role)})`).join('\n');
+
+/** What the agent hears when the user answered one of its gates. */
+export function gateAnswer(row: PermissionRequest, decision: PermissionDecision, task?: Task): string {
+  const verdict = decision === 'allow' ? 'approved' : 'denied';
+  const what =
+    row.gate?.kind === 'plan'
+      ? decision === 'allow'
+        ? 'The user approved your plan. Delegate its tasks.'
+        : 'The user denied your plan. Ask what they want changed, or propose another.'
+      : decision === 'allow'
+        ? `The user approved delegating "${row.gate?.title}". It is task ${task?.id}, queued.`
+        : `The user denied delegating "${row.gate?.title}". Don't delegate it again without asking them.`;
+  return `<drums-gate kind="${row.gate?.kind}" decision="${verdict}">\n${what}\n</drums-gate>`;
+}

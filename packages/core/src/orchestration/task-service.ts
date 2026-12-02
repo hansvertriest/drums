@@ -12,6 +12,7 @@ export interface NewTask {
   instruction: string;
   parent?: TaskId | undefined;
   retryOf?: TaskId | undefined;
+  plan?: string | undefined;
 }
 
 export type TaskService = ReturnType<typeof createTaskService>;
@@ -51,6 +52,7 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
         createdAt: now(),
         ...(draft.parent ? { parent: draft.parent } : {}),
         ...(draft.retryOf ? { retryOf: draft.retryOf } : {}),
+        ...(draft.plan ? { plan: draft.plan } : {}),
       });
       return announce(workspace, task);
     },

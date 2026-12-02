@@ -1,4 +1,4 @@
-import type { AgentId, AgentStatus, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
+import type { AgentId, AgentStatus, PermissionDecision, PermissionRequest, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { EventBus, Unsubscribe } from '../events/event-bus.js';
@@ -7,10 +7,11 @@ import type { RoleRegistry } from '../roles/registry.js';
 import type { AgentRunner } from './agent-runner.js';
 import { formatBriefing } from './briefing.js';
 import type { DecideRequest, Decisions } from './decisions.js';
+import type { Guards } from './guard-service.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
-import { taskAnswer, taskOpening, taskUpdate } from './task-messages.js';
+import { gateAnswer, planText, taskAnswer, taskOpening, taskUpdate } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -27,6 +28,7 @@ export interface OrchestratorDeps {
   roles: RoleRegistry;
   events: EventBus;
   decisions: Decisions;
+  guards: Guards;
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
   /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
@@ -43,7 +45,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, maxParallel, rolloverTokens }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, maxParallel, rolloverTokens }: OrchestratorDeps) {
   const inbox = createInbox(runner);
   /** Events of one workspace are handled one at a time, in order. */
   const inTurn = createTurns();
@@ -131,6 +133,15 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     return (id: AgentId) => names.get(id) ?? id;
   };
 
+  /** Creates the task and logs it in the caller's thread; the scheduler starts it. */
+  const queue = async (workspace: WorkspaceId, by: AgentId, { role, title, instruction }: DelegateRequest, plan?: string) => {
+    const caller = await runner.find(workspace, by);
+    if (!caller) throw new NotFoundError(`No agent ${by} in this workspace.`);
+    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan });
+    await log(workspace, by, task, 'delegated', instruction);
+    return task;
+  };
+
   /** A task the caller may act on: one it delegated. */
   const own = async (workspace: WorkspaceId, by: AgentId, id: TaskId) => {
     const task = await tasks.get(workspace, id);
@@ -145,6 +156,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     }),
     events.on('agent.turn', ({ workspace, turn }) => {
       lastOutcome.set(key(workspace, turn.agent), turn.outcome);
+      void inTurn(workspace, async () => guards.afterTurn(workspace, await tasks.list(workspace))).catch(() => undefined);
       if (turn.usage && orchestrates(turn.role) && contextSize(turn.usage) > rolloverTokens) rollover.add(key(workspace, turn.agent));
     }),
     events.on('agent.status', ({ workspace, agent, status }) => void inTurn(workspace, () => onStatus(workspace, agent, status))),
@@ -152,15 +164,35 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   ];
 
   return {
-    /** Queues the task; it starts on a fresh agent as soon as a slot is free. The caller hears back through its inbox. */
-    async delegate(workspace: WorkspaceId, by: AgentId, { role, title, instruction }: DelegateRequest): Promise<Task> {
-      if (!roles.has(role)) throw new InvalidError(`Unknown role: ${role}.`);
-      const caller = await runner.find(workspace, by);
-      if (!caller) throw new NotFoundError(`No agent ${by} in this workspace.`);
-      const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task });
-      await log(workspace, by, task, 'delegated', instruction);
-      return task;
+    /**
+     * Queues the task; it starts on a fresh agent as soon as a slot is free. The caller hears back through its inbox.
+     * Undefined when the user must OK this delegation first: the task is created once they do.
+     */
+    async delegate(workspace: WorkspaceId, by: AgentId, request: DelegateRequest): Promise<Task | undefined> {
+      if (!roles.has(request.role)) throw new InvalidError(`Unknown role: ${request.role}.`);
+      const { gate, plan } = await guards.beforeDelegate(workspace, by, request.role, await tasks.list(workspace));
+      if (!gate) return queue(workspace, by, request, plan);
+      const gateRow = { kind: 'delegate' as const, role: request.role, title: request.title };
+      await runner.addGate(workspace, by, { title: `Delegate to ${roles.get(request.role).name}: ${request.title}`, detail: request.instruction, gate: gateRow });
+      return undefined;
     },
+    /** Asks the user to approve a plan; delegating waits for it where the autonomy level says so. */
+    async proposePlan(workspace: WorkspaceId, by: AgentId, steps: ReadonlyArray<{ title: string; role: RoleId }>): Promise<void> {
+      const unknown = steps.find((step) => !roles.has(step.role) || roles.get(step.role).orchestrates);
+      if (unknown) throw new InvalidError(`Unknown role: ${unknown.role}.`);
+      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name), gate: { kind: 'plan' } });
+    },
+    /** The user answered a gate row: the agent hears it, and an approved delegation is queued. */
+    async gateAnswered(workspace: WorkspaceId, row: PermissionRequest, decision: PermissionDecision): Promise<void> {
+      let task: Task | undefined;
+      if (row.gate?.kind === 'delegate' && decision === 'allow') {
+        const plan = await guards.approvedPlanOf(workspace, row.agent);
+        task = await queue(workspace, row.agent, { role: row.gate.role, title: row.gate.title, instruction: row.detail }, plan);
+      }
+      await inbox.add(workspace, row.agent, gateAnswer(row, decision, task));
+    },
+    /** The user sent a message here. */
+    userSpoke: async (workspace: WorkspaceId) => guards.userSpoke(workspace, await tasks.list(workspace)),
     /** Recorded now, acted on when the agent's turn really ends. */
     async report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void> {
       const found = await runner.find(workspace, agent);
@@ -194,7 +226,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     async retry(workspace: WorkspaceId, by: AgentId, id: TaskId, instruction?: string): Promise<Task> {
       const failed = await own(workspace, by, id);
       if (failed.status !== 'failed') throw new ConflictError(`Task ${id} is ${failed.status}: only a failed task can be retried.`);
-      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id });
+      await guards.beforeRetry(workspace, by, await tasks.list(workspace), id);
+      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan: failed.plan });
       await log(workspace, by, task, 'retried', instruction);
       return task;
     },

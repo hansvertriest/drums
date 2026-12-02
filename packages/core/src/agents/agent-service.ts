@@ -1,7 +1,8 @@
-import type { Agent, AgentId, Focus, NudgeCounts, PermissionDecision, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
+import type { Agent, AgentId, Focus, NudgeCounts, PermissionDecision, PermissionRequest, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import type { EventBus } from '../events/event-bus.js';
+import { NotFoundError } from '../errors.js';
 import { focusBlock } from '../focus/focus-block.js';
 import { imagesBlock, savePastedImages, type PastedImage } from '../images/pasted-images.js';
 import { workspaceOverview } from '../overview/overview.js';
@@ -55,6 +56,10 @@ export interface AgentService {
   stop(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** Ends the agent's session, whatever it was doing, and takes it out of the workspace. What it posted stays. */
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /** An allow/deny row the agent waits on beyond its turn; the agent needs the user until it is answered. */
+  addGate(workspace: WorkspaceId, agent: AgentId, row: Pick<PermissionRequest, 'title' | 'detail' | 'gate'>): Promise<void>;
+  /** Puts the agent in Needs input with this note, at once, or when its turn ends if it runs. */
+  askUser(workspace: WorkspaceId, agent: AgentId, title: string, message: string): Promise<void>;
   /** Ends the agent's session between turns. Its next message opens a fresh one, after the overview and its briefing. */
   restartSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** Ends every session in the workspace, as for archiving. The agents resume with their next message. */
@@ -101,6 +106,10 @@ export interface AgentServiceDeps {
       question(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean>;
       /** Extra first-turn context for an agent whose session starts fresh. Empty for most. */
       briefing(workspace: WorkspaceId, agent: AgentId): Promise<string>;
+      /** The user answered a gate row; it is settled already. */
+      gateAnswered(workspace: WorkspaceId, row: PermissionRequest, decision: PermissionDecision): Promise<void>;
+      /** The user sent a message in this workspace. */
+      userSpoke(workspace: WorkspaceId): Promise<void>;
     };
   /** What Add agent falls back on when the picker returns nothing usable. */
   firstRole: RoleId;
@@ -154,6 +163,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     cancel: (...args) => deps.orchestration().cancel(...args),
     board: (...args) => deps.orchestration().board(...args),
     decide: (...args) => deps.orchestration().decide(...args),
+    proposePlan: (...args) => deps.orchestration().proposePlan(...args),
   };
   const overview = (workspace: WorkspaceId, reader?: AgentId) =>
     workspaceOverview({ store, artifacts, posts, roles, code: deps.code }, workspace, reader);
@@ -203,6 +213,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       claims.claim(agent);
       const message = await claims.whilePreparing(id, async () => {
         await handover.reset(workspace);
+        await deps.orchestration().userSpoke(workspace);
         const block = focus && focusBlock(focus, await artifacts.get(workspace, focus.artifact), await service.namer(workspace));
         const saved = await savePastedImages(store, ids, workspace, images);
         await posts.add(workspace, id, { kind: 'message', text, ...(focus ? { focus } : {}), ...(saved.length > 0 ? { images: saved.map(({ name }) => name) } : {}) });
@@ -224,6 +235,17 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await permissions.expireAll(workspace, id);
       await records.patch(workspace, id, { closed: true, status: 'idle' });
       events.emit({ type: 'agent.closed', workspace, agent: id });
+    },
+    async addGate(workspace, id, row) {
+      await records.findOpen(workspace, id);
+      await permissions.add(workspace, id, { id: `gate-${ids.next()}`, tool: row.gate?.kind === 'plan' ? 'propose_plan' : 'delegate', ...row });
+      sessions.wantsInput(id);
+      await records.setStatus(workspace, id, 'input');
+    },
+    async askUser(workspace, id, title, message) {
+      sessions.wantsInput(id);
+      await posts.add(workspace, id, { kind: 'note', title, message });
+      await records.setStatus(workspace, id, 'input');
     },
     async restartSession(workspace, id) {
       await records.find(workspace, id);
@@ -252,6 +274,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     async answerPermission(workspace, agent, id, decision) {
       const row = (await permissions.pendingOf(workspace, agent)).find((request) => request.id === id);
       if (row && isHandoverRow(row)) return handover.answer(workspace, row, decision);
+      if (row?.gate) {
+        const settled = await permissions.settle(workspace, row.id, decision === 'allow' ? 'allowed' : 'denied');
+        if (!settled) throw new NotFoundError('Nothing is waiting for that answer.');
+        return deps.orchestration().gateAnswered(workspace, settled, decision);
+      }
       return sessions.answer(workspace, agent, id, decision);
     },
     async namer(workspace) {

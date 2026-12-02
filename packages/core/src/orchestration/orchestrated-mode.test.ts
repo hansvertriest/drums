@@ -9,6 +9,8 @@ const orchestrated = async () => {
   const harness = createHarness();
   const state = await harness.services.workspaces.create({ goal: 'Ship paging', mode: 'orchestrated' });
   const ws = state.workspace.id;
+  // Level 3: no approvals, so these tests delegate straight away. The gates have their own tests.
+  await harness.store.updateWorkspace(ws, (w) => ({ ...w, autonomy: 3 }));
   const orchestrator = state.workspace.agents[0]!;
   const session = harness.backend.last();
   const endTurn = async (s = session, extra: object = {}) => {

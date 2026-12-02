@@ -6,7 +6,7 @@ import { AgentId, ArtifactKindId, BranchName, RepoName, RoleId, ToolId, VersionN
 import { PermissionDecision } from './permission.js';
 import { Post, Step } from './post.js';
 import { Task } from './task.js';
-import { Workspace, WorkspaceMode, WorkspaceSummary } from './workspace.js';
+import { Autonomy, Budget, Workspace, WorkspaceMode, WorkspaceSummary } from './workspace.js';
 
 /** `GET /api/health` */
 export const HealthResponse = z.object({
@@ -39,6 +39,10 @@ export const CreateWorkspaceRequest = z.object({
   mode: WorkspaceMode.optional(),
 });
 export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequest>;
+
+/** `PATCH /api/workspaces/:ws`: how freely an orchestrated workspace may go on. `budget: null` removes it. */
+export const UpdateWorkspaceRequest = z.object({ autonomy: Autonomy.optional(), budget: Budget.nullable().optional() });
+export type UpdateWorkspaceRequest = z.infer<typeof UpdateWorkspaceRequest>;
 
 /** `GET /api/workspaces/:ws`: everything the page needs but version content. */
 export const WorkspaceState = z.object({

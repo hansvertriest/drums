@@ -17,7 +17,7 @@ import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
 import type { Store } from './ports/store.js';
-import { createAgentRunner, createDecisions, createOrchestrator, createTaskService, type Orchestrator, type TaskService } from './orchestration/index.js';
+import { createAgentRunner, createDecisions, createGuards, createOrchestrator, createTaskService, type Orchestrator, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
@@ -29,6 +29,8 @@ import { createWorkspaceService, type WorkspaceService } from './workspaces/work
 export const DEFAULT_MAX_PARALLEL = 3;
 /** Well short of the context window, so the briefing and the next turns still fit. */
 export const DEFAULT_ROLLOVER_TOKENS = 150_000;
+/** A first try and two more; then the user decides. */
+export const DEFAULT_MAX_RETRIES = 2;
 
 export interface ServiceDeps {
   store: Store;
@@ -55,6 +57,8 @@ export interface ServiceDeps {
   maxParallel?: number;
   /** The context size, in tokens, past which the orchestrator's session starts fresh. 150k if not given. */
   rolloverTokens?: number;
+  /** How often a failed task may be retried in a row before the user is asked. 2 if not given. */
+  maxRetries?: number;
   /** How long a workspace's code sessions outlast the last reason to keep them, so a reload doesn't churn them. */
   sessionGraceMs: number;
 }
@@ -94,9 +98,12 @@ export function createServices(deps: ServiceDeps): Services {
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
   const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator });
+  const runner = createAgentRunner(agents, store);
+  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES });
   const orchestrator = createOrchestrator({
     tasks,
-    runner: createAgentRunner(agents, store),
+    runner,
+    guards,
     posts,
     roles,
     events,

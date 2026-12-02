@@ -77,6 +77,13 @@ describe('main', () => {
     expect((await get('/api/workspaces/nope/metrics')).status).toBe(404);
   });
 
+  it('changes the autonomy and budget of a workspace, and removes the budget with null', async () => {
+    const { ws } = await createWorkspace('Tune me');
+    expect(await (await send('PATCH', `/api/workspaces/${ws}`, { autonomy: 3, budget: { costUsd: 5 } })).json()).toMatchObject({ autonomy: 3, budget: { costUsd: 5 } });
+    expect(await (await send('PATCH', `/api/workspaces/${ws}`, { budget: null })).json()).not.toHaveProperty('budget');
+    expect((await send('PATCH', `/api/workspaces/${ws}`, { autonomy: 7 })).status).toBe(400);
+  });
+
   it('lists, saves and resets role prompts', async () => {
     const list = RolePromptList.parse(await (await get('/api/roles')).json());
     expect(list.find((role) => role.id === 'reviewer')).toMatchObject({ version: 0, shared: expect.stringContaining('artifact contract') });

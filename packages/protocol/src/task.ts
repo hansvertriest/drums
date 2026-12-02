@@ -37,6 +37,8 @@ export const Task = z.object({
   failure: z.string().optional(),
   /** The failed task this one tries again. */
   retryOf: TaskId.optional(),
+  /** The approved plan it was delegated under: the id of that plan's row. */
+  plan: z.string().optional(),
 });
 export type Task = z.infer<typeof Task>;
 export type TaskDraft = Omit<Task, 'id'>;

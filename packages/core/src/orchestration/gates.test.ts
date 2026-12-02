@@ -1,0 +1,145 @@
+import type { Autonomy, Budget } from '@drums/protocol';
+import { describe, expect, it } from 'vitest';
+import type { FakeSession } from '../testing/fake-backend.js';
+import { createHarness, settle } from '../testing/harness.js';
+
+const setup = async (autonomy: Autonomy, budget?: Budget) => {
+  const harness = createHarness();
+  const state = await harness.services.workspaces.create({ goal: 'Ship paging', mode: 'orchestrated', repos: [{ name: 'api', base: 'main' }] });
+  const ws = state.workspace.id;
+  await harness.services.workspaces.update(ws, { autonomy, ...(budget ? { budget } : {}) });
+  const orchestrator = state.workspace.agents[0]!;
+  const session = harness.backend.last();
+  const endTurn = async (s: FakeSession = session, outcome: 'success' | 'error' = 'success') => {
+    s.emit({ type: 'turn.ended', outcome, ...(outcome === 'error' ? { error: 'boom' } : {}) });
+    await settle();
+  };
+  const delegate = (role = 'reviewer', title = 'Review') => session.tool('delegate', { role, title, instruction: `Do ${title}` });
+  const status = async () => (await harness.store.getWorkspace(ws))!.agents.find((a) => a.id === orchestrator.id)!.status;
+  const rows = async () => (await harness.store.getWorkspace(ws))!.permissions.filter((row) => row.gate);
+  const answer = async (id: string, decision: 'allow' | 'deny') => {
+    await harness.services.agents.answerPermission(ws, orchestrator.id, id, decision);
+    await settle();
+  };
+  return { ...harness, ws, orchestrator, session, endTurn, delegate, status, rows, answer };
+};
+
+describe('autonomy 3', () => {
+  it('delegates without asking', async () => {
+    const { delegate, rows, services, ws } = await setup(3);
+    await delegate();
+    await settle();
+    expect(await rows()).toEqual([]);
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+  });
+});
+
+describe('autonomy 2', () => {
+  it('refuses to delegate before a plan is approved, then delegates under it', async () => {
+    const { delegate, session, endTurn, rows, answer, status, services, ws } = await setup(2);
+    expect((await delegate()).isError).toBe(true);
+    await session.tool('propose_plan', { tasks: [{ title: 'Review', role: 'reviewer' }, { title: 'Fix', role: 'coder' }] });
+    await endTurn();
+    expect(await status()).toBe('input');
+    const [row] = await rows();
+    expect(row).toMatchObject({ status: 'pending', title: 'Approve the plan', detail: '1. Review (Reviewer)\n2. Fix (Coder)', gate: { kind: 'plan' } });
+    await answer(row!.id, 'allow');
+    expect(session.received.at(-1)).toContain('<drums-gate kind="plan" decision="approved">');
+    await delegate();
+    await settle();
+    expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'running', plan: row!.id });
+  });
+
+  it('keeps a plan row pending however the turn ends', async () => {
+    const { session, endTurn, rows } = await setup(2);
+    await session.tool('propose_plan', { tasks: [{ title: 'Review', role: 'reviewer' }] });
+    await endTurn(session, 'error');
+    expect((await rows())[0]!.status).toBe('pending');
+  });
+
+  it('lets single Coder delegations through', async () => {
+    const { session, endTurn, rows, answer, delegate, services, ws } = await setup(2);
+    await session.tool('propose_plan', { tasks: [{ title: 'Fix', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows())[0]!.id, 'allow');
+    await delegate('coder', 'Fix');
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+  });
+});
+
+describe('autonomy 1', () => {
+  it('asks for each Coder delegation, and queues it once allowed', async () => {
+    const { session, endTurn, rows, answer, delegate, services, ws } = await setup(1);
+    await session.tool('propose_plan', { tasks: [{ title: 'Fix', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows())[0]!.id, 'allow');
+    const result = await delegate('coder', 'Fix');
+    expect(JSON.parse(result.text)).toMatchObject({ status: 'waiting for the user' });
+    expect(await services.tasks.list(ws)).toEqual([]);
+    await endTurn();
+    const gate = (await rows()).find((row) => row.gate?.kind === 'delegate')!;
+    expect(gate).toMatchObject({ title: 'Delegate to Coder: Fix', detail: 'Do Fix' });
+    await answer(gate.id, 'allow');
+    expect(await services.tasks.get(ws, 't1')).toMatchObject({ role: 'coder', title: 'Fix' });
+    expect(session.received.at(-1)).toContain('It is task t1, queued.');
+  });
+
+  it('says so when a delegation is denied, and creates nothing', async () => {
+    const { session, endTurn, rows, answer, delegate, services, ws } = await setup(1);
+    await session.tool('propose_plan', { tasks: [{ title: 'Fix', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows())[0]!.id, 'allow');
+    await delegate('coder', 'Fix');
+    await endTurn();
+    await answer((await rows()).find((row) => row.gate?.kind === 'delegate')!.id, 'deny');
+    expect(await services.tasks.list(ws)).toEqual([]);
+    expect(session.received.at(-1)).toContain('decision="denied"');
+  });
+
+  it('lets other roles through under the plan', async () => {
+    const { session, endTurn, rows, answer, delegate, services, ws } = await setup(1);
+    await session.tool('propose_plan', { tasks: [{ title: 'Review', role: 'reviewer' }] });
+    await endTurn();
+    await answer((await rows())[0]!.id, 'allow');
+    await delegate();
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+  });
+});
+
+describe('the budget', () => {
+  it('stops new tasks once reached, asks you once, and a message lets it go on for a quarter more', async () => {
+    const { delegate, endTurn, status, services, ws, orchestrator, store } = await setup(3, { tasks: 2 });
+    await delegate('reviewer', 'One');
+    await delegate('researcher', 'Two');
+    await endTurn();
+    expect(await status()).toBe('input');
+    const notes = (await services.posts.list(ws)).filter((post) => post.kind === 'note' && post.title === 'Budget reached');
+    expect(notes).toHaveLength(1);
+    expect((await delegate('designer', 'Three')).text).toMatch(/budget is reached/);
+    await services.agents.send(ws, orchestrator.id, 'Go on');
+    expect((await store.getWorkspace(ws))?.budgetLifts).toBe(1);
+    expect((await delegate('designer', 'Three')).isError).toBeUndefined();
+  });
+});
+
+describe('retries', () => {
+  it('stop after two in a row, and ask you', async () => {
+    const { delegate, session, endTurn, backend, services, ws, status } = await setup(3);
+    await delegate();
+    await endTurn();
+    for (const id of ['t1', 't2', 't3']) {
+      const sub = backend.sessions.find((s) => s.received[0]?.includes(`id="${id}"`))!;
+      await endTurn(sub, 'error');
+      if (id !== 't3') {
+        await session.tool('retry_task', { task: id });
+        await endTurn();
+      }
+    }
+    const refused = await session.tool('retry_task', { task: 't3' });
+    expect(refused.text).toMatch(/failed after 2 retries/);
+    expect(await status()).toBe('input');
+    expect((await services.tasks.list(ws)).map((t) => t.status)).toEqual(['failed', 'failed', 'failed']);
+  });
+});

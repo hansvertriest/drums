@@ -11,6 +11,7 @@ import { feedTool } from './feed.js';
 import { handoverTool } from './handover.js';
 import { impactTool } from './impact.js';
 import { postTool } from './post.js';
+import { proposePlanTool } from './propose-plan.js';
 import { reportBackTool } from './report-back.js';
 import { requestInputTool } from './request-input.js';
 import { retryTaskTool } from './retry-task.js';
@@ -35,6 +36,7 @@ export const tools: readonly ToolDefinition[] = [
   cancelTaskTool,
   taskBoardTool,
   decideTool,
+  proposePlanTool,
 ];
 
 export type ToolRegistry = Registry<ToolDefinition>;

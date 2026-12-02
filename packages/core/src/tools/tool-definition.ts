@@ -19,7 +19,9 @@ export interface ToolServices {
   code: Pick<CodeService, 'impact'>;
   /** Delegating tasks and reporting on them. Defined here, implemented by `orchestration/`, so tools don't depend on it. */
   orchestration: {
-    delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string }): Promise<Task>;
+    /** Undefined when the user must OK it first. */
+    delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string }): Promise<Task | undefined>;
+    proposePlan(workspace: WorkspaceId, by: AgentId, steps: ReadonlyArray<{ title: string; role: RoleId }>): Promise<void>;
     report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void>;
     answer(workspace: WorkspaceId, by: AgentId, task: TaskId, text: string): Promise<Task>;
     retry(workspace: WorkspaceId, by: AgentId, task: TaskId, instruction?: string): Promise<Task>;

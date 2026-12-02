@@ -30,18 +30,21 @@ export function createAgentPermissions({ store, events, clock }: { store: Worksp
 
   const pendingOf = async (workspace: WorkspaceId, agent: AgentId) =>
     ((await store.getWorkspace(workspace))?.permissions ?? []).filter((r) => r.agent === agent && r.status === 'pending');
+  /** The pending rows that belong to a session or a turn. Gate rows don't: they wait for the user however turns end. */
+  const pendingCalls = async (workspace: WorkspaceId, agent: AgentId) => (await pendingOf(workspace, agent)).filter((r) => !r.gate);
 
   return {
     pendingOf,
+    pendingCalls,
     settle,
-    async add(workspace: WorkspaceId, agent: AgentId, call: Pick<PermissionRequest, 'id' | 'tool' | 'title' | 'detail' | 'handover'>) {
+    async add(workspace: WorkspaceId, agent: AgentId, call: Pick<PermissionRequest, 'id' | 'tool' | 'title' | 'detail' | 'handover' | 'gate'>) {
       const request: PermissionRequest = { ...call, agent, at: clock.now().toISOString(), status: 'pending' };
       await save(workspace, (requests) => [...requests, request]);
       announce(workspace, request);
     },
-    /** Nobody can answer these any more. Says how many there were. */
+    /** Nobody can answer these any more. Says how many there were. Gate rows stay. */
     async expireAll(workspace: WorkspaceId, agent: AgentId) {
-      const pending = await pendingOf(workspace, agent);
+      const pending = await pendingCalls(workspace, agent);
       for (const { id } of pending) await settle(workspace, id, 'expired');
       return pending.length;
     },

@@ -1,4 +1,4 @@
-import type { CreateWorkspaceRequest, RoleId, WorkspaceId, WorkspaceState, WorkspaceSummary } from '@drums/protocol';
+import type { CreateWorkspaceRequest, RoleId, UpdateWorkspaceRequest, Workspace, WorkspaceId, WorkspaceState, WorkspaceSummary } from '@drums/protocol';
 import type { AgentService } from '../agents/agent-service.js';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import { branchMapArtifactKind } from '../artifacts/branch-map.js';
@@ -22,6 +22,8 @@ export interface WorkspaceService {
   create(request: Pick<CreateWorkspaceRequest, 'goal'> & Partial<CreateWorkspaceRequest>): Promise<WorkspaceState>;
   list(): Promise<WorkspaceSummary[]>;
   state(id: WorkspaceId): Promise<WorkspaceState>;
+  /** How freely an orchestrated workspace may go on: its autonomy level and budget. */
+  update(id: WorkspaceId, change: UpdateWorkspaceRequest): Promise<Workspace>;
   /** Stops its agents and takes it out of the strip. Worktrees, branches and everything posted stay. */
   archive(id: WorkspaceId): Promise<void>;
   restore(id: WorkspaceId): Promise<void>;
@@ -112,6 +114,15 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
         }
       }
       return state(id);
+    },
+    async update(id, { autonomy, budget }) {
+      if (!(await store.getWorkspace(id))) throw new NotFoundError(`No workspace ${id}.`);
+      return store.updateWorkspace(id, (w) => {
+        const next = { ...w, ...(autonomy ? { autonomy } : {}) };
+        if (budget === null) delete next.budget;
+        else if (budget) next.budget = budget;
+        return next;
+      });
     },
     async list() {
       const workspaces = await store.listWorkspaces();

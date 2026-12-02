@@ -21,5 +21,13 @@ export const PermissionRequest = z.object({
   status: PermissionStatus,
   /** Set when this asks to hand over to a role. No session waits on such a row: drums itself acts on the answer. */
   handover: z.object({ role: RoleId }).optional(),
+  /**
+   * Set when the orchestrator needs the user's OK before going on (from autonomy level 2 down): for its plan,
+   * or for one delegation. No session waits on such a row, and it outlives turns: the orchestrator acts on the answer.
+   */
+  gate: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('plan') }),
+    z.object({ kind: z.literal('delegate'), role: RoleId, title: z.string() }),
+  ]).optional(),
 });
 export type PermissionRequest = z.infer<typeof PermissionRequest>;
