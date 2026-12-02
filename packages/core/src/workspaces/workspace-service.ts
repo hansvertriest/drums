@@ -8,7 +8,7 @@ import type { FeedbackService } from '../feedback/feedback-service.js';
 import type { Clock } from '../ports/clock.js';
 import type { Ids } from '../ports/ids.js';
 import type { RolePick, RolePicker } from '../ports/role-picker.js';
-import type { Store } from '../ports/store.js';
+import type { PostStore, WorkspaceStore } from '../ports/store.js';
 import { isAuthored } from '../posts/feed.js';
 import type { PostService } from '../posts/post-service.js';
 import { pickRoles } from '../roles/pick-role.js';
@@ -27,7 +27,7 @@ export interface WorkspaceService {
 }
 
 export interface WorkspaceServiceDeps {
-  store: Store;
+  store: WorkspaceStore & Pick<PostStore, 'listSteps'>;
   clock: Clock;
   ids: Ids;
   agents: AgentService;

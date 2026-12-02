@@ -5,7 +5,7 @@ import type { CodeService } from '../code/code-service.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { Store } from '../ports/store.js';
+import type { ArtifactStore, WorkspaceStore } from '../ports/store.js';
 import type { PostService } from '../posts/post-service.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import { formatFeedback, type CodeFeedback, type FeedbackGroup } from './format.js';
@@ -30,7 +30,7 @@ export interface FeedbackService {
 }
 
 export interface FeedbackServiceDeps {
-  store: Store;
+  store: ArtifactStore & Pick<WorkspaceStore, 'getWorkspace'>;
   events: EventBus;
   clock: Clock;
   artifacts: ArtifactService;

@@ -1,6 +1,6 @@
 import { imageExtension, type ImageName, type ImageType, type WorkspaceId } from '@drums/protocol';
 import type { Ids } from '../ports/ids.js';
-import type { Store } from '../ports/store.js';
+import type { ImageStore } from '../ports/store.js';
 
 export interface PastedImage {
   type: ImageType;
@@ -13,7 +13,7 @@ export interface SavedImage {
   path: string;
 }
 
-export const savePastedImages = (store: Store, ids: Ids, workspace: WorkspaceId, images: readonly PastedImage[]): Promise<SavedImage[]> =>
+export const savePastedImages = (store: ImageStore, ids: Ids, workspace: WorkspaceId, images: readonly PastedImage[]): Promise<SavedImage[]> =>
   Promise.all(
     images.map(async ({ type, bytes }) => {
       const name = `${ids.next()}.${imageExtension(type)}`;

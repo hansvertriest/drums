@@ -1,13 +1,8 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
-import { createTurns, type Store } from '@drums/core';
-import { ArtifactMeta, ArtifactVersion } from '@drums/protocol';
+import { type ArtifactStore, createTurns } from '@drums/core';
+import { AnswerSet, ArtifactMeta, ArtifactVersion } from '@drums/protocol';
 import { readJson, readText, toJson, writeAtomic, writeNew } from './files.js';
 import type { createPaths } from './paths.js';
-
-type ArtifactStore = Pick<
-  Store,
-  'createArtifact' | 'listArtifacts' | 'getArtifact' | 'setArtifactArchived' | 'addVersion' | 'listVersions' | 'readVersion'
->;
 
 const listDir = (dir: string) =>
   readdir(dir).catch((error: NodeJS.ErrnoException) => {
@@ -80,5 +75,8 @@ export function createArtifactStore(paths: ReturnType<typeof createPaths>): Arti
       if ((await readText(paths.versionMeta(workspace, id, version))) === undefined) return undefined;
       return readText(paths.versionHtml(workspace, id, version));
     },
+
+    getAnswers: (workspace, artifact, version) => readJson(paths.answers(workspace, artifact, version), AnswerSet),
+    saveAnswers: (workspace, set) => writeAtomic(paths.answers(workspace, set.artifact, set.version), toJson(set)),
   };
 }

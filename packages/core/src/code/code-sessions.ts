@@ -2,7 +2,7 @@ import type { WorkspaceId, WorkspaceRepo } from '@drums/protocol';
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { CodeReview, CodeReviewSession } from '../ports/code-review.js';
-import type { Store } from '../ports/store.js';
+import type { WorkspaceStore } from '../ports/store.js';
 
 export interface CodeSessions {
   /** The repo's running session, resuming or starting it if there is none. `ConflictError` if it can't run. */
@@ -17,7 +17,7 @@ export interface CodeSessions {
 
 export interface CodeSessionsDeps {
   codeReview: CodeReview;
-  store: Store;
+  store: Pick<WorkspaceStore, 'workspacePath'>;
   events: EventBus;
   viewerUrl(workspace: WorkspaceId, repo: string): string;
 }

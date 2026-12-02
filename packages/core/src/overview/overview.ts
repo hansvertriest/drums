@@ -2,7 +2,7 @@ import type { Agent, AgentId, Artifact, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import { NotFoundError } from '../errors.js';
-import type { Store } from '../ports/store.js';
+import type { WorkspaceStore } from '../ports/store.js';
 import type { PostService } from '../posts/post-service.js';
 import type { FeedEntry } from '../posts/feed.js';
 import type { RoleRegistry } from '../roles/registry.js';
@@ -64,7 +64,7 @@ export function formatOverview({ goal, reader, agents, roles = [], artifacts, po
 }
 
 export interface OverviewDeps {
-  store: Store;
+  store: Pick<WorkspaceStore, 'getWorkspace'>;
   artifacts: ArtifactService;
   posts: PostService;
   roles: Pick<RoleRegistry, 'list'>;

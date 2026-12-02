@@ -2,7 +2,7 @@ import type { Agent, AgentId, PermissionDecision, PermissionRequest, PostDraft, 
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { Ids } from '../ports/ids.js';
-import type { Store } from '../ports/store.js';
+import type { WorkspaceStore } from '../ports/store.js';
 import type { PostService, WithoutPlace } from '../posts/post-service.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import { escapeXml } from '../text/escape-xml.js';
@@ -30,7 +30,7 @@ export interface AgentOpening {
 }
 
 export interface AgentHandoverDeps {
-  store: Store;
+  store: WorkspaceStore;
   ids: Ids;
   roles: RoleRegistry;
   posts: PostService;

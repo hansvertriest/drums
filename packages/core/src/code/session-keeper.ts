@@ -1,7 +1,7 @@
 import type { WorkspaceId } from '@drums/protocol';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { Store } from '../ports/store.js';
+import type { WorkspaceStore } from '../ports/store.js';
 import type { CodeSessions } from './code-sessions.js';
 
 export interface KeptSessions extends CodeSessions {
@@ -11,7 +11,7 @@ export interface KeptSessions extends CodeSessions {
 }
 
 export interface SessionKeeperDeps {
-  store: Store;
+  store: Pick<WorkspaceStore, 'getWorkspace'>;
   events: EventBus;
   clock: Clock;
   graceMs: number;

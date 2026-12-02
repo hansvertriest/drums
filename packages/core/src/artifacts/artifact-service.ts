@@ -13,7 +13,7 @@ import { createTurns } from '../concurrency/turns.js';
 import { InvalidError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { Store } from '../ports/store.js';
+import type { ArtifactStore } from '../ports/store.js';
 import type { PostService, WithoutPlace } from '../posts/post-service.js';
 import type { ArtifactKindRegistry } from './registry.js';
 
@@ -61,7 +61,7 @@ export interface ArtifactService {
 export type ArtifactPost = WithoutPlace<Extract<PostDraft, { kind: 'version' }>>;
 
 export interface ArtifactServiceDeps {
-  store: Store;
+  store: ArtifactStore;
   events: EventBus;
   clock: Clock;
   kinds: ArtifactKindRegistry;

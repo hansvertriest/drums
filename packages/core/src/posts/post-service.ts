@@ -3,7 +3,7 @@ import { NotFoundError } from '../errors.js';
 import { createTurns } from '../concurrency/turns.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { Store } from '../ports/store.js';
+import type { ImageStore, PostStore, WorkspaceStore } from '../ports/store.js';
 import { toFeed, type Feed } from './feed.js';
 
 export type WithoutPlace<D> = D extends unknown ? Omit<D, 'agent' | 'at'> : never;
@@ -16,7 +16,7 @@ export interface PostService {
   image(workspace: WorkspaceId, name: ImageName): Promise<Uint8Array>;
 }
 
-export function createPostService({ store, events, clock }: { store: Store; events: EventBus; clock: Clock }): PostService {
+export function createPostService({ store, events, clock }: { store: PostStore & ImageStore & Pick<WorkspaceStore, 'getWorkspace'>; events: EventBus; clock: Clock }): PostService {
   /** One at a time per workspace, so time, place in the feed and order of events all agree. */
   const inTurn = createTurns();
   return {

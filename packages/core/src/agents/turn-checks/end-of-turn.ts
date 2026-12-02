@@ -1,7 +1,7 @@
 import type { AgentId, NudgeCounts, RoleId, WorkspaceId } from '@drums/protocol';
 import { NotFoundError } from '../../errors.js';
 import type { Clock } from '../../ports/clock.js';
-import type { Store } from '../../ports/store.js';
+import type { WorkspaceStore } from '../../ports/store.js';
 import type { PostService } from '../../posts/post-service.js';
 import type { RoleRegistry } from '../../roles/registry.js';
 import type { AgentRecords } from '../agent-records.js';
@@ -24,7 +24,7 @@ export interface Nudge {
 
 export interface EndOfTurnDeps {
   checks: TurnCheckRegistry;
-  store: Store;
+  store: WorkspaceStore;
   clock: Clock;
   roles: RoleRegistry;
   posts: PostService;

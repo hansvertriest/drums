@@ -2,7 +2,7 @@ import type { Agent, AgentId, AgentStatus, StepDraft, Workspace, WorkspaceId } f
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { Store } from '../ports/store.js';
+import type { PostStore, WorkspaceStore } from '../ports/store.js';
 
 export type AgentRecords = ReturnType<typeof createAgentRecords>;
 
@@ -12,7 +12,7 @@ export function refuseIfArchived(workspace: Workspace | undefined): void {
 }
 
 /** What is stored about an agent, and the events that go with changing it. */
-export function createAgentRecords({ store, events, clock }: { store: Store; events: EventBus; clock: Clock }) {
+export function createAgentRecords({ store, events, clock }: { store: WorkspaceStore & PostStore; events: EventBus; clock: Clock }) {
   const patch = (workspace: WorkspaceId, agent: AgentId, change: Partial<Agent>) =>
     store.updateWorkspace(workspace, (w) => ({
       ...w,

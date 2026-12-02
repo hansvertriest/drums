@@ -4,7 +4,7 @@ import type { BranchChanges, Git } from '../ports/git.js';
 import type { CodeReview, ImpactResult, MapSource, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
 import type { Projects } from '../ports/projects.js';
-import type { Store } from '../ports/store.js';
+import type { WorkspaceStore } from '../ports/store.js';
 import { findRepo } from './code-sessions.js';
 import type { KeptSessions } from './session-keeper.js';
 
@@ -42,7 +42,7 @@ export interface CodeService {
 }
 
 export interface CodeServiceDeps {
-  store: Store;
+  store: WorkspaceStore;
   git: Git;
   dependencies: Dependencies;
   projects: Projects;

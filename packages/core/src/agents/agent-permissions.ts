@@ -1,12 +1,12 @@
 import type { AgentId, PermissionRequest, PermissionStatus, WorkspaceId } from '@drums/protocol';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { Store } from '../ports/store.js';
+import type { WorkspaceStore } from '../ports/store.js';
 
 export type AgentPermissions = ReturnType<typeof createAgentPermissions>;
 
 /** The allow/deny rows: stored with the workspace, so a reload shows them. */
-export function createAgentPermissions({ store, events, clock }: { store: Store; events: EventBus; clock: Clock }) {
+export function createAgentPermissions({ store, events, clock }: { store: WorkspaceStore; events: EventBus; clock: Clock }) {
   const save = async (workspace: WorkspaceId, change: (requests: PermissionRequest[]) => PermissionRequest[]) => {
     const updated = await store.updateWorkspace(workspace, (w) => ({ ...w, permissions: change(w.permissions) }));
     return updated.permissions;
