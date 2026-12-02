@@ -29,7 +29,7 @@ describe('pausing code sessions', () => {
     const { reviews, endTurn, timers, passGrace } = await setup();
     await endTurn();
     expect(reviews()[0]!.stopped).toBe(false);
-    expect(timers.pending.size).toBe(1);
+    expect(timers.of(60_000)).toBe(1);
     await passGrace();
     expect(reviews()[0]!.stopped).toBe(true);
   });

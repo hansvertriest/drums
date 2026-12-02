@@ -52,6 +52,13 @@ export const TaskChangedEvent = z.object({
 });
 export type TaskChangedEvent = z.infer<typeof TaskChangedEvent>;
 
+/** The workspace's metrics changed: fetch them again. Content-free, and at most once a second. */
+export const MetricsChangedEvent = z.object({
+  type: z.literal('metrics.changed'),
+  workspace: WorkspaceId,
+});
+export type MetricsChangedEvent = z.infer<typeof MetricsChangedEvent>;
+
 export const PostCreatedEvent = z.object({
   type: z.literal('post.created'),
   workspace: WorkspaceId,
@@ -107,6 +114,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   AgentStepEvent,
   AgentTurnEvent,
   TaskChangedEvent,
+  MetricsChangedEvent,
   PostCreatedEvent,
   ArtifactVersionEvent,
   ArtifactArchivedEvent,

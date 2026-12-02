@@ -25,6 +25,18 @@ const CONFINED = [
   { pattern: /^@anthropic-ai\/(claude-agent-sdk|sdk)(\/|$)/, folder: 'packages/server/src/adapters/claude' },
 ];
 
+/**
+ * Folders inside core that may see another only through its `index.ts`, or not at all (`via: null`).
+ * Orchestration and tracking sit on top of agents: they drive and watch it, and agents knows neither.
+ */
+const CORE_FOLDERS = [
+  { from: 'tracking', to: 'agents', via: 'index.ts' },
+  { from: 'orchestration', to: 'agents', via: 'index.ts' },
+  { from: 'agents', to: 'tracking', via: null },
+  { from: 'agents', to: 'orchestration', via: null },
+];
+const CORE_SRC = 'packages/core/src';
+
 const SERVER_ADAPTERS = 'packages/server/src/adapters';
 const SERVER_ROOT = 'packages/server/src/main.ts';
 
@@ -40,7 +52,17 @@ function checkRelative(source, file, pkg) {
   if (inFolder(target, SERVER_ADAPTERS) && !inFolder(file, SERVER_ADAPTERS) && file !== SERVER_ROOT && !isTest(file)) {
     return `Only the composition root imports adapters; '${source}' is imported from ${file}.`;
   }
-  return undefined;
+  return checkCoreFolder(source, file, target);
+}
+
+function checkCoreFolder(source, file, target) {
+  const rule = CORE_FOLDERS.find(({ from, to }) => inFolder(file, `${CORE_SRC}/${from}`) && inFolder(target, `${CORE_SRC}/${to}`));
+  if (!rule) return undefined;
+  const entry = `${CORE_SRC}/${rule.to}/${rule.via}`.replace(/\.ts$/, '');
+  if (rule.via && target.replace(/\.(js|ts)$/, '') === entry) return undefined;
+  return rule.via
+    ? `core/${rule.from} may use core/${rule.to} only through its ${rule.via}; '${source}' reaches inside.`
+    : `core/${rule.from} may not import core/${rule.to}.`;
 }
 
 function checkPackage(source, file, pkg) {

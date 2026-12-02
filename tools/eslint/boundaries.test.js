@@ -28,6 +28,10 @@ const violations = [
   ['module-level instance', 'packages/core/src/a.ts', 'export const bus = new Map();'],
   ['module-level factory call', 'packages/server/src/a.ts', 'const bus = createEventBus(); export { bus };'],
   ['module-level let', 'packages/core/src/a.ts', 'export let count = 0;'],
+  ['agents imports tracking', 'packages/core/src/agents/a.ts', "import '../tracking/index.js';"],
+  ['agents imports orchestration', 'packages/core/src/agents/turn-checks/a.ts', "import '../../orchestration/task-service.js';"],
+  ['tracking reaches inside agents', 'packages/core/src/tracking/a.ts', "import '../agents/agent-service.js';"],
+  ['orchestration reaches inside agents', 'packages/core/src/orchestration/a.ts', "import '../agents/turn-checks/registry.js';"],
 ];
 
 const allowed = [
@@ -39,6 +43,9 @@ const allowed = [
   ['main.ts wires adapters', 'packages/server/src/main.ts', "import './adapters/system/clock.js';"],
   ['a factory inside a function', 'packages/server/src/a.ts', 'export const f = () => { const m = new Map(); return m; };'],
   ['a registry list', 'packages/core/src/a.ts', 'export const roles = [{ id: "dummy" }];'],
+  ['tracking uses agents through its index', 'packages/core/src/tracking/a.ts', "import '../agents/index.js';"],
+  ['orchestration uses agents through its index', 'packages/core/src/orchestration/a.ts', "import '../agents/index.js';"],
+  ['the composition root uses tracking', 'packages/core/src/services.ts', "import './tracking/index.js';"],
 ];
 
 describe('architecture lint', () => {

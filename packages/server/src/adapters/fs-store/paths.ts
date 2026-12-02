@@ -15,6 +15,7 @@ export function createPaths(root: string) {
     steps: (id: string) => join(data(id), 'steps'),
     turns: (id: string) => join(data(id), 'turns'),
     tasks: (id: string) => join(data(id), 'tasks'),
+    status: (id: string) => join(data(id), 'status'),
     task: (ws: string, id: string) => join(data(ws), 'tasks', `${TaskId.parse(id)}.json`),
     image: (id: string, name: string) => join(data(id), 'images', ImageName.parse(name)),
     artifacts,

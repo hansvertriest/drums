@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HealthResponse, MAX_MESSAGE_BODY_BYTES, VersionResponse, WorkspaceList, WorkspaceState } from '@drums/protocol';
+import { HealthResponse, MAX_MESSAGE_BODY_BYTES, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main, type RunningDrums } from './main.js';
 import { fakeBackend } from './testing/fake-backend.js';
@@ -63,6 +63,18 @@ describe('main', () => {
     expect(body.roles).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer']);
     expect(body.artifactKinds).toEqual(['html', 'branch-map']);
     expect(body.tools).toContain('artifact_update');
+  });
+
+  it('serves a workspace\'s metrics, with the turns it recorded, and 404 for an unknown one', async () => {
+    const { ws, session } = await createWorkspace('Measure me');
+    session.emit({ type: 'turn.ended', outcome: 'success', usage: { costUsd: 0.2, inputTokens: 5, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, durationMs: 9, numTurns: 1 } });
+    await settle();
+    const response = await get(`/api/workspaces/${ws}/metrics`);
+    expect(response.status).toBe(200);
+    const metrics = WorkspaceMetrics.parse(await response.json());
+    expect(metrics.usage).toMatchObject({ costUsd: 0.2, turns: 1 });
+    expect(metrics.tasks.total).toBe(0);
+    expect((await get('/api/workspaces/nope/metrics')).status).toBe(404);
   });
 
   it('answers unknown API paths with a 404, not the web app', async () => {

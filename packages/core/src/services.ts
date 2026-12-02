@@ -17,6 +17,7 @@ import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { Store } from './ports/store.js';
 import { createTaskService, type TaskService } from './orchestration/index.js';
+import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
 import type { ToolRegistry } from './tools/registry.js';
@@ -53,6 +54,8 @@ export interface Services {
   workspaces: WorkspaceService;
   code: CodeService;
   tasks: TaskService;
+  /** The metrics read model. */
+  tracking: TrackingService;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -63,6 +66,7 @@ export function createServices(deps: ServiceDeps): Services {
   const { git, dependencies, projects, codeReview, viewerUrl, sessionGraceMs } = deps;
   const posts = createPostService({ store, events, clock });
   const tasks = createTaskService({ store, events, clock });
+  const tracking = createTrackingService({ store, events, clock });
   const artifacts = createArtifactService({
     store,
     events,
@@ -84,8 +88,10 @@ export function createServices(deps: ServiceDeps): Services {
     workspaces,
     code,
     tasks,
+    tracking,
     async close() {
       agents.closeAll();
+      tracking.close();
       await sessions.close();
     },
   };

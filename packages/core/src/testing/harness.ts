@@ -23,17 +23,25 @@ export function createHarness() {
   /** What was put off with `clock.after`. A test calls `timers.fire()` to let the time pass. */
   const timers = {
     pending: new Set<() => void>(),
+    delays: new Map<() => void, number>(),
+    /** How many are put off by exactly `ms`: other services' timers (like the metrics debounce) don't count. */
+    of: (ms: number) => [...timers.pending].filter((fn) => timers.delays.get(fn) === ms).length,
     fire() {
       const due = [...timers.pending];
       timers.pending.clear();
+      timers.delays.clear();
       for (const run of due) run();
     },
   };
   const clock: Clock = {
     now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)),
-    after(_ms, fn) {
+    after(ms, fn) {
       timers.pending.add(fn);
-      return () => void timers.pending.delete(fn);
+      timers.delays.set(fn, ms);
+      return () => {
+        timers.pending.delete(fn);
+        timers.delays.delete(fn);
+      };
     },
   };
   const ids: Ids = { next: () => `id${++counter}` };

@@ -12,6 +12,7 @@ import { imageRoutes } from './routes/images.js';
 import { mapRoutes } from './routes/map.js';
 import { mapViewerRoutes } from './routes/map-viewer.js';
 import { messageRoutes } from './routes/messages.js';
+import { metricsRoutes } from './routes/metrics.js';
 import { nudgeRoutes } from './routes/nudges.js';
 import { permissionRoutes } from './routes/permissions.js';
 import { projectRoutes } from './routes/projects.js';
@@ -34,6 +35,7 @@ const routeGroups: readonly RouteGroup[] = [
   mapRoutes,
   mapViewerRoutes,
   nudgeRoutes,
+  metricsRoutes,
 ];
 
 export interface AppOptions {

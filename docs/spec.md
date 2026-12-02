@@ -340,6 +340,7 @@ All state is files, so it is inspectable and survives restarts. Behind the `Stor
     posts/0007.json           the feed (one file per post)
     turns/0012.json           one per finished agent turn: outcome and usage (tokens, cost)
     tasks/t3.json             one per delegated task: status, agent, result, times
+    status/0042.json          one per agent status change, for time waiting on you
     artifacts/<id>/meta.json  title, kind, whether it is archived
     artifacts/<id>/v3.html    versions are immutable
     artifacts/<id>/v3.json    author, note, time

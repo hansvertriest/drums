@@ -43,6 +43,8 @@ export const agentsLive: LiveModuleFactory = () => {
       'agent.turn': () => {},
       // The tasks store and its tree arrive with M12.
       'task.changed': () => {},
+      // The metrics store arrives with M13.
+      'metrics.changed': () => {},
     },
     load: (state) => agents.load(state.workspace.agents),
   };

@@ -2,6 +2,7 @@ import type { Store } from '../ports/store.js';
 import { createMemoryArtifactStore } from './memory-store/artifacts.js';
 import { createMemoryImageStore } from './memory-store/images.js';
 import { createMemoryPostStore } from './memory-store/posts.js';
+import { createMemoryStatusStore } from './memory-store/status.js';
 import { createMemoryTaskStore } from './memory-store/tasks.js';
 import { createMemoryTurnStore } from './memory-store/turns.js';
 import { createMemoryWorkspaceStore } from './memory-store/workspaces.js';
@@ -15,5 +16,6 @@ export function createMemoryStore(): Store {
     ...createMemoryImageStore(),
     ...createMemoryTurnStore(),
     ...createMemoryTaskStore(),
+    ...createMemoryStatusStore(),
   };
 }
