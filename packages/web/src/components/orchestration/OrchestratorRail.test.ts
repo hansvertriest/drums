@@ -56,6 +56,23 @@ describe('the orchestrator rail', () => {
   });
 });
 
+describe('the timeline', () => {
+  it('shows one lane per task, selects a task like the tree, and says when there is none', async () => {
+    const empty = setup({});
+    await empty.findAll('.views button')[1]!.trigger('click');
+    expect(empty.text()).toContain('No tasks yet.');
+    setActivePinia(createPinia());
+    const rail = setup({ tasks: [task('t1', 'done', { startedAt: at, endedAt: '2026-01-01T10:05:00.000Z' }), task('t2', 'running', { startedAt: at })] });
+    await rail.findAll('.views button')[1]!.trigger('click');
+    const lanes = rail.findAll('.lane');
+    expect(lanes.map((lane) => lane.find('.title').text())).toEqual(['Task t1', 'Task t2']);
+    expect(lanes[0]!.find('.run').exists()).toBe(true);
+    expect(rail.find('.now').exists()).toBe(true);
+    await lanes[1]!.trigger('click');
+    expect(rail.get('.crumbs').text()).toContain('t2 · Task t2');
+  });
+});
+
 describe('the tasks store', () => {
   it('keeps the latest of each task, and forgets a selection that is gone', () => {
     const tasks = useTasks();

@@ -7,6 +7,7 @@ import { useUi } from '../../stores/ui';
 import Composer from '../chat/Composer.vue';
 import Thread from '../chat/Thread.vue';
 import StatusDot from '../shared/StatusDot.vue';
+import TaskTimeline from './TaskTimeline.vue';
 import TaskTree from './TaskTree.vue';
 import TreeSummary from './TreeSummary.vue';
 
@@ -15,6 +16,7 @@ const tasks = useTasks();
 const threads = useThreads();
 const ui = useUi();
 const folded = ref(false);
+const view = ref<'tree' | 'timeline'>('tree');
 
 /** The one agent not started for a task. */
 const orchestrator = computed(() => agents.agents.find((agent) => !agent.task && !agent.closed));
@@ -37,14 +39,15 @@ const waitingOnYou = computed(() => {
         <StatusDot v-if="orchestrator" class="small" :status="orchestrator.status" />Orchestrator<span aria-hidden="true">{{ folded ? '▸' : '▾' }}</span>
       </button>
       <div class="views" role="tablist" aria-label="View">
-        <button type="button" role="tab" aria-selected="true">Tree</button>
-        <button type="button" role="tab" aria-selected="false" disabled title="Comes later">Timeline</button>
+        <button type="button" role="tab" :aria-selected="view === 'tree'" @click="view = 'tree'">Tree</button>
+        <button type="button" role="tab" :aria-selected="view === 'timeline'" @click="view = 'timeline'">Timeline</button>
       </div>
       <button type="button" class="icon-button" aria-label="Steps" title="Steps" :aria-pressed="ui.showSteps" @click="ui.showSteps = !ui.showSteps">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 4h2M3 8h2M3 12h2M7.5 4H13M7.5 8H13M7.5 12H13" /></svg>
       </button>
     </div>
     <TreeSummary v-if="folded" :waiting-on-you="waitingOnYou" />
+    <TaskTimeline v-else-if="view === 'timeline'" />
     <TaskTree v-else :waiting-on-you="waitingOnYou" />
     <nav v-if="tasks.selected" class="crumbs" aria-label="Where you are">
       <button type="button" @click="tasks.selectedId = undefined">← Orchestrator</button>
@@ -96,9 +99,6 @@ const waitingOnYou = computed(() => {
 }
 .views button[aria-selected='true'] {
   background: var(--surface);
-}
-.views button:disabled {
-  opacity: 0.5;
 }
 .crumbs {
   display: flex;
