@@ -16,7 +16,8 @@ export const TurnUsage = z.object({
 });
 export type TurnUsage = z.infer<typeof TurnUsage>;
 
-export const TurnOutcome = z.enum(['success', 'error', 'stopped']);
+/** `limited`: the account's usage limit stopped it. */
+export const TurnOutcome = z.enum(['success', 'error', 'stopped', 'limited']);
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /** One finished turn of one agent: the raw material of every metric. */
@@ -27,6 +28,8 @@ export const TurnRecord = z.object({
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime(),
   outcome: TurnOutcome,
+  /** For a limited turn: when the limit resets, if known. */
+  until: z.iso.datetime().optional(),
   /** Absent when the backend could not say, e.g. for an interrupted turn. */
   usage: TurnUsage.optional(),
   /** The task the agent worked on, if it was started for one. */

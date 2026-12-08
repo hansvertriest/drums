@@ -26,13 +26,17 @@ export function createClaudeSession(run: RunQuery, cwd: string, { resumed = fals
   const output = createInputQueue<AgentEvent>();
   const { query, gate } = run({ prompt: input.iterable, emit: output.push });
   const meter = createUsageMeter({ resumed });
+  /** When the CLI last said the usage limit resets: the most exact source there is. */
+  let resetsAt: number | undefined;
 
   const pump = async () => {
     try {
       for await (const message of query) {
         const mode = gate && reportedMode(message);
         for (const event of mode ? gate.observeMode(mode) : []) output.push(event);
-        for (const event of toAgentEvents(message, cwd, meter.measure)) output.push(event);
+        if (message.type === 'rate_limit_event' && message.rate_limit_info.status === 'rejected') resetsAt = message.rate_limit_info.resetsAt;
+        for (const event of toAgentEvents(message, cwd, { measure: meter.measure, resetsAt })) output.push(event);
+        if (message.type === 'result') resetsAt = undefined;
       }
       output.close();
     } catch (error) {

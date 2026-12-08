@@ -2,6 +2,7 @@ import type { AgentEvent } from '@drums/core';
 import type { TurnUsage } from '@drums/protocol';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { writtenFiles } from './file-writes.js';
+import { usageLimit } from './usage-limit.js';
 
 const SUMMARY_LENGTH = 120;
 
@@ -34,21 +35,33 @@ function fromAssistant(message: Extract<SDKMessage, { type: 'assistant' }>, cwd:
 
 export type Result = Extract<SDKMessage, { type: 'result' }>;
 
-function fromResult(message: Result, usage: TurnUsage | undefined): AgentEvent {
+/** What a session knows besides the message itself. */
+export interface TurnContext {
+  measure?: (result: Result) => TurnUsage | undefined;
+  /** When the last rate-limit event said the limit resets, in seconds or ms since the epoch. */
+  resetsAt?: number | undefined;
+  now?: Date;
+}
+
+function fromResult(message: Result, { measure, resetsAt, now = new Date() }: TurnContext): AgentEvent {
+  const usage = measure?.(message);
   const withUsage = usage ? { usage } : {};
   if (message.subtype === 'success' && !message.is_error) return { type: 'turn.ended', outcome: 'success', ...withUsage };
   const error =
     message.subtype === 'success' ? message.result : message.errors.join('\n') || `The turn ended with ${message.subtype}.`;
+  // The usage limit is no failure: the turn waits for the reset. core never sees the CLI's wording.
+  const limit = usageLimit(error, now, resetsAt);
+  if (limit) return { type: 'turn.ended', outcome: 'limited', ...(limit.until ? { until: limit.until } : {}), ...withUsage };
   return { type: 'turn.ended', outcome: 'error', error, ...withUsage };
 }
 
 /** Everything drums cares about in the SDK's stream. All SDK message shapes stay in this file. */
-export function toAgentEvents(message: SDKMessage, cwd: string, measure?: (result: Result) => TurnUsage | undefined): AgentEvent[] {
+export function toAgentEvents(message: SDKMessage, cwd: string, context: TurnContext = {}): AgentEvent[] {
   if (message.type === 'system' && message.subtype === 'init') return [{ type: 'session', sessionId: message.session_id }];
   if (message.type === 'system' && message.subtype === 'permission_denied') {
     return [{ type: 'step', tool: 'denied', summary: `${toolName(message.tool_name)}: ${message.decision_reason ?? 'refused by the permission check'}`.slice(0, SUMMARY_LENGTH) }];
   }
   if (message.type === 'assistant') return fromAssistant(message, cwd);
-  if (message.type === 'result') return [fromResult(message, measure?.(message))];
+  if (message.type === 'result') return [fromResult(message, context)];
   return [];
 }

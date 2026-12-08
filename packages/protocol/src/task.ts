@@ -37,6 +37,10 @@ export const Task = z.object({
   failure: z.string().optional(),
   /** The failed task this one tries again. */
   retryOf: TaskId.optional(),
+  /** What a `waiting` task waits for: an answer to its question, or the usage limit to reset (`until`, if known). */
+  waitingFor: z
+    .discriminatedUnion('kind', [z.object({ kind: z.literal('question') }), z.object({ kind: z.literal('limit'), until: z.iso.datetime().optional() })])
+    .optional(),
   /** The approved plan it was delegated under: the id of that plan's row. */
   plan: z.string().optional(),
 });

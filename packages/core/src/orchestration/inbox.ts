@@ -5,13 +5,14 @@ import type { AgentRunner } from './agent-runner.js';
  * Task updates on their way to the agent that delegated the tasks. One goes at once if that agent is free;
  * while it runs they wait, and all that waited go together in one message when it stops.
  */
-export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>) {
+export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>, held: (workspace: WorkspaceId) => boolean = () => false) {
   const pending = new Map<string, { workspace: WorkspaceId; agent: AgentId; updates: string[] }>();
   const key = (workspace: WorkspaceId, agent: AgentId) => `${workspace}/${agent}`;
 
   const flush = async (workspace: WorkspaceId, agent: AgentId) => {
     const entry = pending.get(key(workspace, agent));
-    if (!entry || entry.updates.length === 0) return;
+    // While the usage limit holds the workspace, updates wait: waking an agent would only hit it again.
+    if (!entry || entry.updates.length === 0 || held(workspace)) return;
     pending.delete(key(workspace, agent));
     const delivery = await runner.deliver(workspace, agent, entry.updates.join('\n\n'));
     if (delivery === 'busy') {
@@ -32,6 +33,10 @@ export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>
     /** The agent stopped: what waited for it goes now. */
     flush,
     pendingFor: (workspace: WorkspaceId, agent: AgentId) => [...(pending.get(key(workspace, agent))?.updates ?? [])],
+    /** The hold is lifted: everything that waited in this workspace goes. */
+    async flushWorkspace(workspace: WorkspaceId) {
+      for (const entry of [...pending.values()].filter((e) => e.workspace === workspace)) await flush(workspace, entry.agent);
+    },
   };
 }
 

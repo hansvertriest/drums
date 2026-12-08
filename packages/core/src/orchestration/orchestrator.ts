@@ -8,6 +8,9 @@ import type { AgentRunner } from './agent-runner.js';
 import { formatBriefing } from './briefing.js';
 import type { DecideRequest, Decisions } from './decisions.js';
 import type { Guards } from './guard-service.js';
+import { createLimitPause } from './limit-pause.js';
+import type { Clock } from '../ports/clock.js';
+import type { Timers } from '../ports/timers.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
@@ -29,6 +32,10 @@ export interface OrchestratorDeps {
   events: EventBus;
   decisions: Decisions;
   guards: Guards;
+  timers: Timers;
+  clock: Clock;
+  /** Every workspace, for rebuilding timed resumes after a restart. */
+  workspaceIds(): Promise<WorkspaceId[]>;
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
   /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
@@ -45,8 +52,19 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, maxParallel, rolloverTokens }: OrchestratorDeps) {
-  const inbox = createInbox(runner);
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, rolloverTokens }: OrchestratorDeps) {
+  const limitPause = createLimitPause({
+    tasks,
+    runner,
+    timers,
+    clock,
+    lifted: (workspace) =>
+      inTurn(workspace, async () => {
+        await schedule(workspace);
+        await inbox.flushWorkspace(workspace);
+      }),
+  });
+  const inbox = createInbox(runner, limitPause.held);
   /** Events of one workspace are handled one at a time, in order. */
   const inTurn = createTurns();
   const key = (workspace: WorkspaceId, agent: AgentId) => `${workspace}/${agent}`;
@@ -54,6 +72,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const reports = new Map<string, string>();
   const lastText = new Map<string, string>();
   const lastError = new Map<string, string>();
+  const lastUntil = new Map<string, string | undefined>();
   const lastOutcome = new Map<string, TurnOutcome>();
   const asking = new Set<string>();
   /** Orchestrating agents whose context grew too big: their session starts fresh once their turn is over. */
@@ -88,7 +107,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
 
   const schedule = async (workspace: WorkspaceId) => {
     const all = await tasks.list(workspace);
-    for (const id of nextToStart(all, limits)) await start(workspace, all.find((task) => task.id === id)!);
+    const blocked = { blockedUntil: limitPause.blockedUntil(workspace), now: clock.now() };
+    for (const id of nextToStart(all, { ...limits, ...blocked })) await start(workspace, all.find((task) => task.id === id)!);
   };
 
   /** A task agent's turn really ended. `review`: it finished, unless it waits on a question or on subtasks. `idle`: it failed, or was stopped. */
@@ -118,12 +138,21 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const onStatus = async (workspace: WorkspaceId, agent: AgentId, status: AgentStatus) => {
     if (status !== 'review' && status !== 'idle') return;
     try {
+      if (status === 'idle' && lastOutcome.get(key(workspace, agent)) === 'limited' && (await pausesOnLimit(workspace, agent))) {
+        return await limitPause.pause(workspace, agent, lastUntil.get(key(workspace, agent)));
+      }
       if (await settle(workspace, agent, status)) return;
       if (rollover.delete(key(workspace, agent))) await runner.resetSession(workspace, agent);
       await inbox.flush(workspace, agent);
     } catch (error) {
       await runner.reportError(workspace, agent, `Could not settle its task: ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
     }
+  };
+
+  /** Task agents and the orchestrator wait out the limit and carry on; an agent in a peer workspace waits for you. */
+  const pausesOnLimit = async (workspace: WorkspaceId, agent: AgentId) => {
+    const found = await runner.find(workspace, agent);
+    return found !== undefined && (found.task !== undefined || orchestrates(found.role));
   };
 
   /** The names of the agents working on these tasks, as the agents know each other. */
@@ -156,6 +185,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     }),
     events.on('agent.turn', ({ workspace, turn }) => {
       lastOutcome.set(key(workspace, turn.agent), turn.outcome);
+      if (turn.outcome === 'limited') lastUntil.set(key(workspace, turn.agent), turn.until);
       void inTurn(workspace, async () => guards.afterTurn(workspace, await tasks.list(workspace))).catch(() => undefined);
       if (turn.usage && orchestrates(turn.role) && contextSize(turn.usage) > rolloverTokens) rollover.add(key(workspace, turn.agent));
     }),
@@ -267,8 +297,13 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     owesReport: (workspace: WorkspaceId, agent: AgentId) => !reports.has(key(workspace, agent)) && !asking.has(key(workspace, agent)),
     /** Updates still waiting for an agent that runs. */
     pendingFor: inbox.pendingFor,
+    /** After a restart: tasks paused by the usage limit get their timed resume again. */
+    async recover() {
+      for (const workspace of await workspaceIds()) await limitPause.recover(workspace);
+    },
     close() {
       for (const unsubscribe of subscriptions) unsubscribe();
+      limitPause.close();
     },
   };
 }

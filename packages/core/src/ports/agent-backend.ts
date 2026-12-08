@@ -15,8 +15,11 @@ export type AgentEvent =
   | { type: 'permission.requested'; id: string; tool: string; title: string; detail: string }
   /** The backend stopped waiting for that answer, because its turn was cancelled. */
   | { type: 'permission.cancelled'; id: string }
-  /** `usage` is what this turn alone cost, when the backend can tell. */
-  | { type: 'turn.ended'; outcome: 'success' | 'error'; error?: string; usage?: TurnUsage };
+  /**
+   * `usage` is what this turn alone cost, when the backend can tell. `limited`: the account's usage limit
+   * stopped it, and the same session can carry on after `until` (when known).
+   */
+  | { type: 'turn.ended'; outcome: 'success' | 'error' | 'limited'; error?: string; until?: string; usage?: TurnUsage };
 
 export interface ToolCallResult {
   text: string;

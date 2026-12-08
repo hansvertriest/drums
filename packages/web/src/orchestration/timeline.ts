@@ -24,7 +24,7 @@ export interface Timeline {
   now: number;
 }
 
-const FINAL = new Set<Task['status']>(['done', 'failed', 'cancelled']);
+const FINAL: readonly Task['status'][] = ['done', 'failed', 'cancelled'];
 
 /**
  * Layout, not metrics: where each task's bars go on a shared time axis that runs from the first task
@@ -44,7 +44,7 @@ export function timelineScale(tasks: readonly Task[], now: Date): Timeline {
     const stopped = task.endedAt ? at(task.endedAt) : nowMs;
     const started = task.startedAt ? at(task.startedAt) : undefined;
     // A task that never started waited until it ended (cancelled) or until now.
-    const queuedUntil = started ?? (FINAL.has(task.status) ? stopped : nowMs);
+    const queuedUntil = started ?? (FINAL.includes(task.status) ? stopped : nowMs);
     return {
       id: task.id,
       title: task.title,

@@ -127,6 +127,18 @@ describe('the session', () => {
     ]);
   });
 
+  it('turns the usage limit into a limited turn, with the reset from the rate-limit event', async () => {
+    const { backend } = start([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_780_000_000 } },
+      { type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit · resets 6am (Europe/Amsterdam)" },
+      { type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit" },
+    ]);
+    expect(await collect((await backend.start(session)).events)).toMatchObject([
+      { type: 'turn.ended', outcome: 'limited', until: new Date(1_780_000_000_000).toISOString() },
+      { type: 'turn.ended', outcome: 'limited' },
+    ]);
+  });
+
   /** A result as the SDK sends it in a streaming session: cost and model usage are running totals. */
   const result = (costUsd: number, tokens: number) => ({
     type: 'result',

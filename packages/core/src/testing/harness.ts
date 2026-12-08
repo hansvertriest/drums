@@ -9,6 +9,7 @@ import { createServices } from '../services.js';
 import { createToolRegistry } from '../tools/registry.js';
 import { createFakeBackend } from './fake-backend.js';
 import { createFakeCode } from './fake-code.js';
+import { createFakeTimers } from './fake-timers.js';
 import { createMemoryRolePrompts } from './memory-role-prompts.js';
 import { createMemoryStore } from './memory-store.js';
 
@@ -59,6 +60,8 @@ export function createHarness() {
   };
   const code = createFakeCode();
   const rolePrompts = createMemoryRolePrompts();
+  /** Wall-clock moments, such as a usage limit's reset: `wallClock.advanceTo(date)` lets them come. */
+  const wallClock = createFakeTimers();
   const services = createServices({
     store,
     backend,
@@ -70,6 +73,7 @@ export function createHarness() {
     artifactKinds: createArtifactKindRegistry(),
     turnChecks: createTurnCheckRegistry(),
     rolePicker: picker,
+    timers: wallClock,
     rolePrompts,
     git: code.git,
     dependencies: code.dependencies,
@@ -79,7 +83,7 @@ export function createHarness() {
     firstRole: 'scoper',
     sessionGraceMs: 60_000,
   });
-  return { store, backend, events, seen, services, picker, code, timers, rolePrompts };
+  return { store, backend, events, seen, services, picker, code, timers, rolePrompts, wallClock };
 }
 
 /** Lets the agent service's event loop catch up with what a test emitted. */

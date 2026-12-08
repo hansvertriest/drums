@@ -35,6 +35,8 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
     const task = await store.updateTask(workspace, id, (current) => {
       if (!canMove(current.status, to)) throw new ConflictError(`Task ${id} is ${current.status}, so it can't become ${to}.`);
       const next: Task = { ...current, ...change(current), status: to };
+      // What it waited for is over once it moves on.
+      if (to !== 'waiting') delete next.waitingFor;
       if (isFinal(to)) next.endedAt = now();
       return next;
     });
@@ -58,8 +60,9 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
     },
     /** An agent starts on it. */
     assign: (workspace: WorkspaceId, id: TaskId, agent: AgentId) => move(workspace, id, 'running', () => ({ agent, startedAt: now() })),
-    /** Its agent asked something and waits for the answer. */
-    wait: (workspace: WorkspaceId, id: TaskId) => move(workspace, id, 'waiting'),
+    /** Its agent waits: for the answer to its question, or for the usage limit to reset. */
+    wait: (workspace: WorkspaceId, id: TaskId, waitingFor: NonNullable<Task['waitingFor']> = { kind: 'question' }) =>
+      move(workspace, id, 'waiting', () => ({ waitingFor })),
     resume: (workspace: WorkspaceId, id: TaskId) => move(workspace, id, 'running'),
     finish: (workspace: WorkspaceId, id: TaskId, result: string) => move(workspace, id, 'done', () => ({ result })),
     fail: (workspace: WorkspaceId, id: TaskId, failure: string) => move(workspace, id, 'failed', () => ({ failure })),

@@ -9,6 +9,7 @@ import type { EventBus } from './events/event-bus.js';
 import { createFeedbackService, type FeedbackService } from './feedback/feedback-service.js';
 import type { AgentBackend } from './ports/agent-backend.js';
 import type { Clock } from './ports/clock.js';
+import type { Timers } from './ports/timers.js';
 import type { CodeReview } from './ports/code-review.js';
 import type { Dependencies } from './ports/dependencies.js';
 import type { Git } from './ports/git.js';
@@ -37,6 +38,8 @@ export interface ServiceDeps {
   backend: AgentBackend;
   events: EventBus;
   clock: Clock;
+  /** Work at a wall-clock moment, such as resuming after the usage limit resets. */
+  timers: Timers;
   ids: Ids;
   roles: RoleRegistry;
   tools: ToolRegistry;
@@ -104,6 +107,9 @@ export function createServices(deps: ServiceDeps): Services {
     tasks,
     runner,
     guards,
+    timers: deps.timers,
+    clock,
+    workspaceIds: async () => (await store.listWorkspaces()).map((workspace) => workspace.id),
     posts,
     roles,
     events,

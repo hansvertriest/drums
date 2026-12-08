@@ -100,7 +100,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   const recordTurn = async (workspace: WorkspaceId, agent: AgentId, state: Live, event: Extract<AgentEvent, { type: 'turn.ended' }>) => {
     try {
       const outcome = state.stopping ? 'stopped' : event.outcome;
-      await records.addTurn(workspace, agent, { startedAt: state.turn.startedAt, outcome, usage: event.usage });
+      await records.addTurn(workspace, agent, { startedAt: state.turn.startedAt, outcome, usage: event.usage, until: event.until });
     } catch (error) {
       // Bookkeeping never gets in the way of the agent's own work.
       await records.addError(workspace, agent, `Could not record the turn: ${error instanceof Error ? error.message : String(error)}`);
@@ -122,6 +122,12 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     if (handover && event.outcome === 'success' && !stopping && !wantsInput) return firing(workspace, agent, state, handover);
     claims.release(agent);
     if (stopping) return records.setStatus(workspace, agent, 'idle');
+    if (event.outcome === 'limited') {
+      // No failure: the session stays, and carries on once the limit resets (see orchestration for tasks).
+      const when = event.until ? ` until ${event.until}` : '';
+      await records.addStep(workspace, { kind: 'tool', agent, at: clock.now().toISOString(), tool: 'drums', summary: `Paused by the usage limit${when}. The same session carries on after the reset.` });
+      return records.setStatus(workspace, agent, 'idle');
+    }
     if (event.outcome === 'error') {
       await records.addError(workspace, agent, event.error ?? 'The turn failed.');
       return records.setStatus(workspace, agent, 'idle');

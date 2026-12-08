@@ -2,10 +2,18 @@
 import type { TaskNode } from '../../stores/tasks';
 import { useTasks } from '../../stores/tasks';
 import { useAgents } from '../../stores/agents';
+import { shortTime } from '../../time';
 
 defineProps<{ node: TaskNode; depth: number }>();
 const tasks = useTasks();
 const agents = useAgents();
+
+/** What the status says; a task the usage limit paused says until when, as the server stored it. */
+const statusText = (node: TaskNode) => {
+  const waiting = node.task.waitingFor;
+  if (node.task.status !== 'waiting' || waiting?.kind !== 'limit') return node.task.status;
+  return waiting.until ? `paused until ${shortTime(waiting.until)}` : 'paused by the usage limit';
+};
 </script>
 
 <template>
@@ -20,7 +28,7 @@ const agents = useAgents();
     >
       <span class="dot" :title="node.task.status" />
       <span class="title">{{ node.task.title }}</span>
-      <span class="meta">{{ node.task.agent ? agents.nameOf(node.task.agent) : node.task.role }} · {{ node.task.status }}</span>
+      <span class="meta">{{ node.task.agent ? agents.nameOf(node.task.agent) : node.task.role }} · {{ statusText(node) }}</span>
     </button>
     <ul v-if="node.children.length > 0">
       <TaskNode v-for="child in node.children" :key="child.task.id" :node="child" :depth="depth + 1" />
