@@ -75,6 +75,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     sessionGraceMs: config.sessionGraceMs,
     maxParallel: config.orchestration.maxParallel,
     ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),
+    ...(config.orchestration.ceilings ? { ceilings: config.orchestration.ceilings } : {}),
   });
   await services.agents.recover();
   await services.orchestrator.recover();

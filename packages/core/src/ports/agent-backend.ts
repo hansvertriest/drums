@@ -17,9 +17,10 @@ export type AgentEvent =
   | { type: 'permission.cancelled'; id: string }
   /**
    * `usage` is what this turn alone cost, when the backend can tell. `limited`: the account's usage limit
-   * stopped it, and the same session can carry on after `until` (when known).
+   * stopped it, and the same session can carry on after `until` (when known). `ceiling`: it made the
+   * `maxTurns` model calls it was allowed.
    */
-  | { type: 'turn.ended'; outcome: 'success' | 'error' | 'limited'; error?: string; until?: string; usage?: TurnUsage };
+  | { type: 'turn.ended'; outcome: 'success' | 'error' | 'limited' | 'ceiling'; error?: string; until?: string; usage?: TurnUsage };
 
 export interface ToolCallResult {
   text: string;
@@ -50,6 +51,8 @@ export interface AgentSessionOptions {
   /** The tools drums gives this session. */
   tools: BoundTool[];
   access: SystemAccess;
+  /** The most model calls a turn may make. None means no limit. */
+  maxTurns?: number;
 }
 
 export interface AgentSession {

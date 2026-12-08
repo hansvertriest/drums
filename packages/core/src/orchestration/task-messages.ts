@@ -12,7 +12,7 @@ Work on this task only. When it is done, call report_back with what you did and 
 
 /** What the agent that delegated a task hears about it: the result, the failure or the question. */
 export const taskUpdate = (task: Task, text?: string) =>
-  `<drums-task-update id="${task.id}" status="${task.status}" title="${attr(task.title)}">${text ? `\n${text}\n` : ''}</drums-task-update>`;
+  `<drums-task-update id="${task.id}" status="${task.status}"${task.partial ? ' partial="true"' : ''} title="${attr(task.title)}">${text ? `\n${text}\n` : ''}</drums-task-update>`;
 
 /** The answer to a task agent's question. */
 export const taskAnswer = (task: Task, from: string, text: string) =>
@@ -37,3 +37,7 @@ export function gateAnswer(row: PermissionRequest, decision: PermissionDecision,
         : `The user denied delegating "${row.gate?.title}". Don't delegate it again without asking them.`;
   return `<drums-gate kind="${row.gate?.kind}" decision="${verdict}">\n${what}\n</drums-gate>`;
 }
+
+/** The one extra turn of a task that reached its size. */
+export const WRAP_UP =
+  "You've reached this task's size. Commit what works, then call report_back with what's done and exactly what's left.";

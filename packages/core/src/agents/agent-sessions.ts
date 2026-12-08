@@ -122,6 +122,11 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     if (handover && event.outcome === 'success' && !stopping && !wantsInput) return firing(workspace, agent, state, handover);
     claims.release(agent);
     if (stopping) return records.setStatus(workspace, agent, 'idle');
+    if (event.outcome === 'ceiling') {
+      // No failure either: the task it works on decides what comes next (see orchestration).
+      await records.addStep(workspace, { kind: 'tool', agent, at: clock.now().toISOString(), tool: 'drums', summary: 'Stopped at the model calls this task allows.' });
+      return records.setStatus(workspace, agent, 'idle');
+    }
     if (event.outcome === 'limited') {
       // No failure: the session stays, and carries on once the limit resets (see orchestration for tasks).
       const when = event.until ? ` until ${event.until}` : '';

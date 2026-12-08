@@ -32,6 +32,8 @@ import type { RolePromptService } from '../roles/role-prompt-service.js';
 export interface TaskLink {
   task: TaskId;
   parent: AgentId;
+  /** The model calls a turn may make: the task's size. */
+  maxCalls?: number;
 }
 
 export interface AgentService {
@@ -60,6 +62,11 @@ export interface AgentService {
   addGate(workspace: WorkspaceId, agent: AgentId, row: Pick<PermissionRequest, 'title' | 'detail' | 'gate'>): Promise<void>;
   /** Puts the agent in Needs input with this note, at once, or when its turn ends if it runs. */
   askUser(workspace: WorkspaceId, agent: AgentId, title: string, message: string): Promise<void>;
+  /**
+   * Allows this many model calls per turn from the next turn on. The live session closes and the stored one
+   * resumes with the next message, since a running session can't change it.
+   */
+  limitCalls(workspace: WorkspaceId, agent: AgentId, calls: number): Promise<void>;
   /** Ends the agent's session between turns. Its next message opens a fresh one, after the overview and its briefing. */
   restartSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** Ends every session in the workspace, as for archiving. The agents resume with their next message. */
@@ -149,6 +156,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         prompt,
         tools: toolIds.map((id) => bindTool(tools.get(id), ctx)),
         access: role.access ?? 'tools-only',
+        ...(agent.maxCalls ? { maxTurns: agent.maxCalls } : {}),
       };
     },
   });
@@ -248,6 +256,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       sessions.wantsInput(id);
       await posts.add(workspace, id, { kind: 'note', title, message });
       await records.setStatus(workspace, id, 'input');
+    },
+    async limitCalls(workspace, id, calls) {
+      await records.find(workspace, id);
+      sessions.close(id);
+      await records.patch(workspace, id, { maxCalls: calls });
     },
     async restartSession(workspace, id) {
       await records.find(workspace, id);

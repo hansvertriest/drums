@@ -16,8 +16,8 @@ export const TurnUsage = z.object({
 });
 export type TurnUsage = z.infer<typeof TurnUsage>;
 
-/** `limited`: the account's usage limit stopped it. */
-export const TurnOutcome = z.enum(['success', 'error', 'stopped', 'limited']);
+/** `limited`: the account's usage limit stopped it. `ceiling`: it reached the model calls its task allows. */
+export const TurnOutcome = z.enum(['success', 'error', 'stopped', 'limited', 'ceiling']);
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
 /** One finished turn of one agent: the raw material of every metric. */

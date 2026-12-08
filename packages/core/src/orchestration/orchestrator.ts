@@ -1,3 +1,4 @@
+import type { TaskSize } from '@drums/protocol';
 import type { AgentId, AgentStatus, PermissionDecision, PermissionRequest, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
@@ -14,7 +15,7 @@ import type { Timers } from '../ports/timers.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
-import { gateAnswer, planText, taskAnswer, taskOpening, taskUpdate } from './task-messages.js';
+import { gateAnswer, planText, taskAnswer, taskOpening, taskUpdate, WRAP_UP } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -22,7 +23,15 @@ export interface DelegateRequest {
   role: RoleId;
   title: string;
   instruction: string;
+  /** How big it may grow. M if not given. */
+  size?: TaskSize | undefined;
 }
+
+/** The model calls a turn may make at each size. */
+export type Ceilings = Record<TaskSize, number>;
+
+/** The calls the one wrap-up turn of a task at its size may make. */
+export const WRAP_UP_CALLS = 5;
 
 export interface OrchestratorDeps {
   tasks: TaskService;
@@ -38,6 +47,7 @@ export interface OrchestratorDeps {
   workspaceIds(): Promise<WorkspaceId[]>;
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
+  ceilings: Ceilings;
   /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
   rolloverTokens: number;
 }
@@ -52,7 +62,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, rolloverTokens }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, rolloverTokens }: OrchestratorDeps) {
   const limitPause = createLimitPause({
     tasks,
     runner,
@@ -75,6 +85,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const lastUntil = new Map<string, string | undefined>();
   const lastOutcome = new Map<string, TurnOutcome>();
   const asking = new Set<string>();
+  /** Task agents in their wrap-up turn, after reaching their task's size. */
+  const wrapping = new Set<string>();
   /** Orchestrating agents whose context grew too big: their session starts fresh once their turn is over. */
   const rollover = new Set<string>();
   const orchestrates = (role: RoleId) => roles.has(role) && roles.get(role).orchestrates === true;
@@ -98,7 +110,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     try {
       const caller = await runner.find(workspace, task.by);
       const opening = { post: { kind: 'task' as const, task: task.id, event: 'received' as const, title: task.title, role: task.role, text: task.instruction }, text: taskOpening(task, caller?.name ?? 'the agent that delegated it') };
-      const agent = await runner.startForTask(workspace, task.role, opening, { task: task.id, parent: task.by });
+      const agent = await runner.startForTask(workspace, task.role, opening, { task: task.id, parent: task.by, maxCalls: ceilings[task.size ?? 'M'] });
       await tasks.assign(workspace, task.id, agent.id);
     } catch (error) {
       await tell(workspace, await tasks.cancel(workspace, task.id), 'cancelled', `It could not start: ${error instanceof Error ? error.message : String(error)}`);
@@ -121,8 +133,25 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     if (status === 'review') {
       if ((await tasks.list(workspace)).some((other) => other.parent === task.id && !isFinal(other.status))) return false;
       const result = reports.get(k) ?? `${lastText.get(k) ?? 'It said nothing.'}\n\n(no report)`;
+      const partial = wrapping.delete(k);
       forget(k);
-      const done = await tasks.finish(workspace, task.id, result);
+      const done = await tasks.finish(workspace, task.id, result, partial);
+      await runner.close(workspace, agent);
+      await tell(workspace, done, 'done', result);
+      return true;
+    }
+    if (status === 'idle' && lastOutcome.get(k) === 'ceiling') {
+      // First time: one short turn to commit and report. If that hits its ceiling too, it ends with what there is.
+      if (!wrapping.has(k)) {
+        wrapping.add(k);
+        await runner.limitCalls(workspace, agent, WRAP_UP_CALLS);
+        await runner.deliver(workspace, agent, WRAP_UP);
+        return true;
+      }
+      wrapping.delete(k);
+      const result = reports.get(k) ?? `${lastText.get(k) ?? 'It said nothing.'}\n\n(stopped at its size)`;
+      forget(k);
+      const done = await tasks.finish(workspace, task.id, result, true);
       await runner.close(workspace, agent);
       await tell(workspace, done, 'done', result);
       return true;
@@ -163,10 +192,10 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   };
 
   /** Creates the task and logs it in the caller's thread; the scheduler starts it. */
-  const queue = async (workspace: WorkspaceId, by: AgentId, { role, title, instruction }: DelegateRequest, plan?: string) => {
+  const queue = async (workspace: WorkspaceId, by: AgentId, { role, title, instruction, size }: DelegateRequest, plan?: string) => {
     const caller = await runner.find(workspace, by);
     if (!caller) throw new NotFoundError(`No agent ${by} in this workspace.`);
-    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan });
+    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan, size });
     await log(workspace, by, task, 'delegated', instruction);
     return task;
   };
@@ -257,7 +286,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const failed = await own(workspace, by, id);
       if (failed.status !== 'failed') throw new ConflictError(`Task ${id} is ${failed.status}: only a failed task can be retried.`);
       await guards.beforeRetry(workspace, by, await tasks.list(workspace), id);
-      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan: failed.plan });
+      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan: failed.plan, size: failed.size });
       await log(workspace, by, task, 'retried', instruction);
       return task;
     },

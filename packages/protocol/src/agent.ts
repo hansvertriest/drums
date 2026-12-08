@@ -20,5 +20,7 @@ export const Agent = z.object({
   parent: AgentId.optional(),
   /** The version of its role's approach it started with, and keeps. Absent means the built-in one (0). */
   promptVersion: z.number().int().nonnegative().optional(),
+  /** For an agent started for a task: how many model calls a turn may make. None for any other agent. */
+  maxCalls: z.number().int().positive().optional(),
 });
 export type Agent = z.infer<typeof Agent>;

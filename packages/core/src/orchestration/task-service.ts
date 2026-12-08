@@ -1,4 +1,4 @@
-import type { AgentId, RoleId, Task, TaskId, TaskStatus, WorkspaceId } from '@drums/protocol';
+import type { AgentId, RoleId, Task, TaskId, TaskSize, TaskStatus, WorkspaceId } from '@drums/protocol';
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
@@ -13,6 +13,7 @@ export interface NewTask {
   parent?: TaskId | undefined;
   retryOf?: TaskId | undefined;
   plan?: string | undefined;
+  size?: TaskSize | undefined;
 }
 
 export type TaskService = ReturnType<typeof createTaskService>;
@@ -55,6 +56,7 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
         ...(draft.parent ? { parent: draft.parent } : {}),
         ...(draft.retryOf ? { retryOf: draft.retryOf } : {}),
         ...(draft.plan ? { plan: draft.plan } : {}),
+        ...(draft.size ? { size: draft.size } : {}),
       });
       return announce(workspace, task);
     },
@@ -64,7 +66,8 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
     wait: (workspace: WorkspaceId, id: TaskId, waitingFor: NonNullable<Task['waitingFor']> = { kind: 'question' }) =>
       move(workspace, id, 'waiting', () => ({ waitingFor })),
     resume: (workspace: WorkspaceId, id: TaskId) => move(workspace, id, 'running'),
-    finish: (workspace: WorkspaceId, id: TaskId, result: string) => move(workspace, id, 'done', () => ({ result })),
+    /** `partial`: it stopped at its size, and the result says what is left. */
+    finish: (workspace: WorkspaceId, id: TaskId, result: string, partial = false) => move(workspace, id, 'done', () => ({ result, ...(partial ? { partial } : {}) })),
     fail: (workspace: WorkspaceId, id: TaskId, failure: string) => move(workspace, id, 'failed', () => ({ failure })),
     cancel: (workspace: WorkspaceId, id: TaskId) => move(workspace, id, 'cancelled'),
     async get(workspace: WorkspaceId, id: TaskId): Promise<Task> {

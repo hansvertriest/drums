@@ -14,6 +14,10 @@ export type TaskId = z.infer<typeof TaskId>;
 export const TaskStatus = z.enum(['queued', 'running', 'waiting', 'done', 'failed', 'cancelled']);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
+/** How big a task may grow, in model calls: config maps each to a ceiling. */
+export const TaskSize = z.enum(['S', 'M', 'L']);
+export type TaskSize = z.infer<typeof TaskSize>;
+
 export const FINAL_TASK_STATUSES: readonly TaskStatus[] = ['done', 'failed', 'cancelled'];
 
 /** One piece of delegated work: the unit throughput, cycle time and the task tree are measured in. */
@@ -41,6 +45,9 @@ export const Task = z.object({
   waitingFor: z
     .discriminatedUnion('kind', [z.object({ kind: z.literal('question') }), z.object({ kind: z.literal('limit'), until: z.iso.datetime().optional() })])
     .optional(),
+  size: TaskSize.optional(),
+  /** Done, but stopped at its size: the result says what is left. */
+  partial: z.boolean().optional(),
   /** The approved plan it was delegated under: the id of that plan's row. */
   plan: z.string().optional(),
 });

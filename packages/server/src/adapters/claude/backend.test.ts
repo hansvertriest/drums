@@ -127,6 +127,13 @@ describe('the session', () => {
     ]);
   });
 
+  it('turns the end of the allowed model calls into a ceiling turn, and passes the allowance on', async () => {
+    const { backend, calls } = start([{ type: 'result', subtype: 'error_max_turns', is_error: true, errors: [] }]);
+    const events = await collect((await backend.start({ ...session, maxTurns: 40 })).events);
+    expect(events).toMatchObject([{ type: 'turn.ended', outcome: 'ceiling' }]);
+    expect(calls[0]!.options.maxTurns).toBe(40);
+  });
+
   it('turns the usage limit into a limited turn, with the reset from the rate-limit event', async () => {
     const { backend } = start([
       { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_780_000_000 } },

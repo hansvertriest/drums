@@ -47,6 +47,7 @@ function fromResult(message: Result, { measure, resetsAt, now = new Date() }: Tu
   const usage = measure?.(message);
   const withUsage = usage ? { usage } : {};
   if (message.subtype === 'success' && !message.is_error) return { type: 'turn.ended', outcome: 'success', ...withUsage };
+  if (message.subtype === 'error_max_turns') return { type: 'turn.ended', outcome: 'ceiling', ...withUsage };
   const error =
     message.subtype === 'success' ? message.result : message.errors.join('\n') || `The turn ended with ${message.subtype}.`;
   // The usage limit is no failure: the turn waits for the reset. core never sees the CLI's wording.

@@ -18,7 +18,7 @@ import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
 import type { Store } from './ports/store.js';
-import { createAgentRunner, createDecisions, createGuards, createOrchestrator, createTaskService, type Orchestrator, type TaskService } from './orchestration/index.js';
+import { createAgentRunner, createDecisions, createGuards, createOrchestrator, createTaskService, type Ceilings, type Orchestrator, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
@@ -32,6 +32,8 @@ export const DEFAULT_MAX_PARALLEL = 3;
 export const DEFAULT_ROLLOVER_TOKENS = 150_000;
 /** A first try and two more; then the user decides. */
 export const DEFAULT_MAX_RETRIES = 2;
+/** Enough for a commit-sized task at M; L for the rare big one. */
+export const DEFAULT_CEILINGS: Ceilings = { S: 20, M: 40, L: 70 };
 
 export interface ServiceDeps {
   store: Store;
@@ -62,6 +64,8 @@ export interface ServiceDeps {
   rolloverTokens?: number;
   /** How often a failed task may be retried in a row before the user is asked. 2 if not given. */
   maxRetries?: number;
+  /** The model calls a task's turn may make at each size. S 20, M 40, L 70 if not given. */
+  ceilings?: Ceilings;
   /** How long a workspace's code sessions outlast the last reason to keep them, so a reload doesn't churn them. */
   sessionGraceMs: number;
 }
@@ -115,6 +119,7 @@ export function createServices(deps: ServiceDeps): Services {
     events,
     decisions: createDecisions({ store, events, posts, clock }),
     maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL,
+    ceilings: deps.ceilings ?? DEFAULT_CEILINGS,
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });

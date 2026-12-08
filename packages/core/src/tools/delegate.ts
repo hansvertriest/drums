@@ -1,3 +1,4 @@
+import { TaskSize } from '@drums/protocol';
 import { z } from 'zod';
 import { defineTool, jsonResult } from './tool-definition.js';
 
@@ -9,6 +10,7 @@ Call it for each piece of work another role should do. The agent starts with no 
     role: z.string().min(1).describe('The id of the role that should do it, such as "coder".'),
     title: z.string().trim().min(1).max(80).describe('A few words, shown in the task tree.'),
     instruction: z.string().min(1).describe('All the agent gets from you. Markdown.'),
+    size: TaskSize.optional().describe('How many model calls it may take: S for a small fix, M (default) for a commit-sized step, L only for a big one. At its size it reports what is done and what is left.'),
   }),
   async handle(request, { workspace, agent, services }) {
     const task = await services.orchestration.delegate(workspace, agent, request);

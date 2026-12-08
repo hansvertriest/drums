@@ -66,6 +66,7 @@ export function sessionOptions(session: AgentSessionOptions, model: string, choi
     allowedTools: allowed,
     settingSources: [],
     strictMcpConfig: true,
+    ...(session.maxTurns ? { maxTurns: session.maxTurns } : {}),
     ...BY_ACCESS[session.access](allowed, choices),
     mcpServers: {
       [SERVER_NAME]: createSdkMcpServer({
