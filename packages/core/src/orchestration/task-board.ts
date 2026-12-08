@@ -1,4 +1,5 @@
-import type { AgentId, Task } from '@drums/protocol';
+import type { AgentId, Task, TaskUsage } from '@drums/protocol';
+import { usageLine } from './task-messages.js';
 
 const EXCERPT = 300;
 const clip = (text: string | undefined) => (text && text.length > EXCERPT ? `${text.slice(0, EXCERPT)}…` : text);
@@ -14,11 +15,14 @@ export interface BoardEntry {
   retryOf?: string;
   result?: string;
   failure?: string;
+  /** What it cost so far: cost, model calls, context per call, duration. */
+  usage?: string;
 }
 
 /** The task board: every task, oldest first, with the names agents know each other by. */
-export function taskBoard(tasks: readonly Task[], nameOf: (agent: AgentId) => string): BoardEntry[] {
+export function taskBoard(tasks: readonly Task[], nameOf: (agent: AgentId) => string, usage: readonly TaskUsage[] = []): BoardEntry[] {
   return tasks.map((task) => {
+    const spent = usage.find((entry) => entry.task === task.id);
     const result = clip(task.result);
     const failure = clip(task.failure);
     return {
@@ -31,6 +35,7 @@ export function taskBoard(tasks: readonly Task[], nameOf: (agent: AgentId) => st
       ...(task.retryOf ? { retryOf: task.retryOf } : {}),
       ...(result ? { result } : {}),
       ...(failure ? { failure } : {}),
+      ...(spent && task.startedAt ? { usage: usageLine(spent) } : {}),
     };
   });
 }

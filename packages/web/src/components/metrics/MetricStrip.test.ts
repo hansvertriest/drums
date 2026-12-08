@@ -21,6 +21,7 @@ const fixture: WorkspaceMetrics = {
     { role: 'orchestrator', tasksDone: 0, tasksTotal: 0, usage: usage(1.25, 82_400) },
   ],
   byAgent: [],
+  byTask: [],
   reworkCount: 0,
 };
 

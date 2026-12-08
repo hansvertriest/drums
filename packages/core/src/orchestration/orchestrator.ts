@@ -1,4 +1,4 @@
-import type { TaskSize } from '@drums/protocol';
+import type { TaskSize, TaskUsage } from '@drums/protocol';
 import type { AgentId, AgentStatus, PermissionDecision, PermissionRequest, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
@@ -48,6 +48,8 @@ export interface OrchestratorDeps {
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
   ceilings: Ceilings;
+  /** What each task cost, from tracking: nothing is computed twice. */
+  taskUsage(workspace: WorkspaceId): Promise<TaskUsage[]>;
   /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
   rolloverTokens: number;
 }
@@ -62,7 +64,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, rolloverTokens }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, rolloverTokens }: OrchestratorDeps) {
   const limitPause = createLimitPause({
     tasks,
     runner,
@@ -103,7 +105,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   /** Tell the delegating agent: a line in its thread, and the update in its inbox. */
   const tell = async (workspace: WorkspaceId, task: Task, event: TaskPost['event'], text?: string) => {
     await log(workspace, task.by, task, event, text);
-    await inbox.add(workspace, task.by, taskUpdate(task, text));
+    const usage = (await taskUsage(workspace).catch(() => [])).find((entry) => entry.task === task.id);
+    await inbox.add(workspace, task.by, taskUpdate(task, text, usage));
   };
 
   const start = async (workspace: WorkspaceId, task: Task) => {
@@ -312,7 +315,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     /** The board as the orchestrator reads it, with the names agents know each other by. */
     async board(workspace: WorkspaceId) {
       const all = await tasks.list(workspace);
-      return taskBoard(all, await namesOf(workspace, all));
+      return taskBoard(all, await namesOf(workspace, all), await taskUsage(workspace));
     },
     decide: (workspace: WorkspaceId, agent: AgentId, request: DecideRequest) => decisions.decide(workspace, agent, request),
     /** For an orchestrating agent whose session starts fresh: the board and its recent decisions. Empty for any other agent. */

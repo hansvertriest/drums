@@ -120,6 +120,7 @@ export function createServices(deps: ServiceDeps): Services {
     decisions: createDecisions({ store, events, posts, clock }),
     maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL,
     ceilings: deps.ceilings ?? DEFAULT_CEILINGS,
+    taskUsage: async (workspace) => (await tracking.metrics(workspace)).byTask,
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });

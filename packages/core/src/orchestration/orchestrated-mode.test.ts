@@ -80,7 +80,7 @@ describe('the task board', () => {
     await session.tool('delegate', { role: 'reviewer', title: 'Review', instruction: 'Review it' });
     await endTurn();
     const result = await session.tool('task_board', {});
-    expect(JSON.parse(result.text)).toEqual({ tasks: [{ id: 't1', title: 'Review', role: 'reviewer', status: 'running', agent: 'Reviewer' }] });
+    expect(JSON.parse(result.text)).toEqual({ tasks: [{ id: 't1', title: 'Review', role: 'reviewer', status: 'running', agent: 'Reviewer', usage: expect.stringMatching(/^cost \$0\.00 · 0 calls/) }] });
   });
 });
 
@@ -103,7 +103,7 @@ describe('memory', () => {
     expect(message).toContain('<drums-briefing>');
     expect(message).toContain('t1 [done] Review');
     expect(message).toContain('Review first: Cheap');
-    expect(message).toMatch(/<drums-task-update id="t1" status="done" title="Review">\nFine\n<\/drums-task-update>$/);
+    expect(message).toMatch(/<drums-task-update id="t1" status="done" title="Review" usage="[^"]+">\nFine\n<\/drums-task-update>$/);
     expect((await services.workspaces.state(ws)).workspace.agents.find((a) => a.id === orchestrator.id)?.status).toBe('running');
   });
 

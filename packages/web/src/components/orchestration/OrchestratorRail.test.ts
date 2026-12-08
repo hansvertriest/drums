@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useAgents } from '../../stores/agents';
+import { useMetrics } from '../../stores/metrics';
 import { useTasks } from '../../stores/tasks';
 import { useThreads } from '../../stores/threads';
 import OrchestratorRail from './OrchestratorRail.vue';
@@ -70,6 +71,17 @@ describe('the timeline', () => {
     expect(rail.find('.now').exists()).toBe(true);
     await lanes[1]!.trigger('click');
     expect(rail.get('.crumbs').text()).toContain('t2 · Task t2');
+  });
+});
+
+describe('cost per task', () => {
+  it('shows what each task cost, as the server computed it', () => {
+    const rail = setup({ tasks: [task('t1', 'running', { startedAt: at }), task('t2', 'queued')] });
+    useMetrics().metrics = { byTask: [{ task: 't1', costUsd: 1.2, calls: 54, avgContext: 38_000, durationMs: 1 }, { task: 't2', costUsd: 0, calls: 0, avgContext: 0, durationMs: 0 }] } as never;
+    return rail.vm.$nextTick().then(() => {
+      expect(rail.findAll('.node')[0]!.get('.cost').text()).toBe('$1.20 · 54 calls');
+      expect(rail.findAll('.node')[1]!.find('.cost').exists()).toBe(false);
+    });
   });
 });
 

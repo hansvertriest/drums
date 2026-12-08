@@ -1,5 +1,6 @@
 import type { RoleId, StatusMark, Task, TurnRecord, UsageTotals, WorkspaceMetrics } from '@drums/protocol';
 import { spansIn, unionLength } from './intervals.js';
+import { usageByTask } from './task-usage.js';
 
 export const BUCKET_MS = 10 * 60 * 1000;
 /** A day of buckets: older done tasks still count in the totals, just not in the chart. */
@@ -102,6 +103,7 @@ export function computeMetrics({ turns, tasks, marks, now }: MetricsInput): Work
     series: series(tasks, time),
     byRole: byRole(tasks, turns),
     byAgent: byAgent(turns),
+    byTask: usageByTask(turns, tasks, now),
     reworkCount: tasks.filter((task) => task.retryOf !== undefined).length,
   };
 }

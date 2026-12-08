@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentStatus } from './agent.js';
 import { AgentId, RoleId } from './ids.js';
+import { TaskId } from './task.js';
 
 const Count = z.number().int().nonnegative();
 const Ms = z.number().nonnegative();
@@ -26,6 +27,16 @@ export const UsageTotals = z.object({
 });
 export type UsageTotals = z.infer<typeof UsageTotals>;
 
+/** What one task cost: model calls, the tokens each call read on average, and how long it took. */
+export const TaskUsage = z.object({
+  task: TaskId,
+  costUsd: z.number().nonnegative(),
+  calls: Count,
+  avgContext: Count,
+  durationMs: Ms,
+});
+export type TaskUsage = z.infer<typeof TaskUsage>;
+
 /**
  * Every figure the UI shows about a workspace's efficiency, computed in core. The web only formats these.
  * - Cycle time: `endedAt − startedAt` of done tasks.
@@ -47,6 +58,8 @@ export const WorkspaceMetrics = z.object({
   series: z.object({ bucketMs: z.number().int().positive(), done: z.array(z.object({ start: z.iso.datetime(), count: Count })) }),
   byRole: z.array(z.object({ role: RoleId, tasksDone: Count, tasksTotal: Count, avgCycleMs: Ms.optional(), usage: UsageTotals })),
   byAgent: z.array(z.object({ agent: AgentId, role: RoleId, usage: UsageTotals })),
+  /** One entry per task, oldest first. */
+  byTask: z.array(TaskUsage),
   reworkCount: Count,
 });
 export type WorkspaceMetrics = z.infer<typeof WorkspaceMetrics>;

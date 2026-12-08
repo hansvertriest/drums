@@ -31,6 +31,7 @@ describe('computeMetrics', () => {
       series: { bucketMs: BUCKET_MS, done: [] },
       byRole: [],
       byAgent: [],
+      byTask: [],
       reworkCount: 0,
     });
   });

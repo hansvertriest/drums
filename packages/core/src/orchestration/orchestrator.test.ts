@@ -62,7 +62,7 @@ describe('reporting back', () => {
     await endTurn(session);
     expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'done', result: 'Looks good, one nit.' });
     expect((await agentOf(agent)).closed).toBe(true);
-    expect(updates()).toEqual(['<drums-task-update id="t1" status="done" title="Review paging">\nLooks good, one nit.\n</drums-task-update>']);
+    expect(updates()).toEqual([expect.stringMatching(/^<drums-task-update id="t1" status="done" title="Review paging" usage="cost \$0\.00 · 0 calls[^"]*">\nLooks good, one nit\.\n<\/drums-task-update>$/)]);
     expect((await services.posts.list(ws)).at(-1)).toMatchObject({ kind: 'task', event: 'done', text: 'Looks good, one nit.' });
   });
 
@@ -164,7 +164,7 @@ describe('questions', () => {
     expect((await services.workspaces.list()).find((w) => w.id === ws)?.status).not.toBe('input');
     expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'waiting' });
     expect(session.received.some((text) => text.includes('report_back') && text.startsWith('<drums-system>'))).toBe(false);
-    expect(updates()[0]).toBe('<drums-task-update id="t1" status="waiting" title="Review paging">\nWhich page size?\n</drums-task-update>');
+    expect(updates()[0]).toMatch(/^<drums-task-update id="t1" status="waiting" title="Review paging" usage="[^"]+">\nWhich page size\?\n<\/drums-task-update>$/);
 
     await endTurn(parentSession);
     await services.orchestrator.answer(ws, parent.id, 't1', '50 per page');

@@ -3,10 +3,16 @@ import type { TaskNode } from '../../stores/tasks';
 import { useTasks } from '../../stores/tasks';
 import { useAgents } from '../../stores/agents';
 import { shortTime } from '../../time';
+import { formatUsd } from '../../format';
+import { useMetrics } from '../../stores/metrics';
 
 defineProps<{ node: TaskNode; depth: number }>();
 const tasks = useTasks();
 const agents = useAgents();
+const metrics = useMetrics();
+
+/** What the task cost so far, as the server computed it. */
+const spent = (node: TaskNode) => metrics.metrics?.byTask.find((entry) => entry.task === node.task.id);
 
 /** What the status says; a task the usage limit paused says until when, as the server stored it. */
 const statusText = (node: TaskNode) => {
@@ -29,6 +35,7 @@ const statusText = (node: TaskNode) => {
       <span class="dot" :title="node.task.status" />
       <span class="title">{{ node.task.title }}</span>
       <span class="meta">{{ node.task.agent ? agents.nameOf(node.task.agent) : node.task.role }} · {{ statusText(node) }}</span>
+      <span v-if="spent(node)?.calls" class="cost">{{ formatUsd(spent(node)!.costUsd) }} · {{ spent(node)!.calls }} calls</span>
     </button>
     <ul v-if="node.children.length > 0">
       <TaskNode v-for="child in node.children" :key="child.task.id" :node="child" :depth="depth + 1" />
@@ -45,6 +52,7 @@ ul {
 .node {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto;
+  row-gap: 0;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -89,6 +97,11 @@ ul {
 .cancelled .title {
   text-decoration: line-through;
   color: var(--muted);
+}
+.cost {
+  grid-column: 2 / 4;
+  color: var(--muted);
+  font-size: 11px;
 }
 .meta {
   color: var(--muted);
