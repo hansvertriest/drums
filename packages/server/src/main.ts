@@ -4,6 +4,7 @@ import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
 import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
 import { createFsStore } from './adapters/fs-store/store.js';
+import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
 import { createLockfileDependencies } from './adapters/dependencies/lockfile.js';
 import { createExecaGit } from './adapters/git/git.js';
 import { createSystemClock } from './adapters/system/clock.js';
@@ -66,6 +67,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     // The key goes to the SDK's client and nowhere else. Without one, the picker runs on the machine's Claude Code login.
     rolePicker: rolePicker ?? createClaudeRolePicker({ model: config.models.rolePicker, apiKey: process.env.ANTHROPIC_API_KEY }),
     rolePrompts: createFsRolePrompts(config.home),
+    strategies: createFsStrategies(config.home),
     git: git ?? createExecaGit(),
     dependencies: createLockfileDependencies(),
     projects: createConfigProjects(config.projects),

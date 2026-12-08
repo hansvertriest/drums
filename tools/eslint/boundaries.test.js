@@ -31,6 +31,9 @@ const violations = [
   ['agents imports tracking', 'packages/core/src/agents/a.ts', "import '../tracking/index.js';"],
   ['agents imports orchestration', 'packages/core/src/agents/turn-checks/a.ts', "import '../../orchestration/task-service.js';"],
   ['tracking reaches inside agents', 'packages/core/src/tracking/a.ts', "import '../agents/agent-service.js';"],
+  ['strategies imports orchestration', 'packages/core/src/strategies/a.ts', "import '../orchestration/index.js';"],
+  ['agents imports strategies', 'packages/core/src/agents/a.ts', "import '../strategies/index.js';"],
+  ['orchestration imports strategies', 'packages/core/src/orchestration/a.ts', "import '../strategies/index.js';"],
   ['orchestration reaches inside agents', 'packages/core/src/orchestration/a.ts', "import '../agents/turn-checks/registry.js';"],
 ];
 

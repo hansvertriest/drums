@@ -12,6 +12,7 @@ import { createFakeCode } from './fake-code.js';
 import { createFakeTimers } from './fake-timers.js';
 import { createMemoryRolePrompts } from './memory-role-prompts.js';
 import { createMemoryStore } from './memory-store.js';
+import { createMemoryStrategies } from './memory-strategies.js';
 
 /** All of core against in-memory fakes, with the real registries. */
 export function createHarness() {
@@ -74,6 +75,7 @@ export function createHarness() {
     turnChecks: createTurnCheckRegistry(),
     rolePicker: picker,
     timers: wallClock,
+    strategies: createMemoryStrategies(),
     rolePrompts,
     git: code.git,
     dependencies: code.dependencies,

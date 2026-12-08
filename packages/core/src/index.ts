@@ -31,5 +31,6 @@ export { formatFeedback, type FeedbackGroup } from './feedback/format.js';
 export type { WorkspaceService } from './workspaces/workspace-service.js';
 export type { NewTask, TaskService } from './orchestration/index.js';
 export type { TrackingService } from './tracking/index.js';
+export type { StrategyService } from './strategies/index.js';
 export { workspaceStatus } from './workspaces/status.js';
 export { createServices, type ServiceDeps, type Services } from './services.js';

@@ -12,6 +12,7 @@ export * from './metrics.js';
 export * from './permission.js';
 export * from './post.js';
 export * from './role.js';
+export * from './strategy.js';
 export * from './task.js';
 export * from './usage.js';
 export * from './workspace.js';

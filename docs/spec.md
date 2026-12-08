@@ -336,6 +336,8 @@ All state is files, so it is inspectable and survives restarts. Behind the `Stor
   config.json                 projects (repo paths), workspaces root, model ids
   roles/<role>/v3.md          saved overrides of a role's approach, never rewritten
   roles/<role>/current.json   which version new agents of that role start with (0: built-in)
+  strategies/<id>/v3.json     saved versions of a strategy, never rewritten
+  strategies/<id>/meta.json   its current version, and whether it is deleted
 <workspaces root>/<workspace-slug>/
   .drums/
     workspace.json            goal, repos, branch, bases, agents (role, session id, status)

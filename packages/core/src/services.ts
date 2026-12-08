@@ -17,6 +17,8 @@ import type { Ids } from './ports/ids.js';
 import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
+import type { Strategies } from './ports/strategies.js';
+import { createBuiltInStrategyRegistry, createStrategyService, type StrategyService } from './strategies/index.js';
 import type { Store } from './ports/store.js';
 import { createAgentRunner, createDecisions, createGuards, createOrchestrator, createTaskService, type Ceilings, type Orchestrator, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
@@ -50,6 +52,8 @@ export interface ServiceDeps {
   rolePicker: RolePicker;
   /** Saved overrides of each role's approach. */
   rolePrompts: RolePrompts;
+  /** Saved strategies and versions of built-in ones. */
+  strategies: Strategies;
   git: Git;
   dependencies: Dependencies;
   projects: Projects;
@@ -84,6 +88,7 @@ export interface Services {
   tracking: TrackingService;
   /** Each role's approach: the built-in one or a saved override. */
   rolePrompts: RolePromptService;
+  strategies: StrategyService;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -96,6 +101,7 @@ export function createServices(deps: ServiceDeps): Services {
   const tasks = createTaskService({ store, events, clock });
   const tracking = createTrackingService({ store, events, clock });
   const rolePrompts = createRolePromptService({ roles, prompts: deps.rolePrompts });
+  const strategies = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store: deps.strategies });
   const artifacts = createArtifactService({
     store,
     events,
@@ -137,6 +143,7 @@ export function createServices(deps: ServiceDeps): Services {
     tasks,
     tracking,
     rolePrompts,
+    strategies,
     orchestrator,
     async close() {
       orchestrator.close();

@@ -34,6 +34,11 @@ const CORE_FOLDERS = [
   { from: 'orchestration', to: 'agents', via: 'index.ts' },
   { from: 'agents', to: 'tracking', via: null },
   { from: 'agents', to: 'orchestration', via: null },
+  // Strategies are plain data and their service. Agents and orchestration get what they need as narrow deps.
+  { from: 'strategies', to: 'orchestration', via: null },
+  { from: 'strategies', to: 'agents', via: null },
+  { from: 'agents', to: 'strategies', via: null },
+  { from: 'orchestration', to: 'strategies', via: null },
 ];
 const CORE_SRC = 'packages/core/src';
 
