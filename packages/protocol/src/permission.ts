@@ -26,7 +26,8 @@ export const PermissionRequest = z.object({
    * or for one delegation. No session waits on such a row, and it outlives turns: the orchestrator acts on the answer.
    */
   gate: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('plan') }),
+    /** `steps`: the tasks the plan means to delegate, kept so a retrospective can hold the plan against what ran. */
+    z.object({ kind: z.literal('plan'), steps: z.array(z.object({ title: z.string(), role: RoleId })).optional() }),
     z.object({ kind: z.literal('delegate'), role: RoleId, title: z.string() }),
   ]).optional(),
 });

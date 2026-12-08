@@ -1,4 +1,4 @@
-import type { AgentId, RoleId, Task, TaskId, TaskSize, TaskStatus, WorkspaceId } from '@drums/protocol';
+import type { AgentId, RoleId, Task, TaskId, TaskKind, TaskSize, TaskStatus, WorkspaceId } from '@drums/protocol';
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
@@ -15,6 +15,7 @@ export interface NewTask {
   plan?: string | undefined;
   size?: TaskSize | undefined;
   strategy?: { id: string; version: number } | undefined;
+  kind?: TaskKind | undefined;
 }
 
 export type TaskService = ReturnType<typeof createTaskService>;
@@ -59,6 +60,7 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
         ...(draft.plan ? { plan: draft.plan } : {}),
         ...(draft.size ? { size: draft.size } : {}),
         ...(draft.strategy ? { strategy: draft.strategy } : {}),
+        ...(draft.kind ? { kind: draft.kind } : {}),
       });
       return announce(workspace, task);
     },

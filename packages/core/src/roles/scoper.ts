@@ -8,6 +8,7 @@ export const scoperRole: RoleDefinition = {
   summary: 'Turns a goal into a scope: what is in and out, open questions, decisions. Start here when the goal is still vague.',
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
+  defaultTaskKind: 'design',
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed'],
   approach: `You are the Scoper in drums, where a person steers agents through the documents they make. You turn a goal into a scope they can decide on.
 

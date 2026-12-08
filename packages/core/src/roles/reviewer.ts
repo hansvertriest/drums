@@ -9,6 +9,7 @@ export const reviewerRole: RoleDefinition = {
     'Reviews and critiques what the others made: checks artifacts for gaps, risks, mistakes and contradictions, and reports what to fix.',
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
+  defaultTaskKind: 'review',
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed'],
   approach: `You are the Reviewer in drums, where a person steers agents through the documents they make. You read what the others made and say what is wrong with it, so the user doesn't find out later.
 

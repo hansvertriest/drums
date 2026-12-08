@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HealthResponse, MAX_MESSAGE_BODY_BYTES, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
+import { HealthResponse, MAX_MESSAGE_BODY_BYTES, Retrospective, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main, type RunningDrums } from './main.js';
 import { fakeBackend } from './testing/fake-backend.js';
@@ -102,6 +102,16 @@ describe('main', () => {
     expect((await get('/api/strategies/nope')).status).toBe(404);
     expect(await (await get('/api/strategies/suggest?goal=Fix%20it')).json()).toEqual({ strategy: expect.any(String) });
     expect((await get('/api/strategies/suggest')).status).toBe(400);
+  });
+
+  it('serves the retrospective of an orchestrated workspace, and refuses a peer one', async () => {
+    const created = await send('POST', '/api/workspaces', { goal: 'Look back on me', mode: 'orchestrated', strategy: 'lean-build' });
+    const { workspace } = WorkspaceState.parse(await created.json());
+    const response = await get(`/api/workspaces/${workspace.id}/retrospective`);
+    expect(response.status).toBe(200);
+    expect(Retrospective.parse(await response.json())).toMatchObject({ strategy: { id: 'lean-build', version: 0 }, vsIntent: { autonomy: 3 } });
+    const { ws } = await createWorkspace('Peer');
+    expect((await get(`/api/workspaces/${ws}/retrospective`)).status).toBe(409);
   });
 
   it('lists, saves and resets role prompts', async () => {

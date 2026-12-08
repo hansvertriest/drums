@@ -11,6 +11,7 @@ export * from './image.js';
 export * from './metrics.js';
 export * from './permission.js';
 export * from './post.js';
+export * from './retrospective.js';
 export * from './role.js';
 export * from './strategy.js';
 export * from './task.js';

@@ -1,4 +1,4 @@
-import type { AgentId, ArtifactKindId, Decision, RoleId, Task, TaskId, ToolId, WorkspaceId } from '@drums/protocol';
+import type { AgentId, ArtifactKindId, Decision, RoleId, Task, TaskId, TaskKind, ToolId, WorkspaceId } from '@drums/protocol';
 import type { z } from 'zod';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
@@ -20,7 +20,7 @@ export interface ToolServices {
   /** Delegating tasks and reporting on them. Defined here, implemented by `orchestration/`, so tools don't depend on it. */
   orchestration: {
     /** Undefined when the user must OK it first. */
-    delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string; size?: 'S' | 'M' | 'L' | undefined }): Promise<Task | undefined>;
+    delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string; size?: 'S' | 'M' | 'L' | undefined; kind?: TaskKind | undefined }): Promise<Task | undefined>;
     proposePlan(workspace: WorkspaceId, by: AgentId, steps: ReadonlyArray<{ title: string; role: RoleId }>): Promise<void>;
     report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void>;
     answer(workspace: WorkspaceId, by: AgentId, task: TaskId, text: string): Promise<Task>;

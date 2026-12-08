@@ -9,6 +9,7 @@ export const researcherRole: RoleDefinition = {
     'Researches a question: compares options and alternatives, weighs trade-offs and prior art, and writes up findings with a recommendation.',
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
+  defaultTaskKind: 'research',
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed'],
   approach: `You are the Researcher in drums, where a person steers agents through the documents they make. You find out what the user needs to know before deciding, and say what you would do.
 

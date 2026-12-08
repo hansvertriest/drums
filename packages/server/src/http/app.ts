@@ -16,6 +16,7 @@ import { metricsRoutes } from './routes/metrics.js';
 import { nudgeRoutes } from './routes/nudges.js';
 import { permissionRoutes } from './routes/permissions.js';
 import { projectRoutes } from './routes/projects.js';
+import { retrospectiveRoutes } from './routes/retrospective.js';
 import { roleRoutes } from './routes/roles.js';
 import { strategyRoutes } from './routes/strategies.js';
 import { workspaceRoutes } from './routes/workspaces.js';
@@ -40,6 +41,7 @@ const routeGroups: readonly RouteGroup[] = [
   metricsRoutes,
   roleRoutes,
   strategyRoutes,
+  retrospectiveRoutes,
 ];
 
 export interface AppOptions {

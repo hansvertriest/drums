@@ -1,4 +1,4 @@
-import type { TaskSize, TaskUsage } from '@drums/protocol';
+import type { TaskKind, TaskSize, TaskUsage } from '@drums/protocol';
 import type { AgentId, AgentStatus, PermissionDecision, PermissionRequest, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
@@ -24,8 +24,10 @@ export interface DelegateRequest {
   role: RoleId;
   title: string;
   instruction: string;
-  /** How big it may grow. M if not given. */
+  /** How big it may grow. The workspace's default if not given. */
   size?: TaskSize | undefined;
+  /** What kind of work it is. The role's default if not given. */
+  kind?: TaskKind | undefined;
 }
 
 /** The model calls a turn may make at each size. */
@@ -202,12 +204,12 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   };
 
   /** Creates the task and logs it in the caller's thread; the scheduler starts it. */
-  const queue = async (workspace: WorkspaceId, by: AgentId, { role, title, instruction, size }: DelegateRequest, plan?: string) => {
+  const queue = async (workspace: WorkspaceId, by: AgentId, { role, title, instruction, size, kind }: DelegateRequest, plan?: string) => {
     const caller = await runner.find(workspace, by);
     if (!caller) throw new NotFoundError(`No agent ${by} in this workspace.`);
     const [settings, strategy] = await Promise.all([guards.settings(workspace), strategyOf(workspace)]);
     const pinned = strategy ? { strategy: { id: strategy.id, version: strategy.version } } : {};
-    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan, size: size ?? settings.taskSize, ...pinned });
+    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan, size: size ?? settings.taskSize, kind: kind ?? roles.get(role).defaultTaskKind ?? 'build', ...pinned });
     await log(workspace, by, task, 'delegated', instruction);
     return task;
   };
@@ -251,7 +253,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     async proposePlan(workspace: WorkspaceId, by: AgentId, steps: ReadonlyArray<{ title: string; role: RoleId }>): Promise<void> {
       const unknown = steps.find((step) => !roles.has(step.role) || roles.get(step.role).orchestrates);
       if (unknown) throw new InvalidError(`Unknown role: ${unknown.role}.`);
-      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name), gate: { kind: 'plan' } });
+      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name), gate: { kind: 'plan', steps: steps.map(({ title, role }) => ({ title, role })) } });
     },
     /** The user answered a gate row: the agent hears it, and an approved delegation is queued. */
     async gateAnswered(workspace: WorkspaceId, row: PermissionRequest, decision: PermissionDecision): Promise<void> {
@@ -298,7 +300,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const failed = await own(workspace, by, id);
       if (failed.status !== 'failed') throw new ConflictError(`Task ${id} is ${failed.status}: only a failed task can be retried.`);
       await guards.beforeRetry(workspace, by, await tasks.list(workspace), id);
-      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan: failed.plan, size: failed.size });
+      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan: failed.plan, size: failed.size, kind: failed.kind });
       await log(workspace, by, task, 'retried', instruction);
       return task;
     },

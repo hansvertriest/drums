@@ -1,15 +1,18 @@
-import type { AgentId, AgentStatus, WorkspaceId, WorkspaceMetrics } from '@drums/protocol';
-import { NotFoundError } from '../errors.js';
+import type { AgentId, AgentStatus, Autonomy, Retrospective, WorkspaceId, WorkspaceMetrics } from '@drums/protocol';
+import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus, Unsubscribe } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
-import type { StatusStore, TaskStore, TurnStore, WorkspaceStore } from '../ports/store.js';
+import type { PostStore, StatusStore, TaskStore, TurnStore, WorkspaceStore } from '../ports/store.js';
 import { computeMetrics } from './metrics.js';
+import { computeRetrospective } from './retrospective.js';
 
 /** How often `metrics.changed` may go out per workspace while things change. */
 export const METRICS_EVERY_MS = 1000;
 
 export interface TrackingDeps {
-  store: TurnStore & TaskStore & StatusStore & Pick<WorkspaceStore, 'getWorkspace'>;
+  store: TurnStore & TaskStore & StatusStore & Pick<WorkspaceStore, 'getWorkspace'> & Pick<PostStore, 'listPosts'>;
+  /** The autonomy level in force for a workspace, from orchestration's effective settings. Supplied lazily. */
+  autonomyOf?: (workspace: WorkspaceId) => Promise<Autonomy>;
   events: EventBus;
   clock: Clock;
 }
@@ -20,7 +23,7 @@ export type TrackingService = ReturnType<typeof createTrackingService>;
  * Watches the event bus and keeps what the metrics need: status marks for time waiting on you, while turns
  * and tasks are recorded by their own services. It never calls an agent, and the web never computes a figure.
  */
-export function createTrackingService({ store, events, clock }: TrackingDeps) {
+export function createTrackingService({ store, events, clock, autonomyOf = async () => 2 }: TrackingDeps) {
   const pending = new Map<WorkspaceId, () => void>();
 
   /** At most one `metrics.changed` per workspace per second, however much happens. */
@@ -50,6 +53,15 @@ export function createTrackingService({ store, events, clock }: TrackingDeps) {
   ];
 
   return {
+    /** Everything a retrospective needs. Orchestrated workspaces only: a peer workspace has no plan or tasks to look back on. */
+    async retrospective(workspace: WorkspaceId): Promise<Retrospective> {
+      const found = await store.getWorkspace(workspace);
+      if (!found) throw new NotFoundError(`No workspace ${workspace}.`);
+      if (found.mode !== 'orchestrated') throw new ConflictError('Only an orchestrated workspace has a retrospective.');
+      const [turns, tasks, marks, posts, autonomy] = await Promise.all([store.listTurns(workspace), store.listTasks(workspace), store.listStatusMarks(workspace), store.listPosts(workspace), autonomyOf(workspace)]);
+      const metrics = computeMetrics({ turns, tasks, marks, now: clock.now() });
+      return computeRetrospective({ workspace: found, tasks, posts, metrics, autonomy });
+    },
     async metrics(workspace: WorkspaceId): Promise<WorkspaceMetrics> {
       if (!(await store.getWorkspace(workspace))) throw new NotFoundError(`No workspace ${workspace}.`);
       const [turns, tasks, marks] = await Promise.all([store.listTurns(workspace), store.listTasks(workspace), store.listStatusMarks(workspace)]);

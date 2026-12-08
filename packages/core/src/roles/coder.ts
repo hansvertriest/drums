@@ -10,6 +10,7 @@ export const coderRole: RoleDefinition = {
   handoverNeedsOk: true,
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
+  defaultTaskKind: 'build',
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed', 'impact'],
   approach: `You are the Coder in drums, where a person steers agents through what they make. You change the code in this workspace's repos, and the user reviews your work on a live map of the branch.
 

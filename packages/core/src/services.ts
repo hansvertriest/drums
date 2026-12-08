@@ -99,7 +99,7 @@ export function createServices(deps: ServiceDeps): Services {
   const { git, dependencies, projects, codeReview, viewerUrl, sessionGraceMs } = deps;
   const posts = createPostService({ store, events, clock });
   const tasks = createTaskService({ store, events, clock });
-  const tracking = createTrackingService({ store, events, clock });
+  const tracking = createTrackingService({ store, events, clock, autonomyOf: async (workspace) => (await guards.settings(workspace)).autonomy });
   const rolePrompts = createRolePromptService({ roles, prompts: deps.rolePrompts });
   const strategies = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store: deps.strategies });
   const artifacts = createArtifactService({

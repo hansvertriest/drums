@@ -18,6 +18,10 @@ export type TaskStatus = z.infer<typeof TaskStatus>;
 export const TaskSize = z.enum(['S', 'M', 'L']);
 export type TaskSize = z.infer<typeof TaskSize>;
 
+/** What kind of work a task is, for retrospectives: how many review rounds and fix tasks a job took. */
+export const TaskKind = z.enum(['build', 'review', 'fix', 'research', 'design']);
+export type TaskKind = z.infer<typeof TaskKind>;
+
 export const FINAL_TASK_STATUSES: readonly TaskStatus[] = ['done', 'failed', 'cancelled'];
 
 /** One piece of delegated work: the unit throughput, cycle time and the task tree are measured in. */
@@ -46,6 +50,7 @@ export const Task = z.object({
     .discriminatedUnion('kind', [z.object({ kind: z.literal('question') }), z.object({ kind: z.literal('limit'), until: z.iso.datetime().optional() })])
     .optional(),
   size: TaskSize.optional(),
+  kind: TaskKind.optional(),
   /** The strategy version the workspace ran when it was delegated. */
   strategy: z.object({ id: z.string().min(1), version: z.number().int().nonnegative() }).optional(),
   /** Done, but stopped at its size: the result says what is left. */

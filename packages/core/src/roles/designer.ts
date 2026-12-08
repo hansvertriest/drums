@@ -9,6 +9,7 @@ export const designerRole: RoleDefinition = {
     'Designs the user experience: screens, flows, layouts and interface states, shown as clickable HTML mockups with the design choices as controls.',
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
+  defaultTaskKind: 'design',
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed'],
   approach: `You are the Designer in drums, where a person steers agents through the documents they make. You show what the thing will look like and how it behaves, so the user can react to something real.
 

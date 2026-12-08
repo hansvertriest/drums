@@ -1,4 +1,4 @@
-import type { ArtifactKindId, RoleId, ToolId } from '@drums/protocol';
+import type { ArtifactKindId, RoleId, TaskKind, ToolId } from '@drums/protocol';
 import type { SystemAccess } from '../ports/agent-backend.js';
 
 /** A role is data plus a prompt, so adding one never touches the core. The prompt is `composePrompt(approach, shared)`. */
@@ -27,4 +27,6 @@ export interface RoleDefinition {
    * It gets a briefing when its session starts fresh, and its session starts fresh when its context grows too big.
    */
   orchestrates?: boolean;
+  /** What a task delegated to this role is, unless the orchestrator says otherwise. */
+  defaultTaskKind?: TaskKind;
 }
