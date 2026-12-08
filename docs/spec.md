@@ -346,6 +346,7 @@ All state is files, so it is inspectable and survives restarts. Behind the `Stor
     tasks/t3.json             one per delegated task: status, agent, result, times
     status/0042.json          one per agent status change, for time waiting on you
     decisions/0003.json       the orchestrator's decision log
+    proposals/p2.json         changes proposed in a retrospective, and what became of them
     artifacts/<id>/meta.json  title, kind, whether it is archived
     artifacts/<id>/v3.html    versions are immutable
     artifacts/<id>/v3.json    author, note, time

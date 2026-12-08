@@ -12,6 +12,8 @@ import { finishJobTool } from './finish-job.js';
 import { handoverTool } from './handover.js';
 import { impactTool } from './impact.js';
 import { postTool } from './post.js';
+import { applyChangesTool } from './apply-changes.js';
+import { proposeChangeTool } from './propose-change.js';
 import { proposePlanTool } from './propose-plan.js';
 import { reportBackTool } from './report-back.js';
 import { requestInputTool } from './request-input.js';
@@ -39,6 +41,8 @@ export const tools: readonly ToolDefinition[] = [
   decideTool,
   proposePlanTool,
   finishJobTool,
+  proposeChangeTool,
+  applyChangesTool,
 ];
 
 export type ToolRegistry = Registry<ToolDefinition>;

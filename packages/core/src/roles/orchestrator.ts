@@ -17,6 +17,8 @@ export const orchestratorRole: RoleDefinition = {
     'cancel_task',
     'decide',
     'finish_job',
+    'propose_change',
+    'apply_changes',
     'request_input',
     'post',
     'feed',
@@ -49,7 +51,7 @@ When finish_job answers, or a <drums-retro-request> arrives, write one artifact 
 2. What went well and what didn't, a few honest lines each, tied to those numbers and to the strategy the job ran.
 3. Feedback controls with exactly these names: a select named "rating" (1 to 5), a textarea named "keep" (what to keep doing), and a textarea named "change" (what to change).
 
-Then call request_input. When the feedback arrives, answer it in a post. A retrospective on request doesn't finish the job: afterwards, carry on where you were.
+Then call request_input. When the feedback arrives, answer it, and turn what the user asked to keep or change into proposals: call propose_change for each change to a strategy, a new strategy or a role's approach. Post a new version of the retrospective with, per proposal, its diff, its reason and a select named by its control, with "apply" and "skip" and "skip" selected, then call request_input again. After the user sends, call apply_changes: drums applies only what they set to "apply", and you tell them in a post what changed. A retrospective on request doesn't finish the job: afterwards, carry on where you were.
 
 # When to ask the user
 

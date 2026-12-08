@@ -30,6 +30,16 @@ describe('role prompts on files', () => {
     expect((await prompts.history('coder')).map((entry) => entry.version)).toEqual([1, 2]);
   });
 
+  it('keeps where a version came from beside it', async () => {
+    const prompts = createFsRolePrompts(home);
+    await prompts.save('coder', 'Typed');
+    await prompts.save('coder', 'Proposed', 'retrospective of Paging');
+    expect((await prompts.history('coder')).map((entry) => [entry.version, entry.source])).toEqual([
+      [1, undefined],
+      [2, 'retrospective of Paging'],
+    ]);
+  });
+
   it('gives racing saves different numbers', async () => {
     const prompts = createFsRolePrompts(home);
     const saved = await Promise.all(Array.from({ length: 6 }, (_, i) => prompts.save('coder', `v${i}`)));

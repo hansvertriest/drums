@@ -7,6 +7,8 @@ import { readJson, readText, toJson, writeAtomic, writeNew } from '../fs-store/f
 /** Role ids become folder names. */
 const RoleFolder = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const Current = z.object({ version: z.number().int().nonnegative() });
+/** `v3.json` beside `v3.md`: where a version came from, when it wasn't typed in Settings. */
+const VersionMeta = z.object({ source: z.string() });
 const FILE = /^v(\d+)\.md$/;
 
 /**
@@ -32,13 +34,17 @@ export function createFsRolePrompts(home: string): RolePrompts {
     get: async (role, version) => (version === 0 ? undefined : readText(versionFile(role, version))),
     async history(role) {
       return Promise.all(
-        (await versions(role)).map(async (version) => ({ version, savedAt: (await stat(versionFile(role, version))).mtime.toISOString() })),
+        (await versions(role)).map(async (version) => {
+          const meta = await readJson(join(folder(role), `v${version}.json`), VersionMeta);
+          return { version, savedAt: (await stat(versionFile(role, version))).mtime.toISOString(), ...(meta ? { source: meta.source } : {}) };
+        }),
       );
     },
     /** Writing the file without overwriting is the claim on a number, so racing saves get different ones. */
-    async save(role, approach) {
+    async save(role, approach, source) {
       for (let version = Math.max(0, ...(await versions(role))) + 1; ; version++) {
         if (await writeNew(versionFile(role, version), approach)) {
+          if (source) await writeAtomic(join(folder(role), `v${version}.json`), toJson({ source }));
           await setCurrent(role, version);
           return version;
         }

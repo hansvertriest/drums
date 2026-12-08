@@ -16,6 +16,7 @@ const show = (version: number) => void prompts.view(version).catch(ui.report);
       <li v-for="entry in [...prompts.versions].reverse()" :key="entry.version">
         <button type="button" :class="{ on: prompts.viewing?.version === entry.version }" @click="show(entry.version)">
           v{{ entry.version }}<span v-if="entry.version === prompts.current?.version" class="tag">current</span>
+          <span v-if="entry.source" class="source">from {{ entry.source }}</span>
           <time :datetime="entry.savedAt">{{ date(entry.savedAt) }}</time>
         </button>
       </li>
@@ -47,6 +48,10 @@ button {
 button:hover,
 button.on {
   background: var(--surface-2);
+}
+.source {
+  color: var(--muted);
+  font-size: 12px;
 }
 .tag {
   color: var(--accent);

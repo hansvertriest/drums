@@ -106,6 +106,8 @@ export interface AgentServiceDeps {
   rolePrompts: Pick<RolePromptService, 'current' | 'resolve'>;
   /** Supplied lazily: the code service is made after this one. */
   code: () => CodeService;
+  /** Supplied lazily: proposals from retrospectives, for the tools. */
+  proposals: () => ToolServices['proposals'];
   /** Supplied lazily, like `code`: delegation for the tools, and whether a task agent reported back. */
   orchestration: () => ToolServices['orchestration'] &
     TurnCheckServices['tasks'] & {
@@ -151,7 +153,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         workspace,
         agent: agent.id,
         ...(role.defaultArtifactKind ? { defaultArtifactKind: role.defaultArtifactKind } : {}),
-        services: { posts, artifacts, agents: service, code: lazyCode, orchestration: lazyOrchestration },
+        services: { posts, artifacts, agents: service, code: lazyCode, orchestration: lazyOrchestration, proposals: lazyProposals },
       };
       return {
         cwd: store.workspacePath(workspace),
@@ -164,6 +166,10 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   });
   const lazyCode: ToolServices['code'] = {
     impact: (...args) => deps.code().impact(...args),
+  };
+  const lazyProposals: ToolServices['proposals'] = {
+    propose: (...args) => deps.proposals().propose(...args),
+    apply: (...args) => deps.proposals().apply(...args),
   };
   const lazyOrchestration: ToolServices['orchestration'] = {
     delegate: (...args) => deps.orchestration().delegate(...args),

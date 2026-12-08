@@ -4,6 +4,7 @@ import { createDecisionStore } from './decisions.js';
 import { createImageStore } from './images.js';
 import { createPaths } from './paths.js';
 import { createPostStore } from './posts.js';
+import { createProposalStore } from './proposals.js';
 import { createStatusStore } from './status.js';
 import { createTaskStore } from './tasks.js';
 import { createTurnStore } from './turns.js';
@@ -21,5 +22,6 @@ export function createFsStore(workspacesRoot: string): Store {
     ...createTaskStore(paths),
     ...createStatusStore(paths),
     ...createDecisionStore(paths),
+    ...createProposalStore(paths),
   };
 }

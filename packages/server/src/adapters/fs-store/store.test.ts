@@ -167,6 +167,21 @@ describe('decisions', () => {
   });
 });
 
+describe('proposals', () => {
+  it('stores proposals/p<n>.json, and rewrites one as its status changes', async () => {
+    const draft = { by: 'o', at, target: { kind: 'role' as const, id: 'coder' }, base: 0, change: { text: 'x' }, reason: 'r', status: 'proposed' as const };
+    const first = await store.createProposal('w1', draft);
+    await store.createProposal('w1', draft);
+    expect(existsSync(data('proposals', 'p2.json'))).toBe(true);
+    await store.updateProposal('w1', first.id, (p) => ({ ...p, status: 'applied', result: 'coder v1' }));
+    expect((await store.listProposals('w1')).map((p) => [p.id, p.status])).toEqual([
+      ['p1', 'applied'],
+      ['p2', 'proposed'],
+    ]);
+    await expect(store.updateProposal('w1', 'p9', (p) => p)).rejects.toThrow(/No proposal p9/);
+  });
+});
+
 describe('artifacts', () => {
   const version = (n: number) => ({ version: n, by: 'a', note: `n${n}`, at });
   const meta = { title: 'T', kind: 'html', createdAt: at };

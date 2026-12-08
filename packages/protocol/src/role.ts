@@ -23,7 +23,12 @@ export const RolePromptList = z.array(RolePrompt);
 export type RolePromptList = z.infer<typeof RolePromptList>;
 
 /** `GET /api/roles/:id/versions`: saved versions, oldest first. The built-in one is not listed. */
-export const RolePromptVersion = z.object({ version: PromptVersion, savedAt: z.iso.datetime() });
+export const RolePromptVersion = z.object({
+  version: PromptVersion,
+  savedAt: z.iso.datetime(),
+  /** Where it came from when not typed in Settings, such as a retrospective. */
+  source: z.string().optional(),
+});
 export type RolePromptVersion = z.infer<typeof RolePromptVersion>;
 export const RolePromptVersions = z.array(RolePromptVersion);
 export type RolePromptVersions = z.infer<typeof RolePromptVersions>;

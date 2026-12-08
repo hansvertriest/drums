@@ -11,8 +11,8 @@ export interface RolePrompts {
   get(role: RoleId, version: PromptVersion): Promise<string | undefined>;
   /** Saved versions, oldest first. */
   history(role: RoleId): Promise<RolePromptVersion[]>;
-  /** Stores a new version and makes it current. */
-  save(role: RoleId, approach: string): Promise<PromptVersion>;
+  /** Stores a new version and makes it current. `source` says where it came from, such as a retrospective. */
+  save(role: RoleId, approach: string, source?: string): Promise<PromptVersion>;
   /** Back to the built-in approach. The saved versions stay. */
   reset(role: RoleId): Promise<void>;
 }

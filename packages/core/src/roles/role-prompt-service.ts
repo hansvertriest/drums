@@ -43,12 +43,12 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
       if (approach === undefined) throw new NotFoundError(`No version ${version} of ${id}.`);
       return { version, approach };
     },
-    async save(id: RoleId, approach: string): Promise<RolePrompt> {
+    async save(id: RoleId, approach: string, source?: string): Promise<RolePrompt> {
       const definition = role(id);
       const text = approach.trim();
       if (!text) throw new InvalidError('The approach is empty.');
       if (text.length > MAX_APPROACH_LENGTH) throw new InvalidError(`The approach is longer than ${MAX_APPROACH_LENGTH} characters.`);
-      await prompts.save(definition.id, text);
+      await prompts.save(definition.id, text, source);
       return view(definition);
     },
     async reset(id: RoleId): Promise<RolePrompt> {

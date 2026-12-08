@@ -9,11 +9,11 @@ export function createMemoryRolePrompts(): RolePrompts & { forget(role: string, 
   return {
     current: async (role) => current.get(role) ?? 0,
     get: async (role, version) => saved.get(role)?.find((entry) => entry.version === version)?.approach,
-    history: async (role) => (saved.get(role) ?? []).map(({ version, savedAt }) => ({ version, savedAt })),
-    async save(role, approach) {
+    history: async (role) => (saved.get(role) ?? []).map(({ version, savedAt, source }) => ({ version, savedAt, ...(source ? { source } : {}) })),
+    async save(role, approach, source) {
       const list = saved.get(role) ?? [];
       const version = list.length + 1;
-      saved.set(role, [...list, { version, savedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)).toISOString(), approach }]);
+      saved.set(role, [...list, { version, savedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)).toISOString(), approach, ...(source ? { source } : {}) }]);
       current.set(role, version);
       return version;
     },

@@ -1,4 +1,4 @@
-import type { AgentId, ArtifactKindId, Decision, Retrospective, RoleId, Task, TaskId, TaskKind, ToolId, WorkspaceId } from '@drums/protocol';
+import type { AgentId, ArtifactKindId, Decision, Proposal, ProposalChange, ProposalTarget, Retrospective, RoleId, Task, TaskId, TaskKind, ToolId, WorkspaceId } from '@drums/protocol';
 import type { z } from 'zod';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
@@ -30,6 +30,11 @@ export interface ToolServices {
     /** Every task, as the orchestrator reads it. */
     board(workspace: WorkspaceId): Promise<unknown[]>;
     decide(workspace: WorkspaceId, agent: AgentId, request: { decision: string; reason: string; task?: TaskId | undefined }): Promise<Decision>;
+  };
+  /** Changes proposed from a retrospective. Applying reads the user's sent answers; the agent's word counts for nothing. */
+  proposals: {
+    propose(workspace: WorkspaceId, by: AgentId, request: { target: ProposalTarget; reason: string } & ProposalChange): Promise<{ proposal: Proposal; diff: string; control: string }>;
+    apply(workspace: WorkspaceId): Promise<{ applied: Array<{ id: string; result: string }>; skipped: string[]; stale: Array<{ id: string; reason: string }>; waiting: string[] }>;
   };
 }
 

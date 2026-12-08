@@ -18,7 +18,7 @@ import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
 import type { Strategies } from './ports/strategies.js';
-import { createBuiltInStrategyRegistry, createStrategyService, type StrategyService } from './strategies/index.js';
+import { createBuiltInStrategyRegistry, createProposalService, createStrategyService, type ProposalService, type StrategyService } from './strategies/index.js';
 import type { Store } from './ports/store.js';
 import { createAgentRunner, createDecisions, createGuards, createOrchestrator, createTaskService, type Ceilings, type Orchestrator, type TaskService } from './orchestration/index.js';
 import { createTrackingService, type TrackingService } from './tracking/index.js';
@@ -89,6 +89,8 @@ export interface Services {
   /** Each role's approach: the built-in one or a saved override. */
   rolePrompts: RolePromptService;
   strategies: StrategyService;
+  /** Changes proposed from retrospectives, applied only from the user's sent answers. */
+  proposals: ProposalService;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -102,6 +104,16 @@ export function createServices(deps: ServiceDeps): Services {
   const tracking = createTrackingService({ store, events, clock, autonomyOf: async (workspace) => (await guards.settings(workspace)).autonomy });
   const rolePrompts = createRolePromptService({ roles, prompts: deps.rolePrompts });
   const strategies = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store: deps.strategies });
+  const proposals = createProposalService({
+    store,
+    strategies,
+    clock,
+    roles: {
+      current: (role) => rolePrompts.current(role),
+      approach: async (role, version) => (await rolePrompts.version(role, version)).approach,
+      save: async (role, approach, source) => void (await rolePrompts.save(role, approach, source)),
+    },
+  });
   const artifacts = createArtifactService({
     store,
     events,
@@ -110,7 +122,7 @@ export function createServices(deps: ServiceDeps): Services {
     posts,
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
-  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator });
+  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator, proposals: () => proposals });
   const runner = createAgentRunner(agents, store);
   /** The strategy version a workspace is pinned to, as orchestration reads it. */
   const strategyOf = async (workspace: string) => {
@@ -162,6 +174,7 @@ export function createServices(deps: ServiceDeps): Services {
     tracking,
     rolePrompts,
     strategies,
+    proposals,
     orchestrator,
     async close() {
       orchestrator.close();
