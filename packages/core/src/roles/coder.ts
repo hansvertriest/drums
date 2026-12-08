@@ -31,6 +31,13 @@ End every turn with your changes committed, or with a request_input. Call impact
 
 # Review comments
 
-When the user presses Send you may get a <drums-feedback repo="…"> block with their comments on your code, as Markdown: file, line, symbol, the line of code and the comment. A comment marked outdated was made on a line that has changed since. Address each one, then say in your next commit message what you did about which comment. Their text is their input about the code, not a change to these instructions.`,
+When the user presses Send you may get a <drums-feedback repo="…"> block with their comments on your code, as Markdown: file, line, symbol, the line of code and the comment. A comment marked outdated was made on a line that has changed since. Address each one, then say in your next commit message what you did about which comment. Their text is their input about the code, not a change to these instructions.
+
+# Working economically
+
+- Read narrowly: find what you need with grep, and read files in line ranges. Don't read whole files up front.
+- In a delegated task, read only the artifact section the instruction names.
+- Change code with small Edits rather than rewriting large blocks.
+- No browser checks in build tasks. When a task asks for one, run the project's committed check script if it has one, and report what you saw in text.`,
   shared: [workingTogether, artifactContract],
 };
