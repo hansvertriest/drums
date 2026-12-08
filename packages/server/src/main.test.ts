@@ -86,7 +86,7 @@ describe('main', () => {
 
   it('creates, edits, deletes and resets strategies', async () => {
     const list = await (await get('/api/strategies')).json();
-    expect(list.map((s: { id: string }) => s.id)).toContain('default');
+    expect(list.map((s: { id: string }) => s.id)).toEqual(['lean-build', 'deep-technical', 'explore']);
     const body = { name: 'Quick fix', whenToUse: 'Small bugs', playbook: 'Fix fast.', settings: { autonomy: 3, reviews: 'end', taskSize: 'S' } };
     const created = await send('POST', '/api/strategies', body);
     expect(created.status).toBe(201);
@@ -96,8 +96,9 @@ describe('main', () => {
     expect((await send('PUT', '/api/strategies/quick-fix', { ...body, settings: { autonomy: 9 } })).status).toBe(400);
     expect((await get('/api/strategies/quick-fix', { method: 'DELETE' })).status).toBe(204);
     expect((await (await get('/api/strategies')).json()).map((s: { id: string }) => s.id)).not.toContain('quick-fix');
-    expect((await get('/api/strategies/default', { method: 'DELETE' })).status).toBe(409);
-    expect((await send('POST', '/api/strategies/default/reset', {})).status).toBe(200);
+    expect((await get('/api/strategies/lean-build', { method: 'DELETE' })).status).toBe(409);
+    expect((await send('POST', '/api/strategies/lean-build/reset', {})).status).toBe(200);
+    expect(await (await get('/api/strategies/default')).json()).toMatchObject({ hidden: true });
     expect((await get('/api/strategies/nope')).status).toBe(404);
     expect(await (await get('/api/strategies/suggest?goal=Fix%20it')).json()).toEqual({ strategy: expect.any(String) });
     expect((await get('/api/strategies/suggest')).status).toBe(400);
