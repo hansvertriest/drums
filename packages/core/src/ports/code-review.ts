@@ -17,16 +17,19 @@ export interface PendingReview {
   marks: string[];
 }
 
-/** What the map's frame reads and writes, as opaque JSON: the viewer's contract, not drums'. */
+/**
+ * What the map's frame reads and writes, as opaque JSON: the viewer's contract, not drums'. Asynchronous,
+ * because the session may run in another process.
+ */
 export interface MapSource {
-  labels(): string[];
-  index(i: number): string | undefined;
+  labels(): Promise<string[]>;
+  index(i: number): Promise<string | undefined>;
   /** The dyffles the viewer lists: the whole branch, one per commit, and the uncommitted changes. */
-  views(): string;
-  source(key: string, path: string): string | undefined;
-  review(key: string): string | undefined;
-  /** Throws `InvalidError` if the review isn't one. */
-  saveReview(key: string, json: string, client?: string): void;
+  views(): Promise<string>;
+  source(key: string, path: string): Promise<string | undefined>;
+  review(key: string): Promise<string | undefined>;
+  /** Rejects with `InvalidError` if the review isn't one. */
+  saveReview(key: string, json: string, client?: string): Promise<void>;
   subscribe(send: (event: string, data: unknown) => void): () => void;
 }
 

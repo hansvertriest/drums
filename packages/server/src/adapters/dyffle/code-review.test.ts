@@ -4,6 +4,7 @@ import type { CodeReviewSession } from '@drums/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTempRepo, runGit, tempDirs, writeFile } from '../../testing/temp-repo.js';
 import { createDyffleCodeReview } from './code-review.js';
+import { startHost } from './host-client.js';
 
 const dirs = tempDirs();
 const opened: CodeReviewSession[] = [];
@@ -42,7 +43,7 @@ interface View {
   title: string;
   stats?: { files: number; additions: number };
 }
-const viewsOf = (session: CodeReviewSession) => (JSON.parse(session.map.views()) as { views: View[] }).views;
+const viewsOf = async (session: CodeReviewSession) => (JSON.parse(await session.map.views()) as { views: View[] }).views;
 const commit = (dir: string, message: string) => {
   runGit(dir, 'add', '-A');
   runGit(dir, 'commit', '-qm', message);
@@ -70,14 +71,14 @@ describe('a session', () => {
     commit(repo, 'Add c');
     writeFile(repo, 'src/other.ts', 'export const x = 1;\n');
     await session.impact();
-    const views = viewsOf(session);
+    const views = await viewsOf(session);
     expect(views.map((v) => [v.kind, v.title])).toEqual([
       ['branch', 'Whole branch'],
       ['commit', 'Add c'],
       ['uncommitted', 'Uncommitted changes'],
     ]);
     expect(views.map((v) => v.stats?.files)).toEqual([2, 1, 1]);
-    expect(JSON.parse(session.map.index(1)!).pr.changedFiles).toEqual(['src/math.ts']);
+    expect(JSON.parse((await session.map.index(1))!).pr.changedFiles).toEqual(['src/math.ts']);
   });
 
   it('does not let a listener that throws stop a rebuild', async () => {
@@ -90,7 +91,7 @@ describe('a session', () => {
     });
     writeFile(repo, 'src/math.ts', CHANGED);
     await session.impact();
-    expect(viewsOf(session).at(-1)?.stats?.files).toBe(1);
+    expect((await viewsOf(session)).at(-1)?.stats?.files).toBe(1);
   });
 
   it('tells listeners what changed, in the port\'s terms', async () => {
@@ -110,11 +111,11 @@ describe('a session', () => {
     commit(repo, 'One');
     await first.impact();
     const sha = runGit(repo, 'rev-parse', 'HEAD').trim();
-    first.map.saveReview(`commit-${sha}`, JSON.stringify({ body: 'ok', comments: [], viewed: {} }));
+    await first.map.saveReview(`commit-${sha}`, JSON.stringify({ body: 'ok', comments: [], viewed: {} }));
     await first.stop();
     const second = await open();
-    expect(viewsOf(second).map((v) => v.title)).toEqual(['Whole branch', 'One', 'Uncommitted changes']);
-    expect(JSON.parse(second.map.review(`commit-${sha}`)!).body).toBe('ok');
+    expect((await viewsOf(second)).map((v) => v.title)).toEqual(['Whole branch', 'One', 'Uncommitted changes']);
+    expect(JSON.parse((await second.map.review(`commit-${sha}`))!).body).toBe('ok');
   });
 
   it('fails cleanly on a base that does not exist', async () => {
@@ -160,7 +161,7 @@ describe('reviews', () => {
     const session = await open();
     writeFile(repo, 'src/math.ts', CHANGED);
     await session.impact();
-    save(session, [comment]);
+    await save(session, [comment]);
     const pending = await review.pendingReview(repo, []);
     expect(pending.comments).toBe(1);
     expect(pending.markdown).toContain('## Whole branch (live)');
@@ -172,19 +173,19 @@ describe('reviews', () => {
   it('marks a comment outdated when its line moved on, as dyffle does', async () => {
     const session = await open();
     writeFile(repo, 'src/math.ts', CHANGED);
-    save(session, [{ ...comment, code: 'something else' }]);
+    await save(session, [{ ...comment, code: 'something else' }]);
     expect((await review.pendingReview(repo, [])).markdown).toContain('outdated');
   });
 
   it('leaves out what was delivered, and brings back an edited comment and new ones', async () => {
     const session = await open();
-    save(session, [comment]);
+    await save(session, [comment]);
     const first = await review.pendingReview(repo, []);
     expect(await review.pendingReview(repo, first.marks)).toMatchObject({ comments: 0, markdown: '' });
-    save(session, [{ ...comment, body: 'Actually, why c?' }, { ...comment, id: 'c2', line: 1, body: 'And this' }]);
+    await save(session, [{ ...comment, body: 'Actually, why c?' }, { ...comment, id: 'c2', line: 1, body: 'And this' }]);
     const next = await review.pendingReview(repo, first.marks);
     expect(next.comments).toBe(2);
-    save(session, [comment, { ...comment, id: 'c2', line: 1, body: 'And this' }]);
+    await save(session, [comment, { ...comment, id: 'c2', line: 1, body: 'And this' }]);
     const onlyNew = await review.pendingReview(repo, first.marks);
     expect(onlyNew.comments).toBe(1);
     expect(onlyNew.markdown).toContain('And this');
@@ -193,7 +194,7 @@ describe('reviews', () => {
 
   it('leaves out reviews of feed posts from before dyffle 0.7, which nothing shows any more', async () => {
     const session = await open();
-    save(session, [comment]);
+    await save(session, [comment]);
     writeFileSync(join(repo, '.dyffle', 'reviews', 'post-1.json'), JSON.stringify({ key: 'post-1', body: 'Old', comments: [{ ...comment, id: 'old' }], viewed: {} }));
     const pending = await review.pendingReview(repo, []);
     expect(pending.comments).toBe(1);
@@ -202,7 +203,7 @@ describe('reviews', () => {
 
   it('counts an overall comment as pending, with no line comments', async () => {
     const session = await open();
-    save(session, [], 'Looks fine overall');
+    await save(session, [], 'Looks fine overall');
     const pending = await review.pendingReview(repo, []);
     expect(pending).toMatchObject({ comments: 0, marks: [expect.any(String)] });
     expect(pending.markdown).toContain('Looks fine overall');
@@ -210,10 +211,10 @@ describe('reviews', () => {
 
   it('keeps comments and Viewed in the worktree, through the session', async () => {
     const session = await open();
-    save(session, [comment], '', { 'src/math.ts': 'hash' });
-    expect(JSON.parse(session.map.review('live')!)).toMatchObject({ viewed: { 'src/math.ts': 'hash' }, comments: [{ id: 'c1' }] });
+    await save(session, [comment], '', { 'src/math.ts': 'hash' });
+    expect(JSON.parse((await session.map.review('live'))!)).toMatchObject({ viewed: { 'src/math.ts': 'hash' }, comments: [{ id: 'c1' }] });
     expect(existsSync(join(repo, '.dyffle', 'reviews', 'live.json'))).toBe(true);
-    expect(() => session.map.saveReview('live', '{"nope":1}')).toThrow(expect.objectContaining({ name: 'InvalidError' }));
+    await expect(session.map.saveReview('live', '{"nope":1}')).rejects.toMatchObject({ name: 'InvalidError' });
   });
 });
 
@@ -226,13 +227,13 @@ describe('two sessions on worktrees of one repo', () => {
     commit(join(parent, 'a'), 'A');
     writeFile(join(parent, 'b'), 'src/b.ts', 'export const b = 1;\nexport const c = 2;\n');
     await Promise.all([a.impact(), b.impact()]);
-    expect(viewsOf(a).map((v) => v.title)).toEqual(['Whole branch', 'A', 'Uncommitted changes']);
-    expect(viewsOf(b).map((v) => [v.title, v.stats?.additions])).toEqual([
+    expect((await viewsOf(a)).map((v) => v.title)).toEqual(['Whole branch', 'A', 'Uncommitted changes']);
+    expect((await viewsOf(b)).map((v) => [v.title, v.stats?.additions])).toEqual([
       ['Whole branch', 2],
       ['Uncommitted changes', 2],
     ]);
-    expect(a.map.index(0)).not.toContain('src/b.ts');
-    expect(b.map.index(0)).not.toContain('src/a.ts');
+    expect(await a.map.index(0)).not.toContain('src/b.ts');
+    expect(await b.map.index(0)).not.toContain('src/a.ts');
     const refs = runGit(repo, 'for-each-ref', '--format=%(refname)', 'refs/dyffle');
     expect(refs.trim().split('\n').sort()).toEqual(['refs/dyffle/worktrees/a/live', 'refs/dyffle/worktrees/b/live']);
     expect(readdirSync(join(parent, 'cache'))).toHaveLength(1);
@@ -244,5 +245,36 @@ describe('the viewer', () => {
     const html = review.viewerHtml();
     expect(html).toContain('<script>');
     expect(html).not.toContain('fonts.googleapis');
+  });
+});
+
+describe('the dyffle process', () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('runs each session in a process of its own, and ends it on stop', async () => {
+    const host = await startHost({ root: repo, baseRef: 'main', baseCacheDir: join(parent, 'cache'), viewerUrl });
+    expect(host.pid).toBeDefined();
+    expect(host.pid).not.toBe(process.pid);
+    expect(await host.call('labels')).toContain('Branch (live)');
+    await host.stop();
+    expect(alive(host.pid!)).toBe(false);
+  });
+
+  it('fails every call once the process is gone, instead of hanging', async () => {
+    const host = await startHost({ root: repo, baseRef: 'main', baseCacheDir: join(parent, 'cache'), viewerUrl });
+    process.kill(host.pid!, 'SIGKILL');
+    await expect(host.call('views')).rejects.toThrow(/dyffle process/);
+    await host.stop();
+  });
+
+  it('is gone when the session cannot start', async () => {
+    await expect(startHost({ root: repo, baseRef: 'nope', baseCacheDir: join(parent, 'cache'), viewerUrl })).rejects.toThrow();
   });
 });

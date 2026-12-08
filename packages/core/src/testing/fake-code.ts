@@ -57,12 +57,12 @@ export function createFakeCode() {
         request,
         stopped: false,
         map: {
-          labels: () => ['Branch (live)'],
-          index: () => '{}',
-          views: () => '{"views":[]}',
-          source: () => undefined,
-          review: () => '{}',
-          saveReview: () => {},
+          labels: async () => ['Branch (live)'],
+          index: async () => '{}',
+          views: async () => '{"views":[]}',
+          source: async () => undefined,
+          review: async () => '{}',
+          saveReview: async () => {},
           subscribe: () => () => {},
         },
         subscribe(listener) {

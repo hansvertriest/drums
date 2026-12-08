@@ -79,16 +79,18 @@ describe('pausing', () => {
   it('keeps a session while a page has the stream open, through a reload, and pauses it after', async () => {
     const { ws, session, worktree } = await create('Open page');
     const page = new AbortController();
-    await get(`/api/workspaces/${ws}/stream`, { signal: page.signal });
+    const first = await get(`/api/workspaces/${ws}/stream`, { signal: page.signal });
     session.emit({ type: 'turn.ended', outcome: 'success' });
     await longerThanGrace();
     expect(isRunning(worktree)).toBe(true);
+    expect(first.ok).toBe(true);
 
     page.abort();
     const reloaded = new AbortController();
-    await get(`/api/workspaces/${ws}/stream`, { signal: reloaded.signal });
+    const second = await get(`/api/workspaces/${ws}/stream`, { signal: reloaded.signal });
     await longerThanGrace();
     expect(isRunning(worktree)).toBe(true);
+    expect(second.ok).toBe(true);
 
     reloaded.abort();
     await paused(worktree);
@@ -98,10 +100,12 @@ describe('pausing', () => {
     const { ws, session, worktree } = await create('Frame');
     const frame = new AbortController();
     const viewer = (await mapOf(ws)).repos[0]!.viewer!;
-    await get(`${viewer}events`, { signal: frame.signal });
+    // Held, so the stream isn't collected and closed while the test waits.
+    const stream = await get(`${viewer}events`, { signal: frame.signal });
     session.emit({ type: 'turn.ended', outcome: 'success' });
     await longerThanGrace();
     expect(isRunning(worktree)).toBe(true);
+    expect(stream.ok).toBe(true);
     frame.abort();
     await paused(worktree);
   });

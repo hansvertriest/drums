@@ -162,7 +162,7 @@ server/src/
     claude/               AgentBackend on the Claude Agent SDK; RolePicker on the Anthropic API
     fs-store/             Store on .drums/ files
     git/                  Git via execa
-    dyffle/               CodeReview: one LiveSession per worktree (§7)
+    dyffle/               CodeReview: one LiveSession per worktree, each in a child process (§7)
   mcp/
     sdk-tools.ts          exposes the tool registry as the Agent SDK's in-process tool server
     stdio.ts              the same registry as a standalone MCP server (@modelcontextprotocol/sdk), for other clients
@@ -316,7 +316,7 @@ Role prompts describe the work loop around the tools. For the Coder: small steps
 drums uses dyffle (the `dyffle` package on npm, 0.8 or later) as a library and **owns its lifecycle**. Agents never start `dyffle watch`.
 
 - **Creating:** `git worktree add` per repo into the workspace folder, all on the workspace branch, each from the base branch picked for that repo.
-- **Sessions:** one `LiveSession` per worktree with `baseRef` set to its base branch. drums calls `announce()` with its own URL, so `dyffle comments` still works from an agent's shell, and `unannounce()` when it stops the session. Each session keeps a dyffle of the whole branch, one per commit and one of the uncommitted changes. `subscribe()` events (`views`, `status`, `review`) become domain events.
+- **Sessions:** one `LiveSession` per worktree with `baseRef` set to its base branch, each in a child process of its own (`adapters/dyffle/host.ts`, over IPC), so indexing never takes the server's CPU or memory and a crash ends only that map. drums calls `announce()` with its own URL, so `dyffle comments` still works from an agent's shell, and `unannounce()` when it stops the session. Each session keeps a dyffle of the whole branch, one per commit and one of the uncommitted changes. `subscribe()` events (`views`, `status`, `review`) become domain events.
 - **Pausing:** only workspaces that are open or have a running agent keep sessions. The rest are stopped and resumed on demand; a resumed session reads its commit dyffles from its cache. The base-index cache is shared across worktrees (`baseCacheDir`).
 - **The branch map** combines the repos' merged indexes, one band per repo. The map does not track which agent changed what.
 - **Reviews:**

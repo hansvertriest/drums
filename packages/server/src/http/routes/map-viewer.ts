@@ -76,16 +76,16 @@ export const mapViewerRoutes: RouteGroup = {
         c.header('Cache-Control', 'no-store');
         return c.html(services.code.viewerHtml());
       })
-      .get(`${at}/indexes.json`, async (c) => json(JSON.stringify((await source(c)).labels())))
-      .get(`${at}/index.json`, async (c) => json(found((await source(c)).index(query(IndexPosition, c.req.query('i') ?? '0')))))
-      .get(`${at}/views.json`, async (c) => json((await source(c)).views()))
+      .get(`${at}/indexes.json`, async (c) => json(JSON.stringify(await (await source(c)).labels())))
+      .get(`${at}/index.json`, async (c) => json(found(await (await source(c)).index(query(IndexPosition, c.req.query('i') ?? '0')))))
+      .get(`${at}/views.json`, async (c) => json(await (await source(c)).views()))
       .get(`${at}/source.json`, async (c) =>
-        json(found((await source(c)).source(query(ReviewKey, c.req.query('key')), query(FilePath, c.req.query('path'))))),
+        json(found(await (await source(c)).source(query(ReviewKey, c.req.query('key')), query(FilePath, c.req.query('path'))))),
       )
-      .get(`${at}/review.json`, async (c) => json(found((await source(c)).review(query(ReviewKey, c.req.query('key'))))))
+      .get(`${at}/review.json`, async (c) => json(found(await (await source(c)).review(query(ReviewKey, c.req.query('key'))))))
       .put(`${at}/review.json`, async (c) => {
         const body = query(ReviewBody, await c.req.text());
-        (await source(c)).saveReview(query(ReviewKey, c.req.query('key')), body, query(Client, c.req.query('client')));
+        await (await source(c)).saveReview(query(ReviewKey, c.req.query('key')), body, query(Client, c.req.query('client')));
         return c.body(null, 204);
       })
       .get(`${at}/events`, async (c) => {
