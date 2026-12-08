@@ -46,6 +46,8 @@ export const Task = z.object({
     .discriminatedUnion('kind', [z.object({ kind: z.literal('question') }), z.object({ kind: z.literal('limit'), until: z.iso.datetime().optional() })])
     .optional(),
   size: TaskSize.optional(),
+  /** The strategy version the workspace ran when it was delegated. */
+  strategy: z.object({ id: z.string().min(1), version: z.number().int().nonnegative() }).optional(),
   /** Done, but stopped at its size: the result says what is left. */
   partial: z.boolean().optional(),
   /** The approved plan it was delegated under: the id of that plan's row. */

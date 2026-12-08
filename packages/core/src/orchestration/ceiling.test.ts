@@ -30,7 +30,8 @@ describe('the ceiling on model calls', () => {
     const { delegate, parentSession, services, ws, parent, backend } = await setup();
     expect(parentSession.options.maxTurns).toBeUndefined();
     const { session, task } = await delegate();
-    expect(task.size).toBeUndefined();
+    // Without a size it gets the workspace's default, M without a strategy that says otherwise.
+    expect(task.size).toBe('M');
     expect(session.options.maxTurns).toBe(40);
     await services.orchestrator.delegate(ws, parent.id, { role: 'researcher', title: 'Small', instruction: 'x', size: 'S' });
     await settle();

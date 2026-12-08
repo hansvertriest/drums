@@ -1,6 +1,7 @@
 /** The public surface of orchestration: what the rest of core and the composition root may use. */
 export { createAgentRunner, type AgentRunner, type Delivery } from './agent-runner.js';
 export { formatBriefing } from './briefing.js';
+export { effectiveSettings, strategyBlock, type EffectiveSettings, type PinnedStrategy } from './effective-settings.js';
 export { createGuards, DEFAULT_AUTONOMY, type Guards } from './guard-service.js';
 export { checkBudget, retryDepth } from './guards.js';
 export { createDecisions, type DecideRequest, type Decisions } from './decisions.js';

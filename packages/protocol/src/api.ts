@@ -37,11 +37,17 @@ export const CreateWorkspaceRequest = z.object({
   agents: z.array(z.object({ role: RoleId, instruction: z.string().trim().min(1).max(20_000) })).min(1).max(20).optional(),
   /** `orchestrated` starts one orchestrator on the goal instead of the picked roles. */
   mode: WorkspaceMode.optional(),
+  /** The strategy an orchestrated workspace runs. Without it, drums suggests one from the goal. */
+  strategy: z.string().min(1).optional(),
 });
 export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequest>;
 
 /** `PATCH /api/workspaces/:ws`: how freely an orchestrated workspace may go on. `budget: null` removes it. */
-export const UpdateWorkspaceRequest = z.object({ autonomy: Autonomy.optional(), budget: Budget.nullable().optional() });
+export const UpdateWorkspaceRequest = z.object({ autonomy: Autonomy.optional(), budget: Budget.nullable().optional(), strategy: z.string().min(1).optional() });
+
+/** `GET /api/strategies/suggest?goal=…` */
+export const StrategySuggestion = z.object({ strategy: z.string().min(1) });
+export type StrategySuggestion = z.infer<typeof StrategySuggestion>;
 export type UpdateWorkspaceRequest = z.infer<typeof UpdateWorkspaceRequest>;
 
 /** `GET /api/workspaces/:ws`: everything the page needs but version content. */

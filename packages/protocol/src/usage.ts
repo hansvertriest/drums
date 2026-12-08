@@ -36,6 +36,8 @@ export const TurnRecord = z.object({
   task: TaskId.optional(),
   /** The version of its role's approach the agent ran with. */
   promptVersion: z.number().int().nonnegative().optional(),
+  /** The strategy version its workspace ran. */
+  strategy: z.object({ id: z.string().min(1), version: z.number().int().nonnegative() }).optional(),
 });
 export type TurnRecord = z.infer<typeof TurnRecord>;
 export type TurnDraft = Omit<TurnRecord, 'seq'>;

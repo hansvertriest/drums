@@ -8,7 +8,8 @@ import type { RoleRegistry } from '../roles/registry.js';
 import type { AgentRunner } from './agent-runner.js';
 import { formatBriefing } from './briefing.js';
 import type { DecideRequest, Decisions } from './decisions.js';
-import type { Guards } from './guard-service.js';
+import { strategyBlock, type PinnedStrategy } from './effective-settings.js';
+import { STOP_AFTER_RESULT, type Guards } from './guard-service.js';
 import { createLimitPause } from './limit-pause.js';
 import type { Clock } from '../ports/clock.js';
 import type { Timers } from '../ports/timers.js';
@@ -48,6 +49,8 @@ export interface OrchestratorDeps {
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
   ceilings: Ceilings;
+  /** The strategy version a workspace runs, if any. */
+  strategyOf(workspace: WorkspaceId): Promise<PinnedStrategy | undefined>;
   /** What each task cost, from tracking: nothing is computed twice. */
   taskUsage(workspace: WorkspaceId): Promise<TaskUsage[]>;
   /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
@@ -64,7 +67,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, rolloverTokens }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, strategyOf, rolloverTokens }: OrchestratorDeps) {
   const limitPause = createLimitPause({
     tasks,
     runner,
@@ -106,7 +109,10 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const tell = async (workspace: WorkspaceId, task: Task, event: TaskPost['event'], text?: string) => {
     await log(workspace, task.by, task, event, text);
     const usage = (await taskUsage(workspace).catch(() => [])).find((entry) => entry.task === task.id);
-    await inbox.add(workspace, task.by, taskUpdate(task, text, usage));
+    // Autonomy 1: a finished task holds the workspace until the user has heard about it.
+    const stop = (event === 'done' || event === 'failed') && (await guards.afterResult(workspace));
+    const body = stop ? `${text ? `${text}\n\n` : ''}${STOP_AFTER_RESULT}` : text;
+    await inbox.add(workspace, task.by, taskUpdate(task, body, usage));
   };
 
   const start = async (workspace: WorkspaceId, task: Task) => {
@@ -123,7 +129,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const schedule = async (workspace: WorkspaceId) => {
     const all = await tasks.list(workspace);
     const blocked = { blockedUntil: limitPause.blockedUntil(workspace), now: clock.now() };
-    for (const id of nextToStart(all, { ...limits, ...blocked })) await start(workspace, all.find((task) => task.id === id)!);
+    const parallel = (await guards.settings(workspace).catch(() => undefined))?.maxParallel ?? maxParallel;
+    for (const id of nextToStart(all, { ...limits, ...blocked, maxParallel: parallel })) await start(workspace, all.find((task) => task.id === id)!);
   };
 
   /** A task agent's turn really ended. `review`: it finished, unless it waits on a question or on subtasks. `idle`: it failed, or was stopped. */
@@ -198,7 +205,9 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const queue = async (workspace: WorkspaceId, by: AgentId, { role, title, instruction, size }: DelegateRequest, plan?: string) => {
     const caller = await runner.find(workspace, by);
     if (!caller) throw new NotFoundError(`No agent ${by} in this workspace.`);
-    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan, size });
+    const [settings, strategy] = await Promise.all([guards.settings(workspace), strategyOf(workspace)]);
+    const pinned = strategy ? { strategy: { id: strategy.id, version: strategy.version } } : {};
+    const task = await tasks.create(workspace, { by, role, title, instruction, parent: caller.task, plan, size: size ?? settings.taskSize, ...pinned });
     await log(workspace, by, task, 'delegated', instruction);
     return task;
   };
@@ -324,6 +333,18 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       if (!found || !orchestrates(found.role)) return '';
       const [all, logged] = await Promise.all([tasks.list(workspace), decisions.list(workspace)]);
       return formatBriefing(all, logged, await namesOf(workspace, all));
+    },
+    /** For the orchestrating agent's prompt: the strategy its workspace runs. Empty for any other agent, or without one. */
+    async strategyPrompt(workspace: WorkspaceId, agent: AgentId): Promise<string> {
+      const found = await runner.find(workspace, agent);
+      const strategy = found && orchestrates(found.role) ? await strategyOf(workspace) : undefined;
+      return strategy ? strategyBlock(strategy, await guards.settings(workspace)) : '';
+    },
+    /** The workspace switched strategy: its orchestrator hears the new playbook. Running tasks go on as they are. */
+    async strategyChanged(workspace: WorkspaceId): Promise<void> {
+      const [orchestrator, strategy] = await Promise.all([guards.orchestratorOf(workspace), strategyOf(workspace)]);
+      if (!orchestrator || !strategy) return;
+      await inbox.add(workspace, orchestrator.id, strategyBlock(strategy, await guards.settings(workspace), 'drums-strategy-changed'));
     },
     /** For the end-of-turn check: a task agent that reported, or asked and waits for the answer, owes nothing. */
     owesReport: (workspace: WorkspaceId, agent: AgentId) => !reports.has(key(workspace, agent)) && !asking.has(key(workspace, agent)),

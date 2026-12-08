@@ -112,7 +112,14 @@ export function createServices(deps: ServiceDeps): Services {
   });
   const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator });
   const runner = createAgentRunner(agents, store);
-  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES });
+  /** The strategy version a workspace is pinned to, as orchestration reads it. */
+  const strategyOf = async (workspace: string) => {
+    const pinned = (await store.getWorkspace(workspace))?.strategy;
+    if (!pinned) return undefined;
+    const version = await strategies.version(pinned.id, pinned.version).catch(() => undefined);
+    return version && { id: pinned.id, version: version.version, name: version.name, playbook: version.playbook, settings: version.settings };
+  };
+  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES, strategyOf, maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL });
   const orchestrator = createOrchestrator({
     tasks,
     runner,
@@ -127,12 +134,21 @@ export function createServices(deps: ServiceDeps): Services {
     maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL,
     ceilings: deps.ceilings ?? DEFAULT_CEILINGS,
     taskUsage: async (workspace) => (await tracking.metrics(workspace)).byTask,
+    strategyOf,
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
-  const workspaces = createWorkspaceService({ store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole });
+  const workspaces = createWorkspaceService({
+    strategies: {
+      offered: async () => (await strategies.list()).map((s) => ({ id: s.id, whenToUse: s.versions.find((v) => v.version === s.current)?.whenToUse ?? '' })),
+      pin: async (id) => ({ id, version: (await strategies.current(id)).version }),
+      fallback: 'default',
+    },
+    strategyChanged: (workspace) => orchestrator.strategyChanged(workspace),
+    ...{ store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole },
+  });
   return {
     posts,
     artifacts,

@@ -117,6 +117,8 @@ export interface AgentServiceDeps {
       gateAnswered(workspace: WorkspaceId, row: PermissionRequest, decision: PermissionDecision): Promise<void>;
       /** The user sent a message in this workspace. */
       userSpoke(workspace: WorkspaceId): Promise<void>;
+      /** Extra prompt text for this agent, such as the strategy its workspace runs. Empty for most. */
+      strategyPrompt(workspace: WorkspaceId, agent: AgentId): Promise<string>;
     };
   /** What Add agent falls back on when the picker returns nothing usable. */
   firstRole: RoleId;
@@ -143,7 +145,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const orchestrated = agent.task !== undefined && (await store.getWorkspace(workspace))?.mode === 'orchestrated';
       const toolIds = orchestrated ? [...role.tools.filter((id) => id !== 'handover'), 'report_back'] : role.tools;
       const version = agent.promptVersion ?? 0;
-      const { prompt, missing } = await rolePrompts.resolve(role.id, version);
+      const { prompt, missing } = await rolePrompts.resolve(role.id, version, [await deps.orchestration().strategyPrompt(workspace, agent.id)]);
       if (missing) await records.addError(workspace, agent.id, `Version ${version} of the ${role.name} approach is gone, so this agent runs with the built-in one.`);
       const ctx = {
         workspace,

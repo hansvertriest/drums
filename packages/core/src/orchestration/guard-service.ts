@@ -3,10 +3,14 @@ import { ConflictError, NotFoundError } from '../errors.js';
 import type { WorkspaceStore } from '../ports/store.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import type { AgentRunner } from './agent-runner.js';
+import { effectiveSettings, FALLBACK, type EffectiveSettings, type PinnedStrategy } from './effective-settings.js';
 import { checkBudget, minutesSince, retryDepth } from './guards.js';
 
-/** Absent means 2: plans need your OK, single delegations don't. */
-export const DEFAULT_AUTONOMY = 2;
+/** Without a workspace setting or a strategy: plans need your OK, single delegations don't. */
+export const DEFAULT_AUTONOMY = FALLBACK.autonomy;
+
+/** What the orchestrator is told after a result at autonomy 1. */
+export const STOP_AFTER_RESULT = 'Autonomy 1: summarise this result for the user and call request_input before you delegate again.';
 
 export interface GuardDeps {
   workspaces: Pick<WorkspaceStore, 'getWorkspace' | 'updateWorkspace'>;
@@ -16,6 +20,10 @@ export interface GuardDeps {
   metrics(workspace: WorkspaceId): Promise<WorkspaceMetrics>;
   /** How often a failed task may be retried in a row. */
   maxRetries: number;
+  /** The strategy version a workspace runs, if any. */
+  strategyOf(workspace: WorkspaceId): Promise<PinnedStrategy | undefined>;
+  /** Config: how many tasks run at once when the strategy doesn't say. */
+  maxParallel: number;
 }
 
 export type Guards = ReturnType<typeof createGuards>;
@@ -24,7 +32,7 @@ export type Guards = ReturnType<typeof createGuards>;
  * What keeps a hands-off workspace safe: the budget, the retry limit, and the approvals the autonomy level asks for.
  * Pure checks live in `guards.ts`; this applies them to a workspace and tells the orchestrator's agent when one stops it.
  */
-export function createGuards({ workspaces, runner, roles, metrics, maxRetries }: GuardDeps) {
+export function createGuards({ workspaces, runner, roles, metrics, maxRetries, strategyOf, maxParallel }: GuardDeps) {
   /** Budget stops the user was told about, by workspace and lift, so they hear it once. */
   const told = new Set<string>();
 
@@ -37,11 +45,14 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries }:
   const orchestratorOf = (found: Workspace): Agent | undefined =>
     found.agents.find((agent) => !agent.closed && roles.has(agent.role) && roles.get(agent.role).orchestrates);
 
+  const settingsOf = async (found: Workspace): Promise<EffectiveSettings> => effectiveSettings(found, (await strategyOf(found.id))?.settings, { maxParallel });
+
   /** Why the budget stops it now, if it does. */
   const overBudget = async (found: Workspace, tasks: readonly Task[]) => {
-    if (!found.budget) return undefined;
+    const { budget } = await settingsOf(found);
+    if (!budget) return undefined;
     const spent = await metrics(found.id);
-    return checkBudget({ costUsd: spent.usage.costUsd, tasks: spent.tasks.total, minutes: minutesSince(tasks, new Date(spent.at)) }, found.budget, found.budgetLifts ?? 0);
+    return checkBudget({ costUsd: spent.usage.costUsd, tasks: spent.tasks.total, minutes: minutesSince(tasks, new Date(spent.at)) }, budget, found.budgetLifts ?? 0);
   };
 
   /** Once per stop: the orchestrator shows as needing you, with why. */
@@ -58,6 +69,10 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries }:
     found.permissions.filter((row) => row.agent === agent && row.gate?.kind === 'plan' && row.status === 'allowed').at(-1);
 
   return {
+    /** The orchestrating agent of a workspace, if it has one. */
+    orchestratorOf: async (workspace: WorkspaceId) => orchestratorOf(await load(workspace)),
+    /** What is in force for this workspace. */
+    settings: async (workspace: WorkspaceId) => settingsOf(await load(workspace)),
     /** The id of the latest plan the user approved for this agent. */
     approvedPlanOf: async (workspace: WorkspaceId, agent: AgentId) => approvedPlan(await load(workspace), agent)?.id,
     /**
@@ -73,7 +88,8 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries }:
         await tell(found, reason);
         throw new ConflictError(`The budget is reached: ${reason}. End your turn: the user decides whether to go on.`);
       }
-      const autonomy = found.autonomy ?? DEFAULT_AUTONOMY;
+      const { autonomy } = await settingsOf(found);
+      if (autonomy === 1 && found.heldForYou) throw new ConflictError(`${STOP_AFTER_RESULT} End your turn now.`);
       const plan = approvedPlan(found, by);
       if (autonomy <= 2 && !plan) throw new ConflictError('The user approves plans in this workspace: call propose_plan, end your turn, and delegate once it is approved.');
       return { gate: autonomy === 1 && roles.get(role).handoverNeedsOk === true, ...(plan ? { plan: plan.id } : {}) };
@@ -93,11 +109,27 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries }:
       const reason = await overBudget(found, tasks);
       if (reason) await tell(found, reason);
     },
-    /** The user sent a message: if the budget stopped the workspace, it may go on for another quarter. */
+    /**
+     * A task finished. At autonomy 1 the workspace holds until the user answers, and the orchestrator is told so:
+     * true means the update should carry `STOP_AFTER_RESULT`.
+     */
+    async afterResult(workspace: WorkspaceId): Promise<boolean> {
+      const found = await load(workspace);
+      if (found.mode !== 'orchestrated' || (await settingsOf(found)).autonomy !== 1) return false;
+      await workspaces.updateWorkspace(workspace, (w) => ({ ...w, heldForYou: true }));
+      return true;
+    },
+    /** The user sent a message: the hold after a result lifts, and a stopped budget may go on for another quarter. */
     async userSpoke(workspace: WorkspaceId, tasks: readonly Task[]) {
       const found = await load(workspace);
-      if (found.mode !== 'orchestrated' || !(await overBudget(found, tasks))) return;
-      await workspaces.updateWorkspace(workspace, (w) => ({ ...w, budgetLifts: (w.budgetLifts ?? 0) + 1 }));
+      if (found.mode !== 'orchestrated') return;
+      const lift = (await overBudget(found, tasks)) !== undefined;
+      if (!lift && !found.heldForYou) return;
+      await workspaces.updateWorkspace(workspace, (w) => {
+        const next = { ...w, ...(lift ? { budgetLifts: (w.budgetLifts ?? 0) + 1 } : {}) };
+        delete next.heldForYou;
+        return next;
+      });
     },
   };
 }

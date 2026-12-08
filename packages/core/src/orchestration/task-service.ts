@@ -14,6 +14,7 @@ export interface NewTask {
   retryOf?: TaskId | undefined;
   plan?: string | undefined;
   size?: TaskSize | undefined;
+  strategy?: { id: string; version: number } | undefined;
 }
 
 export type TaskService = ReturnType<typeof createTaskService>;
@@ -57,6 +58,7 @@ export function createTaskService({ store, events, clock }: { store: TaskStore; 
         ...(draft.retryOf ? { retryOf: draft.retryOf } : {}),
         ...(draft.plan ? { plan: draft.plan } : {}),
         ...(draft.size ? { size: draft.size } : {}),
+        ...(draft.strategy ? { strategy: draft.strategy } : {}),
       });
       return announce(workspace, task);
     },

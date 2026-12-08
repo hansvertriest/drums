@@ -1,5 +1,5 @@
 import type { RoleId } from '@drums/protocol';
-import type { RoleCandidate, RolePick, RolePicker } from '../ports/role-picker.js';
+import type { RoleCandidate, RolePick, RolePickAnswer, RolePicker } from '../ports/role-picker.js';
 import type { RoleRegistry } from './registry.js';
 
 export interface PickRoleDeps {
@@ -29,13 +29,16 @@ function usablePicks(picks: readonly RolePick[], candidates: readonly RoleCandid
 /** New workspace: the roles a goal needs and a title for it, from the same call that Add agent uses. */
 export async function pickRoles(
   { picker, roles, fallback }: PickRoleDeps,
-  { goal, hasRepos }: { goal: string; hasRepos: boolean },
-): Promise<{ picks: RolePick[]; title?: string }> {
+  { goal, hasRepos, strategies }: { goal: string; hasRepos: boolean; strategies?: Array<{ id: string; whenToUse: string }> | undefined },
+): Promise<{ picks: RolePick[]; title?: string; strategy?: string }> {
   const candidates = candidatesFor(roles, hasRepos);
-  const answer = await picker.pick({ goal, candidates, hasRepos }).catch(() => ({ picks: [], title: undefined }));
+  const offered = strategies && strategies.length > 0 ? { strategies } : {};
+  const answer = await picker.pick({ goal, candidates, hasRepos, ...offered }).catch((): RolePickAnswer => ({ picks: [] }));
   const usable = usablePicks(answer.picks, candidates, goal);
   const title = answer.title?.trim();
-  return { picks: usable.length > 0 ? usable : [{ role: fallback, instruction: goal }], ...(title ? { title } : {}) };
+  // Only a strategy that was offered: anything else is the model's invention.
+  const strategy = strategies?.some((s) => s.id === answer.strategy) ? answer.strategy : undefined;
+  return { picks: usable.length > 0 ? usable : [{ role: fallback, instruction: goal }], ...(title ? { title } : {}), ...(strategy ? { strategy } : {}) };
 }
 
 /** Add agent: exactly one role for an instruction, given where the workspace stands. */

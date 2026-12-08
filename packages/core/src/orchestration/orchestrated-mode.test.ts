@@ -21,12 +21,14 @@ const orchestrated = async () => {
 };
 
 describe('an orchestrated workspace', () => {
-  it('starts exactly one Orchestrator on the goal, without asking the picker', async () => {
+  it('starts exactly one Orchestrator on the goal, asking the picker only for a title and a strategy', async () => {
     const { state, orchestrator, session, picker } = await orchestrated();
     expect(state.workspace.mode).toBe('orchestrated');
     expect(state.workspace.agents).toHaveLength(1);
     expect(orchestrator.role).toBe('orchestrator');
-    expect(picker.asked).toEqual([]);
+    expect(picker.asked).toHaveLength(1);
+    expect(picker.asked[0]!.strategies?.map((s) => s.id)).toEqual(['default']);
+    expect(state.workspace.strategy).toEqual({ id: 'default', version: 0 });
     expect(session.received[0]).toMatch(/roles you can delegate to:[\s\S]*reviewer: [\s\S]*Ship paging$/);
     expect(session.received[0]).not.toContain('orchestrator:');
     expect(session.options.tools.map((t) => t.id)).toContain('delegate');

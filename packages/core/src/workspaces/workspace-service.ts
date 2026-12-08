@@ -24,6 +24,8 @@ export interface WorkspaceService {
   state(id: WorkspaceId): Promise<WorkspaceState>;
   /** How freely an orchestrated workspace may go on: its autonomy level and budget. */
   update(id: WorkspaceId, change: UpdateWorkspaceRequest): Promise<Workspace>;
+  /** The strategy the goal fits best, for the New workspace dialog. */
+  suggestStrategy(goal: string): Promise<{ strategy: string }>;
   /** Stops its agents and takes it out of the strip. Worktrees, branches and everything posted stay. */
   archive(id: WorkspaceId): Promise<void>;
   restore(id: WorkspaceId): Promise<void>;
@@ -43,6 +45,16 @@ export interface WorkspaceServiceDeps {
   rolePicker: RolePicker;
   /** What a workspace starts with when the picker returns nothing usable (spec §4.4). */
   firstRole: RoleId;
+  /** Strategies for orchestrated workspaces: what can be offered, and pinning one's current version. */
+  strategies: {
+    offered(): Promise<Array<{ id: string; whenToUse: string }>>;
+    /** The current version of this strategy. Throws if there is no such strategy. */
+    pin(id: string): Promise<{ id: string; version: number }>;
+    /** What a workspace runs when nothing fits better. */
+    fallback: string;
+  };
+  /** The workspace switched strategy. Supplied lazily: the orchestrator is built after this service. */
+  strategyChanged(workspace: WorkspaceId): Promise<void>;
 }
 
 /** Roles named by the caller rather than the picker: refused outright, because there is no model answer to fall back from. */
@@ -57,7 +69,14 @@ function refuseUnstartable(roles: RoleRegistry, picks: readonly RolePick[], hasR
 export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceService {
   const { store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole } = deps;
 
-  const pick = (goal: string, hasRepos: boolean) => pickRoles({ picker: rolePicker, roles, fallback: firstRole }, { goal, hasRepos });
+  const pick = (goal: string, hasRepos: boolean, strategies?: Array<{ id: string; whenToUse: string }>) =>
+    pickRoles({ picker: rolePicker, roles, fallback: firstRole }, { goal, hasRepos, strategies });
+
+  /** The strategy the goal fits best, from the same call that picks roles and names the work. */
+  const suggest = async (goal: string, hasRepos: boolean) => {
+    const answer = await pick(goal, hasRepos, await deps.strategies.offered());
+    return { strategy: answer.strategy ?? deps.strategies.fallback, title: answer.title };
+  };
 
   const startAll = async (id: WorkspaceId, picks: readonly RolePick[]) => {
     const started = [];
@@ -79,7 +98,7 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
   };
 
   return {
-    async create({ goal, repos: requested = [], branch, title: requestedTitle, agents: requestedAgents, mode }) {
+    async create({ goal, repos: requested = [], branch, title: requestedTitle, agents: requestedAgents, mode, strategy: requestedStrategy }) {
       const hasRepos = requested.length > 0;
       if (requestedAgents) refuseUnstartable(roles, requestedAgents, hasRepos);
       const orchestrator = roles.list().find((role) => role.orchestrates);
@@ -89,9 +108,14 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       const id = workspaceSlug(goal, ids.next());
       const createdAt = clock.now().toISOString();
       const decide = async () => {
-        // Orchestrated: the orchestrator takes the goal, and the picker is skipped.
-        const chosen = mode === 'orchestrated' ? [{ role: orchestrator!.id, instruction: goal }] : requestedAgents;
-        const { picks, title: pickedTitle } = chosen ? { picks: chosen, title: undefined } : await pick(goal, hasRepos);
+        if (mode === 'orchestrated') {
+          // The orchestrator takes the goal. The picker only names the work and suggests a strategy, unless one was chosen.
+          const suggested = requestedStrategy ? { strategy: requestedStrategy, title: undefined } : await suggest(goal, hasRepos);
+          const pinned = await deps.strategies.pin(suggested.strategy);
+          const title = requestedTitle ?? suggested.title;
+          return { picks: [{ role: orchestrator!.id, instruction: goal }], titled: { ...(title ? { title } : {}), strategy: pinned } };
+        }
+        const { picks, title: pickedTitle } = requestedAgents ? { picks: requestedAgents, title: undefined } : await pick(goal, hasRepos);
         const title = requestedTitle ?? pickedTitle;
         return { picks, titled: title ? { title } : {} };
       };
@@ -115,15 +139,22 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       }
       return state(id);
     },
-    async update(id, { autonomy, budget }) {
-      if (!(await store.getWorkspace(id))) throw new NotFoundError(`No workspace ${id}.`);
-      return store.updateWorkspace(id, (w) => {
-        const next = { ...w, ...(autonomy ? { autonomy } : {}) };
+    async update(id, { autonomy, budget, strategy }) {
+      const found = await store.getWorkspace(id);
+      if (!found) throw new NotFoundError(`No workspace ${id}.`);
+      if (strategy && found.mode !== 'orchestrated') throw new InvalidError('Only an orchestrated workspace runs a strategy.');
+      // Switching pins the strategy's current version; the orchestrator hears of it, and running tasks go on.
+      const pinned = strategy ? await deps.strategies.pin(strategy) : undefined;
+      const updated = await store.updateWorkspace(id, (w) => {
+        const next = { ...w, ...(autonomy ? { autonomy } : {}), ...(pinned ? { strategy: pinned } : {}) };
         if (budget === null) delete next.budget;
         else if (budget) next.budget = budget;
         return next;
       });
+      if (pinned) await deps.strategyChanged(id);
+      return updated;
     },
+    suggestStrategy: async (goal) => ({ strategy: (await suggest(goal, false)).strategy }),
     async list() {
       const workspaces = await store.listWorkspaces();
       return Promise.all(

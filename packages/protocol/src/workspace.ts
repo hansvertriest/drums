@@ -57,7 +57,11 @@ export const Workspace = z.object({
   archivedAt: z.iso.datetime().optional(),
   /** Absent means `peer`, as for every workspace made before modes. */
   mode: WorkspaceMode.optional(),
-  /** Absent means 2. */
+  /** The strategy version an orchestrated workspace runs, pinned when it starts or switches. */
+  strategy: z.object({ id: z.string().min(1), version: z.number().int().nonnegative() }).optional(),
+  /** Autonomy 1: a task finished, and nothing is delegated until you have answered. */
+  heldForYou: z.boolean().optional(),
+  /** Absent means the strategy's level, else 2. */
   autonomy: Autonomy.optional(),
   budget: Budget.optional(),
   /** How often you let it go past its budget: each time adds a quarter of the budget. */

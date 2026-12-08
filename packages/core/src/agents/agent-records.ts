@@ -41,7 +41,8 @@ export function createAgentRecords({ store, events, clock }: { store: WorkspaceS
     },
     /** Writes down a finished turn and announces it. */
     async addTurn(workspace: WorkspaceId, id: AgentId, ended: { startedAt: string; outcome: TurnOutcome; usage?: TurnUsage | undefined; until?: string | undefined }) {
-      const agent = locate(await store.getWorkspace(workspace), id);
+      const found = await store.getWorkspace(workspace);
+      const agent = locate(found, id);
       const turn = await store.appendTurn(workspace, {
         agent: id,
         role: agent.role,
@@ -50,6 +51,7 @@ export function createAgentRecords({ store, events, clock }: { store: WorkspaceS
         outcome: ended.outcome,
         ...(agent.task ? { task: agent.task } : {}),
         ...(agent.promptVersion === undefined ? {} : { promptVersion: agent.promptVersion }),
+        ...(found?.strategy ? { strategy: found.strategy } : {}),
         ...(ended.usage ? { usage: ended.usage } : {}),
         ...(ended.outcome === 'limited' && ended.until ? { until: ended.until } : {}),
       });

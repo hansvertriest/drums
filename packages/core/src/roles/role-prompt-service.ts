@@ -59,10 +59,10 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
     /** The version new agents of this role start with. */
     current: (id: RoleId) => prompts.current(role(id).id),
     /** The whole prompt for an agent that started on `version`. */
-    async resolve(id: RoleId, version: PromptVersion): Promise<ResolvedPrompt> {
+    async resolve(id: RoleId, version: PromptVersion, extras: readonly string[] = []): Promise<ResolvedPrompt> {
       const definition = role(id);
       const approach = await approachAt(definition, version);
-      return { prompt: composePrompt(approach ?? definition.approach, definition.shared), missing: approach === undefined };
+      return { prompt: composePrompt(approach ?? definition.approach, definition.shared, extras), missing: approach === undefined };
     },
   };
 }

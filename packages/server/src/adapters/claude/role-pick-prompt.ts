@@ -5,6 +5,7 @@ import { z } from 'zod';
 const ModelAnswer = z.object({
   picks: z.array(z.object({ role: z.string().min(1), instruction: z.string() })),
   title: z.string().optional(),
+  strategy: z.string().optional(),
 });
 
 const escapeTags = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -26,24 +27,29 @@ const TITLE = `\n\nAlso give the workspace a title: two to six words in sentence
 
 const ONE = '\n\nThe user is adding one agent to a workspace that is already running: pick exactly one role, the one that fits what the new agent should do, given where the workspace stands.';
 
+const STRATEGY = `\n\nAlso choose how the work should be run: the one strategy from <strategies> whose "when to use" fits the goal best.`;
+
 const NO_REPOS = '\n\nNo repos are attached to this workspace, so no role can change code.';
 
-export function pickCall({ goal, overview, candidates, hasRepos, exactlyOne }: RolePickRequest): PickCall {
+export function pickCall({ goal, overview, candidates, hasRepos, exactlyOne, strategies = [] }: RolePickRequest): PickCall {
   const roles = candidates.map(({ id, summary }) => `- ${id}: ${summary}`).join('\n');
+  const offered = strategies.length > 0 && !exactlyOne;
   const user = [
     `<roles>\n${roles}\n</roles>`,
+    ...(offered ? [`<strategies>\n${strategies.map(({ id, whenToUse }) => `- ${id}: ${escapeTags(whenToUse)}`).join('\n')}\n</strategies>`] : []),
     ...(overview ? [overview] : []),
     `<${exactlyOne ? 'instruction' : 'goal'}>\n${escapeTags(goal)}\n</${exactlyOne ? 'instruction' : 'goal'}>`,
   ].join('\n\n');
   return {
-    system: `${SYSTEM}${exactlyOne ? ONE : TITLE}${hasRepos ? '' : NO_REPOS}`,
+    system: `${SYSTEM}${exactlyOne ? ONE : TITLE}${offered ? STRATEGY : ''}${hasRepos ? '' : NO_REPOS}`,
     user,
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: exactlyOne ? ['picks'] : ['picks', 'title'],
+      required: exactlyOne ? ['picks'] : ['picks', 'title', ...(offered ? ['strategy'] : [])],
       properties: {
         ...(exactlyOne ? {} : { title: { type: 'string' } }),
+        ...(offered ? { strategy: { type: 'string', enum: strategies.map(({ id }) => id) } } : {}),
         picks: {
           type: 'array',
           items: {

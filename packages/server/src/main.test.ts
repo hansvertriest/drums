@@ -99,6 +99,8 @@ describe('main', () => {
     expect((await get('/api/strategies/default', { method: 'DELETE' })).status).toBe(409);
     expect((await send('POST', '/api/strategies/default/reset', {})).status).toBe(200);
     expect((await get('/api/strategies/nope')).status).toBe(404);
+    expect(await (await get('/api/strategies/suggest?goal=Fix%20it')).json()).toEqual({ strategy: expect.any(String) });
+    expect((await get('/api/strategies/suggest')).status).toBe(400);
   });
 
   it('lists, saves and resets role prompts', async () => {
