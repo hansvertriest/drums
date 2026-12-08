@@ -8,6 +8,9 @@ export const RAIL_WIDTH = { default: 360, min: 280, max: 900 };
 /** The hash of the settings page for role prompts. Anything else is the workspace view. */
 export const SETTINGS_HASH = '#/settings/roles';
 export const isSettingsHash = (hash: string) => hash.startsWith('#/settings');
+export const STRATEGIES_HASH = '#/settings/strategies';
+/** Which section of Settings a hash opens. */
+export const settingsSectionOf = (hash: string): 'roles' | 'strategies' => (hash.startsWith(STRATEGIES_HASH) ? 'strategies' : 'roles');
 
 const stored = (key: string) => {
   try {
@@ -60,6 +63,7 @@ export const useUi = defineStore('ui', () => {
   const offline = ref(false);
   /** Which page is on screen; follows the URL's hash. */
   const page = ref<'workspace' | 'settings'>(isSettingsHash(window.location.hash) ? 'settings' : 'workspace');
+  const settingsSection = ref(settingsSectionOf(window.location.hash));
 
   const report = (cause: unknown) => {
     error.value = cause instanceof Error ? cause.message : String(cause);
@@ -83,6 +87,7 @@ export const useUi = defineStore('ui', () => {
 
   return {
     page,
+    settingsSection,
     showSteps,
     showChanges,
     newWorkspaceOpen,

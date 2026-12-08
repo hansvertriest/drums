@@ -1,11 +1,25 @@
 <script setup lang="ts">
 import type { Autonomy } from '@drums/protocol';
-import { ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useOrchestration } from '../../stores/orchestration';
 import { useUi } from '../../stores/ui';
 
 const orchestration = useOrchestration();
 const ui = useUi();
+
+onMounted(() => void orchestration.loadStrategies().catch(ui.report));
+
+/** The pinned strategy as listed, and whether it has a newer version than the one this workspace runs. */
+const pinned = computed(() => orchestration.strategies.find((s) => s.id === orchestration.strategy?.id));
+const updateAvailable = computed(() => pinned.value !== undefined && orchestration.strategy !== undefined && pinned.value.current !== orchestration.strategy.version);
+const nameOf = (id: string) => {
+  const strategy = orchestration.strategies.find((s) => s.id === id);
+  return strategy?.versions.find((v) => v.version === strategy.current)?.name ?? id;
+};
+const switchTo = (id: string) => {
+  if (!id || (id === orchestration.strategy?.id && !updateAvailable.value)) return;
+  void orchestration.update({ strategy: id }).catch(ui.report);
+};
 
 const LEVELS: Array<{ value: Autonomy; label: string }> = [
   { value: 1, label: 'Ask for the plan and each Coder task' },
@@ -44,6 +58,14 @@ const saveBudget = () => {
 <template>
   <section class="autonomy" aria-label="Orchestration">
     <label>
+      Strategy<template v-if="orchestration.strategy"> · v{{ orchestration.strategy.version }}</template>
+      <select :value="orchestration.strategy?.id ?? ''" @change="switchTo(($event.target as HTMLSelectElement).value)">
+        <option v-if="orchestration.strategy && !pinned" :value="orchestration.strategy.id">{{ orchestration.strategy.id }}</option>
+        <option v-for="strategy in orchestration.strategies" :key="strategy.id" :value="strategy.id">{{ nameOf(strategy.id) }}</option>
+      </select>
+    </label>
+    <button v-if="updateAvailable" type="button" class="action-button update" @click="switchTo(orchestration.strategy!.id)">An update is available: use v{{ pinned!.current }}</button>
+    <label>
       Approvals
       <select :value="orchestration.autonomy" @change="setAutonomy">
         <option v-for="level in LEVELS" :key="level.value" :value="level.value">{{ level.label }}</option>
@@ -70,6 +92,9 @@ label {
   display: grid;
   gap: 4px;
   color: var(--muted);
+}
+.update {
+  justify-self: start;
 }
 .budget {
   display: flex;

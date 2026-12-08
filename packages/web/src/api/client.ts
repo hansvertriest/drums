@@ -9,13 +9,19 @@ import {
   RolePromptList,
   RolePromptText,
   RolePromptVersions,
+  Strategy,
+  StrategyList,
+  StrategySuggestion,
+  StrategyVersion,
   VersionResponse,
   Workspace,
   WorkspaceList,
   WorkspaceMetrics,
   WorkspaceState,
   type Answer,
+  type CreateStrategyRequest,
   type CreateWorkspaceRequest,
+  type StrategyDraft,
   type UpdateWorkspaceRequest,
   type ImageType,
   type PermissionDecision,
@@ -49,6 +55,7 @@ const withBody = (method: string, body: unknown): RequestInit => ({
 
 const workspacePath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
 const rolePath = (role: string) => `/api/roles/${encodeURIComponent(role)}`;
+const strategyPath = (id: string) => `/api/strategies/${encodeURIComponent(id)}`;
 
 /** The typed client for the HTTP API. Everything it returns went through the protocol's schemas. */
 export const api = {
@@ -84,4 +91,12 @@ export const api = {
   roleVersion: (role: string, version: number) => request(`${rolePath(role)}/versions/${version}`, RolePromptText),
   saveRole: (role: string, approach: string) => request(rolePath(role), RolePrompt, withBody('PUT', { approach })),
   resetRole: (role: string) => request(`${rolePath(role)}/reset`, RolePrompt, { method: 'POST' }),
+  strategies: () => request('/api/strategies', StrategyList),
+  strategy: (id: string) => request(strategyPath(id), Strategy),
+  createStrategy: (body: CreateStrategyRequest) => request('/api/strategies', Strategy, withBody('POST', body)),
+  saveStrategy: (id: string, draft: StrategyDraft) => request(strategyPath(id), Strategy, withBody('PUT', draft)),
+  deleteStrategy: (id: string) => request<void>(strategyPath(id), undefined, { method: 'DELETE' }),
+  resetStrategy: (id: string) => request(`${strategyPath(id)}/reset`, Strategy, { method: 'POST' }),
+  strategyVersion: (id: string, version: number) => request(`${strategyPath(id)}/versions/${version}`, StrategyVersion),
+  suggestStrategy: (goal: string) => request(`/api/strategies/suggest?goal=${encodeURIComponent(goal)}`, StrategySuggestion),
 };

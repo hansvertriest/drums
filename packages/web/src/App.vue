@@ -14,22 +14,29 @@ import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
-import { SETTINGS_HASH, isSettingsHash, useUi } from './stores/ui';
+import { useStrategies } from './stores/strategies';
+import { SETTINGS_HASH, isSettingsHash, settingsSectionOf, useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
 
 const workspaces = useWorkspaces();
 const ui = useUi();
 const rolePrompts = useRolePrompts();
+const strategies = useStrategies();
 useKeyboardViewport();
 
 /** The page follows the hash: `#/settings/roles` or a workspace's `#/w/<id>`. */
 const onHash = () => {
   const settings = isSettingsHash(window.location.hash);
-  if (ui.page === 'settings' && !settings && rolePrompts.dirty && !window.confirm(DISCARD)) {
-    window.location.hash = SETTINGS_HASH;
+  const section = settingsSectionOf(window.location.hash);
+  // Leaving a section with unsaved edits, to another section or out of Settings, asks first.
+  const leaving = ui.page === 'settings' && (!settings || section !== ui.settingsSection);
+  const unsaved = ui.settingsSection === 'roles' ? rolePrompts.dirty : strategies.dirty;
+  if (leaving && unsaved && !window.confirm(DISCARD)) {
+    window.location.hash = ui.settingsSection === 'roles' ? SETTINGS_HASH : '#/settings/strategies';
     return;
   }
   ui.page = settings ? 'settings' : 'workspace';
+  if (settings) ui.settingsSection = section;
   const id = /^#\/w\/(.+)$/.exec(window.location.hash)?.[1];
   if (!settings && id && id !== workspaces.currentId) void workspaces.open(id).catch(ui.report);
 };

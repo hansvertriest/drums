@@ -1,4 +1,4 @@
-import type { Autonomy, Budget, UpdateWorkspaceRequest, WorkspaceId, WorkspaceMode } from '@drums/protocol';
+import type { Autonomy, Budget, Strategy, UpdateWorkspaceRequest, Workspace, WorkspaceId, WorkspaceMode } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api } from '../api/client';
@@ -10,13 +10,21 @@ export const useOrchestration = defineStore('orchestration', () => {
   const mode = ref<WorkspaceMode>('peer');
   const autonomy = ref<Autonomy>(2);
   const budget = ref<Budget>();
+  /** The strategy version it runs, and the strategies it could switch to. */
+  const strategy = ref<Workspace['strategy']>();
+  const strategies = ref<Strategy[]>([]);
   const orchestrated = computed(() => mode.value === 'orchestrated');
 
-  const load = (id: WorkspaceId, next: { mode?: WorkspaceMode | undefined; autonomy?: Autonomy | undefined; budget?: Budget | undefined }) => {
+  const load = (id: WorkspaceId, next: { mode?: WorkspaceMode | undefined; autonomy?: Autonomy | undefined; budget?: Budget | undefined; strategy?: Workspace['strategy'] }) => {
     workspace.value = id;
     mode.value = next.mode ?? 'peer';
     autonomy.value = next.autonomy ?? 2;
     budget.value = next.budget;
+    strategy.value = next.strategy;
+  };
+
+  const loadStrategies = async () => {
+    strategies.value = await api.strategies();
   };
 
   const update = async (change: UpdateWorkspaceRequest) => {
@@ -25,7 +33,7 @@ export const useOrchestration = defineStore('orchestration', () => {
     load(saved.id, saved);
   };
 
-  return { workspace, mode, autonomy, budget, orchestrated, load, update };
+  return { workspace, mode, autonomy, budget, strategy, strategies, orchestrated, load, loadStrategies, update };
 });
 
 export const orchestrationLive: LiveModuleFactory = () => {

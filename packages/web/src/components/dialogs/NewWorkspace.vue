@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ProjectList } from '@drums/protocol';
-import { onMounted, ref } from 'vue';
+import type { ProjectList, Strategy } from '@drums/protocol';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
@@ -17,6 +17,37 @@ const picked = ref<Record<string, string>>({});
 const branch = ref('');
 /** One orchestrator takes the goal and delegates, instead of agents you guide. */
 const orchestrate = ref(false);
+/** The strategy an orchestrated workspace runs: suggested from the goal until you pick one yourself. */
+const strategies = ref<Strategy[]>([]);
+const strategy = ref('');
+const pickedByYou = ref(false);
+const SUGGEST_AFTER_MS = 600;
+let suggestTimer: ReturnType<typeof setTimeout> | undefined;
+
+const nameOf = (s: Strategy) => s.versions.find((v) => v.version === s.current)?.name ?? s.id;
+
+const suggest = () => {
+  clearTimeout(suggestTimer);
+  if (!orchestrate.value || pickedByYou.value || !goal.value.trim()) return;
+  suggestTimer = setTimeout(() => {
+    const asked = goal.value.trim();
+    void api
+      .suggestStrategy(asked)
+      .then(({ strategy: suggested }) => {
+        if (!pickedByYou.value && asked === goal.value.trim()) strategy.value = suggested;
+      })
+      .catch(ui.report);
+  }, SUGGEST_AFTER_MS);
+};
+watch([goal, orchestrate], suggest);
+watch(orchestrate, (on) => {
+  if (on && strategies.value.length === 0) void api.strategies().then((list) => (strategies.value = list)).catch(ui.report);
+});
+onBeforeUnmount(() => clearTimeout(suggestTimer));
+const pick = (event: Event) => {
+  pickedByYou.value = true;
+  strategy.value = (event.target as HTMLSelectElement).value;
+};
 
 const toggle = (name: string, base: string) => {
   const next = { ...picked.value };
@@ -36,7 +67,7 @@ const start = async () => {
   try {
     const repos = Object.entries(picked.value).map(([name, base]) => ({ name, base }));
     const named = repos.length > 0 && branch.value.trim() ? { branch: branch.value.trim() } : {};
-    await workspaces.create({ goal: goal.value.trim(), repos, ...named, ...(orchestrate.value ? { mode: 'orchestrated' as const } : {}) });
+    await workspaces.create({ goal: goal.value.trim(), repos, ...named, ...(orchestrate.value ? { mode: 'orchestrated' as const, ...(strategy.value ? { strategy: strategy.value } : {}) } : {}) });
     ui.newWorkspaceOpen = false;
   } catch (error) {
     ui.report(error);
@@ -66,6 +97,13 @@ const start = async () => {
         <input id="branch" v-model="branch" placeholder="Leave empty and drums names it" />
       </template>
       <label class="pick orchestrate"><input v-model="orchestrate" type="checkbox" /> Orchestrate: one agent delegates the work</label>
+      <template v-if="orchestrate">
+        <label for="strategy">Strategy</label>
+        <select id="strategy" :value="strategy" @change="pick">
+          <option value="">Let drums choose</option>
+          <option v-for="s in strategies" :key="s.id" :value="s.id">{{ nameOf(s) }}</option>
+        </select>
+      </template>
       <div class="acts">
         <button type="button" @click="ui.newWorkspaceOpen = false">Cancel</button>
         <button class="primary" type="submit" :disabled="!goal.trim() || starting">{{ starting ? 'Starting…' : 'Start' }}</button>
