@@ -174,6 +174,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     board: (...args) => deps.orchestration().board(...args),
     decide: (...args) => deps.orchestration().decide(...args),
     proposePlan: (...args) => deps.orchestration().proposePlan(...args),
+    finishJob: (...args) => deps.orchestration().finishJob(...args),
   };
   const overview = (workspace: WorkspaceId, reader?: AgentId) =>
     workspaceOverview({ store, artifacts, posts, roles, code: deps.code }, workspace, reader);

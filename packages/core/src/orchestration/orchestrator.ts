@@ -1,4 +1,4 @@
-import type { TaskKind, TaskSize, TaskUsage } from '@drums/protocol';
+import type { Retrospective, TaskKind, TaskSize, TaskUsage } from '@drums/protocol';
 import type { AgentId, AgentStatus, PermissionDecision, PermissionRequest, RoleId, Task, TaskId, TaskPost, TurnOutcome, TurnUsage, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
@@ -16,7 +16,7 @@ import type { Timers } from '../ports/timers.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
-import { gateAnswer, planText, taskAnswer, taskOpening, taskUpdate, WRAP_UP } from './task-messages.js';
+import { gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskUpdate, WRAP_UP } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -51,6 +51,10 @@ export interface OrchestratorDeps {
   /** How many tasks may run at once per workspace. */
   maxParallel: number;
   ceilings: Ceilings;
+  /** A job's retrospective data, from tracking. */
+  retrospective(workspace: WorkspaceId): Promise<Retrospective>;
+  /** Marks the job finished. */
+  markFinished(workspace: WorkspaceId): Promise<void>;
   /** The strategy version a workspace runs, if any. */
   strategyOf(workspace: WorkspaceId): Promise<PinnedStrategy | undefined>;
   /** What each task cost, from tracking: nothing is computed twice. */
@@ -69,7 +73,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, strategyOf, rolloverTokens }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, strategyOf, retrospective, markFinished, rolloverTokens }: OrchestratorDeps) {
   const limitPause = createLimitPause({
     tasks,
     runner,
@@ -341,6 +345,20 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const found = await runner.find(workspace, agent);
       const strategy = found && orchestrates(found.role) ? await strategyOf(workspace) : undefined;
       return strategy ? strategyBlock(strategy, await guards.settings(workspace)) : '';
+    },
+    /** The orchestrator says the job is done. Refused while any task is open; on success, the retrospective data to write up. */
+    async finishJob(workspace: WorkspaceId, by: AgentId, summary: string): Promise<Retrospective> {
+      const open = (await tasks.list(workspace)).filter((task) => !isFinal(task.status));
+      if (open.length > 0) throw new ConflictError(`Tasks are still open (${open.map((task) => `${task.id} ${task.status}`).join(', ')}). Finish or cancel them first.`);
+      await posts.add(workspace, by, { kind: 'note', title: 'Job finished', message: summary });
+      await markFinished(workspace);
+      return retrospective(workspace);
+    },
+    /** The user asked for a retrospective, finished or not: the orchestrator gets the data and writes it up. */
+    async requestRetrospective(workspace: WorkspaceId): Promise<void> {
+      const orchestrator = await guards.orchestratorOf(workspace);
+      if (!orchestrator) throw new ConflictError('This workspace has no orchestrator to write a retrospective.');
+      await inbox.add(workspace, orchestrator.id, retroRequest(await retrospective(workspace)));
     },
     /** The workspace switched strategy: its orchestrator hears the new playbook. Running tasks go on as they are. */
     async strategyChanged(workspace: WorkspaceId): Promise<void> {

@@ -7,6 +7,12 @@ import { workspaceParam } from '../validate.js';
 export const retrospectiveRoutes: RouteGroup = {
   path: '/api/workspaces/:ws/retrospective',
   create({ services }) {
-    return new Hono().get('/', async (c) => c.json((await services.tracking.retrospective(workspaceParam(c))) satisfies Retrospective));
+    return new Hono()
+      .get('/', async (c) => c.json((await services.tracking.retrospective(workspaceParam(c))) satisfies Retrospective))
+      // Asks the orchestrator to write the retrospective now, finished or not.
+      .post('/', async (c) => {
+        await services.orchestrator.requestRetrospective(workspaceParam(c));
+        return c.body(null, 202);
+      });
   },
 };

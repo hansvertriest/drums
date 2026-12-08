@@ -112,6 +112,8 @@ describe('main', () => {
     expect(Retrospective.parse(await response.json())).toMatchObject({ strategy: { id: 'lean-build', version: 0 }, vsIntent: { autonomy: 3 } });
     const { ws } = await createWorkspace('Peer');
     expect((await get(`/api/workspaces/${ws}/retrospective`)).status).toBe(409);
+    expect((await send('POST', `/api/workspaces/${workspace.id}/retrospective`, {})).status).toBe(202);
+    expect((await send('POST', `/api/workspaces/${ws}/retrospective`, {})).status).toBe(409);
   });
 
   it('lists, saves and resets role prompts', async () => {

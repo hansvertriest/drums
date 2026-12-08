@@ -135,6 +135,8 @@ export function createServices(deps: ServiceDeps): Services {
     ceilings: deps.ceilings ?? DEFAULT_CEILINGS,
     taskUsage: async (workspace) => (await tracking.metrics(workspace)).byTask,
     strategyOf,
+    retrospective: (workspace) => tracking.retrospective(workspace),
+    markFinished: async (workspace) => void (await store.updateWorkspace(workspace, (w) => ({ ...w, finishedAt: clock.now().toISOString() }))),
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });

@@ -159,7 +159,7 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       const workspaces = await store.listWorkspaces();
       return Promise.all(
         workspaces.map(async (workspace) => {
-          const { id, goal, title, agents: members, repos, archivedAt } = workspace;
+          const { id, goal, title, agents: members, repos, archivedAt, finishedAt } = workspace;
           const last = (await posts.list(id)).filter(isAuthored).at(-1);
           const lastRole = members.find((agent) => agent.id === last?.agent)?.role;
           const counts = repos.length > 0 ? await code.changes(workspace) : undefined;
@@ -172,6 +172,7 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
             ...(last ? { lastPost: last.seq } : {}),
             ...(counts ? { additions: counts.additions, deletions: counts.deletions } : {}),
             ...(archivedAt ? { archived: true } : {}),
+            ...(finishedAt ? { finished: true } : {}),
           };
         }),
       );

@@ -8,6 +8,7 @@ import { delegateTool } from './delegate.js';
 import { cancelTaskTool } from './cancel-task.js';
 import { decideTool } from './decide.js';
 import { feedTool } from './feed.js';
+import { finishJobTool } from './finish-job.js';
 import { handoverTool } from './handover.js';
 import { impactTool } from './impact.js';
 import { postTool } from './post.js';
@@ -37,6 +38,7 @@ export const tools: readonly ToolDefinition[] = [
   taskBoardTool,
   decideTool,
   proposePlanTool,
+  finishJobTool,
 ];
 
 export type ToolRegistry = Registry<ToolDefinition>;

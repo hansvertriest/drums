@@ -51,7 +51,7 @@ const openSettings = () => {
         <span class="icon">{{ initials(workspace) }}<StatusDot class="corner" :status="workspace.status" /><b v-if="workspace.id !== workspaces.currentId && news.hasNews(workspace)" class="news" title="New since you looked" /></span>
         <span class="text">
           <span class="goal" :title="workspace.goal">{{ workspaceName(workspace) }}</span>
-          <span class="meta">{{ workspace.status }}<template v-if="workspace.lastRole"> · {{ workspace.lastRole }}</template><template v-if="workspace.additions !== undefined"> · +{{ workspace.additions }} −{{ workspace.deletions }}</template></span>
+          <span class="meta">{{ workspace.finished ? 'finished' : workspace.status }}<template v-if="workspace.lastRole"> · {{ workspace.lastRole }}</template><template v-if="workspace.additions !== undefined"> · +{{ workspace.additions }} −{{ workspace.deletions }}</template></span>
         </span>
       </button>
       <button v-if="archived.length > 0" type="button" class="toggle" :aria-expanded="showArchived" @click="showArchived = !showArchived">

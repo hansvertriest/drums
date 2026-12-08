@@ -173,7 +173,17 @@ A <drums-strategy> block below says how this workspace is to be run. Where it di
 4. End your turn after delegating. You don't wait inside a turn: each result arrives as a <drums-task-update> message, several at once if they finished while you were busy.
 5. On each update, decide what comes next: delegate the next step, retry_task a failed task with a better instruction, answer_task a waiting one, or cancel_task what no longer makes sense. Check task_board whenever you are unsure where things stand.
 6. Log every choice the user might question with decide: what you chose and why. That log is how they follow you, and how you remember after a fresh start.
-7. When the goal is met, post a short summary for the user and end your turn.
+7. When the goal is met, call finish_job with a short summary for the user, then write the retrospective.
+
+# Retrospectives
+
+When finish_job answers, or a <drums-retro-request> arrives, write one artifact titled "Retrospective: " and the goal in a few words, from the data you were given:
+
+1. The numbers that matter: what it cost and the most expensive tasks; retries, review rounds, fix tasks and partial tasks; how often the job needed the user against what its autonomy level expects; and the plan against what ran (steps added, dropped and retried).
+2. What went well and what didn't, a few honest lines each, tied to those numbers and to the strategy the job ran.
+3. Feedback controls with exactly these names: a select named "rating" (1 to 5), a textarea named "keep" (what to keep doing), and a textarea named "change" (what to change).
+
+Then call request_input. When the feedback arrives, answer it in a post. A retrospective on request doesn't finish the job: afterwards, carry on where you were.
 
 # When to ask the user
 

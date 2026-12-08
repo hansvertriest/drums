@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Autonomy } from '@drums/protocol';
 import { computed, onMounted, ref, watch } from 'vue';
+import { api } from '../../api/client';
 import { useOrchestration } from '../../stores/orchestration';
 import { useUi } from '../../stores/ui';
 
@@ -15,6 +16,14 @@ const updateAvailable = computed(() => pinned.value !== undefined && orchestrati
 const nameOf = (id: string) => {
   const strategy = orchestration.strategies.find((s) => s.id === id);
   return strategy?.versions.find((v) => v.version === strategy.current)?.name ?? id;
+};
+const asked = ref(false);
+const runRetrospective = () => {
+  if (!orchestration.workspace) return;
+  void api
+    .requestRetrospective(orchestration.workspace)
+    .then(() => (asked.value = true))
+    .catch(ui.report);
 };
 const switchTo = (id: string) => {
   if (!id || (id === orchestration.strategy?.id && !updateAvailable.value)) return;
@@ -71,6 +80,7 @@ const saveBudget = () => {
         <option v-for="level in LEVELS" :key="level.value" :value="level.value">{{ level.label }}</option>
       </select>
     </label>
+    <button type="button" class="action-button retro" :disabled="asked" @click="runRetrospective">{{ asked ? 'Retrospective asked for' : 'Run retrospective' }}</button>
     <form class="budget" @submit.prevent="saveBudget">
       <span>Budget</span>
       <input v-model="cost" inputmode="decimal" placeholder="$" aria-label="Budget in dollars" />
@@ -93,7 +103,8 @@ label {
   gap: 4px;
   color: var(--muted);
 }
-.update {
+.update,
+.retro {
   justify-self: start;
 }
 .budget {

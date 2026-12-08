@@ -1,4 +1,4 @@
-import type { PermissionDecision, PermissionRequest, RoleId, Task, TaskUsage } from '@drums/protocol';
+import type { PermissionDecision, PermissionRequest, Retrospective, RoleId, Task, TaskUsage } from '@drums/protocol';
 
 const attr = (value: string) => value.replace(/["<>\n]/g, ' ');
 
@@ -50,3 +50,7 @@ export function gateAnswer(row: PermissionRequest, decision: PermissionDecision,
 /** The one extra turn of a task that reached its size. */
 export const WRAP_UP =
   "You've reached this task's size. Commit what works, then call report_back with what's done and exactly what's left.";
+
+/** What the orchestrator writes a retrospective from, on request or after finishing the job. */
+export const retroRequest = (data: Retrospective) =>
+  `<drums-retro-request>\n${JSON.stringify(data)}\n</drums-retro-request>\n\nWrite the retrospective artifact as your approach describes, then call request_input.`;

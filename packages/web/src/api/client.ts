@@ -64,6 +64,7 @@ export const api = {
   projects: () => request('/api/projects', ProjectList),
   workspace: (ws: string) => request(workspacePath(ws), WorkspaceState),
   metrics: (ws: string) => request(workspacePath(ws) + '/metrics', WorkspaceMetrics),
+  requestRetrospective: (ws: string) => request<void>(`${workspacePath(ws)}/retrospective`, undefined, { method: 'POST' }),
   updateWorkspace: (ws: string, body: UpdateWorkspaceRequest) => request(workspacePath(ws), Workspace, withBody('PATCH', body)),
   addAgent: (ws: string, instruction: string) => request(`${workspacePath(ws)}/agents`, Agent, withBody('POST', { instruction })),
   sendMessage: (ws: string, agent: string, text: string, focus?: Focus, images: Array<{ type: ImageType; data: string }> = [], about?: string) =>

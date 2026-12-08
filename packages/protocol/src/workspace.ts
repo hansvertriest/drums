@@ -61,6 +61,8 @@ export const Workspace = z.object({
   strategy: z.object({ id: z.string().min(1), version: z.number().int().nonnegative() }).optional(),
   /** Autonomy 1: a task finished, and nothing is delegated until you have answered. */
   heldForYou: z.boolean().optional(),
+  /** The orchestrator called the job finished: its retrospective follows. */
+  finishedAt: z.iso.datetime().optional(),
   /** Absent means the strategy's level, else 2. */
   autonomy: Autonomy.optional(),
   budget: Budget.optional(),
@@ -86,5 +88,7 @@ export const WorkspaceSummary = z.object({
   additions: z.number().int().nonnegative().optional(),
   deletions: z.number().int().nonnegative().optional(),
   archived: z.boolean().optional(),
+  /** An orchestrated job that was finished. */
+  finished: z.boolean().optional(),
 });
 export type WorkspaceSummary = z.infer<typeof WorkspaceSummary>;
