@@ -10,6 +10,7 @@ import SideSheet from './components/layout/SideSheet.vue';
 import PhoneTopBar from './components/layout/PhoneTopBar.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
+import StatusRail from './components/timeline/StatusRail.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
 import { useEscStack } from './composables/useEscStack';
@@ -67,7 +68,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <AppHeader v-if="workspaces.current && !ui.booting" />
       <PhoneTopBar />
-      <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current }">
+      <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen }">
         <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
         <main v-else-if="!workspaces.current" class="centre">
           <EmptyState logo title="No workspace yet" text="Start one with a goal, and the agents take it from there.">
@@ -76,7 +77,9 @@ onBeforeUnmount(() => {
         </main>
         <template v-else>
           <main class="centre">
-            <Timeline />
+            <!-- ⤢: the rail stands in; the timeline stays mounted so it keeps its scroll and open node. -->
+            <StatusRail v-if="sheet.expanded && sheet.isOpen" />
+            <Timeline v-show="!(sheet.expanded && sheet.isOpen)" />
           </main>
           <SideSheet />
         </template>
@@ -113,13 +116,17 @@ onBeforeUnmount(() => {
 .body.with-view {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
+/* ⤢: the sheet takes the page; the timeline is a rail of status dots. */
+.body.with-view.expanded {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
 .centre {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.centre > :last-child {
+.centre > * {
   flex: 1;
 }
 .skeleton {
@@ -152,7 +159,8 @@ onBeforeUnmount(() => {
 /* Phones: no column of icons; an open artifact covers the timeline until ✕. */
 @media (max-width: 900px) {
   .body,
-  .body.with-view {
+  .body.with-view,
+  .body.with-view.expanded {
     grid-template-columns: minmax(0, 1fr);
     margin-left: 0;
   }

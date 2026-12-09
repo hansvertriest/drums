@@ -2,6 +2,7 @@
 import type { PermissionRequest, Post, Step } from '@drums/protocol';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useOpenNode } from '../../composables/useOpenNode';
+import { useSheet } from '../../stores/sheet';
 import { buildTimeline, groupByLatestEditor } from '../../orchestration/timeline';
 import { useAgents } from '../../stores/agents';
 import { useArtifacts } from '../../stores/artifacts';
@@ -26,6 +27,7 @@ const threads = useThreads();
 const ui = useUi();
 const workspaces = useWorkspaces();
 const node = useOpenNode();
+const sheet = useSheet();
 const scroller = ref<HTMLElement>();
 const unfolded = ref(false);
 
@@ -66,7 +68,7 @@ watch(size, () => {
 </script>
 
 <template>
-  <section class="timeline" aria-label="Timeline">
+  <section class="timeline" :class="{ beside: sheet.isOpen }" aria-label="Timeline">
     <Breadcrumb />
     <div ref="scroller" class="scroll">
       <template v-if="node.orchestrator.value">
@@ -184,5 +186,16 @@ watch(size, () => {
 .archived button:hover,
 .add:hover {
   color: var(--ink);
+}
+/* Narrow (spec §2): a task node's size and cost drop out under 560px, and beside the sheet at 1280 or below. */
+@container timeline (max-width: 560px) {
+  .scroll :deep(.wide-only) {
+    display: none;
+  }
+}
+@media (max-width: 1280px) {
+  .beside :deep(.wide-only) {
+    display: none;
+  }
 }
 </style>

@@ -119,6 +119,28 @@ describe('the timeline with an orchestrator', () => {
     expect(app.get('.view .bar').text()).toContain('Plan');
   });
 
+  it('shrinks the timeline to a rail of status dots under ⤢, and a dot shrinks the sheet and opens its node', async () => {
+    const app = orchestrated();
+    await nodeOf(app, 'orchestrator').get('.card').trigger('click');
+    await app.get('[aria-label="Expand"]').trigger('click');
+    const dots = app.findAll('.rail .spot');
+    expect(dots.map((dot) => dot.attributes('aria-label'))).toEqual(['Orchestrator', 'Scoper · t1: Task t1', 'Designer · t2: Task t2']);
+    expect(app.get('.timeline').attributes('style')).toContain('display: none');
+    await dots[2]!.trigger('click');
+    expect(app.find('.rail').exists()).toBe(false);
+    expect(app.get('.timeline').attributes('style') ?? '').not.toContain('display: none');
+    expect(useTasks().selectedId).toBe('t2');
+    expect(useArtifacts().currentId).toBe('a1');
+  });
+
+  it('marks size and cost to drop out beside the sheet', async () => {
+    const app = orchestrated();
+    expect(app.get('.timeline').classes()).not.toContain('beside');
+    expect(nodeOf(app, 't2').get('.pill.wide-only').text()).toBe('M');
+    await nodeOf(app, 'orchestrator').get('.card').trigger('click');
+    expect(app.get('.timeline').classes()).toContain('beside');
+  });
+
   it('shows what is held for a running agent in its thread', async () => {
     const app = orchestrated();
     useAgents().setHeld([{ id: 'h1', agent: 'd', at: at(6), kind: 'message', text: 'and the footer' }]);

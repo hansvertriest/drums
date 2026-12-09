@@ -69,8 +69,8 @@ const close = () => {
         <span v-if="task" class="title" :class="{ cancelled: task.status === 'cancelled' }">{{ task.title }}</span>
         <span class="meta">
           <span class="status">{{ statusText }}</span>
-          <span v-if="task?.size" class="pill">{{ task.size }}</span>
-          <span v-if="spent?.calls" class="cost">{{ formatUsd(spent.costUsd) }} · {{ spent.calls }} calls</span>
+          <span v-if="task?.size" class="pill wide-only">{{ task.size }}</span>
+          <span v-if="spent?.calls" class="cost wide-only">{{ formatUsd(spent.costUsd) }} · {{ spent.calls }} calls</span>
           <span v-if="cardCount" class="pill" :title="`${cardCount} artifacts`">▤ {{ cardCount }}</span>
           <span v-if="pending" class="pending" :title="`${pending} answers not sent yet`">{{ pending }}</span>
         </span>
@@ -195,12 +195,5 @@ header {
 .small {
   width: 7px;
   height: 7px;
-}
-/* Narrow: size and cost drop out. */
-@container timeline (max-width: 560px) {
-  .cost,
-  .pill:not(.code) {
-    display: none;
-  }
 }
 </style>
