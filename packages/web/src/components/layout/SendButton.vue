@@ -8,7 +8,7 @@ const { count } = useSendGroups();
 </script>
 
 <template>
-  <button class="header-pill send" :class="{ primary: count > 0 }" type="button" :aria-expanded="ui.sendOpen" @click="ui.sendOpen = !ui.sendOpen">
+  <button class="header-pill send" data-send-trigger :class="{ primary: count > 0 }" type="button" :aria-expanded="ui.sendOpen" @click="ui.sendOpen = !ui.sendOpen">
     <span>Send</span> <span class="count">{{ count }}</span>
   </button>
 </template>

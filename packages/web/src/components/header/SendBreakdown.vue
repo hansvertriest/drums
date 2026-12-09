@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentId } from '@drums/protocol';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { api } from '../../api/client';
 import { useSendGroups } from '../../composables/useSendGroups';
 import { DELIVERY_TEXT, deliveryOf } from '../../orchestration/send';
@@ -84,19 +84,10 @@ const sendNow = (agent: AgentId) => {
 const cancel = (id: string) => {
   if (workspaces.currentId) void api.cancelHeld(workspaces.currentId, id).catch(ui.report);
 };
-
-/** No click-outside: answering in an artifact behind it is the point. Esc closes it. */
-const onKey = (event: KeyboardEvent) => {
-  if (event.key !== 'Escape' || event.defaultPrevented) return;
-  ui.sendOpen = false;
-  event.preventDefault();
-};
-onMounted(() => document.addEventListener('keydown', onKey));
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 </script>
 
 <template>
-  <ResponsivePanel class="breakdown" label="Send" :style="{ top: '56px', right: '14px', width: '400px' }" @close="ui.sendOpen = false">
+  <ResponsivePanel class="breakdown" label="Send" dismiss-trigger="[data-send-trigger]" :style="{ top: '56px', right: '14px', width: '400px' }" @close="ui.sendOpen = false">
     <h4>Send</h4>
     <section v-for="group in groups" :key="group.key" class="group" :class="{ skipped: skipped.has(group.key) }" :data-group="group.key">
       <div class="to">

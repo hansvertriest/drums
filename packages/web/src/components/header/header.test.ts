@@ -78,6 +78,26 @@ describe('the Send breakdown', () => {
     app.unmount();
   });
 
+  it('closes on Esc after a recipient menu inside it, and on a click outside', async () => {
+    const app = shell();
+    const esc = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await app.get('header .send').trigger('click');
+    await app.get('[data-group="d"] .recipient-chip').trigger('click');
+    expect(app.find('[data-group="d"] [role="menu"]').exists()).toBe(true);
+    esc();
+    await flushPromises();
+    expect(app.find('[data-group="d"] [role="menu"]').exists()).toBe(false);
+    expect(useUi().sendOpen).toBe(true);
+    esc();
+    await flushPromises();
+    expect(useUi().sendOpen).toBe(false);
+    await app.get('header .send').trigger('click');
+    expect(useUi().sendOpen).toBe(true);
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(useUi().sendOpen).toBe(false);
+    app.unmount();
+  });
+
   it('resets a changed recipient', async () => {
     const app = shell();
     await app.get('header .send').trigger('click');
