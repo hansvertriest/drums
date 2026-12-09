@@ -1,11 +1,13 @@
 import type { MapState, ProjectList, Workspace, WorkspaceId, WorkspaceRepo } from '@drums/protocol';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { BranchChanges, Git } from '../ports/git.js';
+import type { CodeModel } from '../ports/code-model.js';
 import type { CodeReview, ImpactResult, MapSource, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
 import type { Projects } from '../ports/projects.js';
 import type { WorkspaceStore } from '../ports/store.js';
 import { findRepo } from './code-sessions.js';
+import { EMPTY_MODEL, isModelAware, ownersMarkdown } from './model.js';
 import type { KeptSessions } from './session-keeper.js';
 
 export interface PendingCode extends PendingReview {
@@ -26,7 +28,12 @@ export interface CodeService {
   ): Promise<{ repos: WorkspaceRepo[]; failedInstalls: Array<{ repo: string; error: string }> }>;
   /** Starts the sessions now, so the map is ready when it is opened. Those that can't run try again on demand. */
   openAll(workspace: WorkspaceId): Promise<void>;
+  /** With the mechanism that owns each symbol it names, in a model-aware repo. */
   impact(workspace: WorkspaceId, target?: string): Promise<{ found: boolean; text: string }>;
+  /** Each repo's structural model; empty for a repo with no tags, or whose session can't run. */
+  models(workspace: WorkspaceId): Promise<Array<{ repo: string; model: CodeModel }>>;
+  /** The repos whose code tags at least one mechanic or entity (D2): the work there is model-aware. */
+  modelAware(workspace: WorkspaceId): Promise<string[]>;
   /** Whether any repo's worktree has uncommitted changes. Needs no running session. */
   uncommitted(workspace: WorkspaceId): Promise<boolean>;
   mapState(workspace: WorkspaceId): Promise<MapState>;
@@ -81,6 +88,19 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
   const nothingFound = (results: ReadonlyArray<{ repo: string; result: ImpactResult }>, target: string) => {
     const reasons = results.map(({ repo, result }) => (result.status === 'not-found' ? `${repo}: ${result.message}` : repo));
     return `Nothing matches "${target}". ${reasons.join(' ')}\nTry a Class.method, Class or function name, or a file path relative to its repo. A symbol in a file dyffle doesn't index can't be found; read the file instead. With no target you get a summary of the branch.`;
+  };
+
+  const models: CodeService['models'] = async (id) => {
+    const { repos } = await load(id);
+    return Promise.all(
+      repos.map(async (repo) => ({
+        repo: repo.name,
+        model: await sessions
+          .session(id, repo)
+          .then((session) => session.model())
+          .catch(() => EMPTY_MODEL),
+      })),
+    );
   };
 
   return {
@@ -141,7 +161,10 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
           const local = target?.startsWith(prefix) ? target.slice(prefix.length) : target;
           try {
             const session = await sessions.session(id, repo);
-            return { repo: repo.name, result: await session.impact(local) };
+            const result = await session.impact(local);
+            if (result.status === 'not-found' || result.symbols.length === 0) return { repo: repo.name, result };
+            const mechanisms = ownersMarkdown(await session.model().catch(() => EMPTY_MODEL), result.symbols);
+            return { repo: repo.name, result: mechanisms ? { ...result, markdown: `${result.markdown}\n\n${mechanisms}` } : result };
           } catch (error) {
             return { repo: repo.name, result: { status: 'not-found', message: message(error) } satisfies ImpactResult as ImpactResult };
           }
@@ -154,6 +177,10 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       }
       if (repos.length === 1) return { found: true, text: hits[0]!.markdown };
       return { found: true, text: hits.map(({ repo, markdown }) => `# ${repo}\n\n${markdown}`).join('\n\n') };
+    },
+    models,
+    async modelAware(id) {
+      return (await models(id)).filter(({ model }) => isModelAware(model)).map(({ repo }) => repo);
     },
     async mapState(id) {
       const { repos, branch } = await load(id);

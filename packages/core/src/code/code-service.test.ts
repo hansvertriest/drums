@@ -191,6 +191,43 @@ describe('impact through its tool', () => {
   });
 });
 
+const MODEL = {
+  mechanisms: [
+    { kind: 'mechanic' as const, id: 'paging', responsibility: 'Cut lists into pages.', dependsOn: ['item'], home: 'src/p.ts#Pager', symbols: ['src/p.ts#Pager', 'src/p.ts#Pager.page'], files: ['src/p.ts'], implementations: [], uses: ['item'], undeclared: [], unused: [] },
+  ],
+  entities: [],
+  warnings: [],
+};
+
+describe('the model', () => {
+  it('puts a line per id and the rules in the overview of a tagged repo, and nothing for an untagged one', async () => {
+    const harness = createHarness();
+    const { ws } = await codeWorkspace(harness);
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    await harness.services.agents.add(ws, 'more');
+    const first = harness.backend.last().received[0]!;
+    expect(first).toMatch(/model of api\/.*\n {4}- mechanic paging: Cut lists into pages\. · dependsOn item/);
+    expect(first).toMatch(/working in the model:/);
+    expect(first).not.toMatch(/model of web/);
+    expect(await harness.services.code.modelAware(ws)).toEqual(['api']);
+  });
+
+  it('leaves the overview alone when nothing is tagged', async () => {
+    const { harness } = await codeWorkspace();
+    expect(harness.backend.last().received[0]).not.toMatch(/model/);
+  });
+
+  it('names the mechanism that owns each symbol impact mentions', async () => {
+    const { harness, ws } = await codeWorkspace(createHarness(), repos.slice(0, 1));
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    harness.code.state.impact = { status: 'found', markdown: '## impact', symbols: ['src/p.ts#Pager.page', 'src/q.ts#other'] };
+    const { text } = await harness.backend.last().tool('impact', {});
+    expect(text).toMatch(/\*\*Mechanisms\*\*/);
+    expect(text).toMatch(/- mechanic `paging`: `src\/p\.ts#Pager\.page`/);
+    expect(text).toMatch(/in no mechanism: 1 of them/);
+  });
+});
+
 describe('the role', () => {
   it('carries the work loop: test, impact, commit', async () => {
     const { harness } = await codeWorkspace();
