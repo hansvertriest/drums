@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DecisionPost, TaskPost } from '@drums/protocol';
-import { computed } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { renderMarkdown } from '../../markdown';
 import { shortTime } from '../../time';
 
 const props = defineProps<{ post: TaskPost | DecisionPost }>();
@@ -21,13 +22,32 @@ const line = computed(() => {
   const { arrow, verb } = EVENT[post.event];
   return { arrow, text: `${post.task} ${verb} · ${post.title} (${post.role})`, detail: post.event === 'delegated' || post.event === 'received' ? undefined : post.text, tone: post.event };
 });
+
+/** A result can be a whole report: rendered like the thread, clamped to about 3 lines on the spine. */
+const html = computed(() => (line.value.detail ? renderMarkdown(line.value.detail) : ''));
+const body = ref<HTMLElement>();
+const expanded = ref(false);
+const overflows = ref(false);
+const measure = () => {
+  const el = body.value;
+  overflows.value = el !== undefined && el.scrollHeight > el.clientHeight + 1;
+};
+onMounted(measure);
+watch(html, () => {
+  expanded.value = false;
+  void nextTick(measure);
+});
 </script>
 
 <template>
   <div class="log-line" :class="line.tone">
     <time>{{ shortTime(post.at) }}</time>
     <span class="arrow" aria-hidden="true">{{ line.arrow }}</span>
-    <span class="text">{{ line.text }}<span v-if="line.detail" class="detail"> — {{ line.detail }}</span></span>
+    <span class="text">{{ line.text }}</span>
+    <template v-if="html">
+      <div ref="body" class="detail md" :class="{ clamped: !expanded }" v-html="html" />
+      <button v-if="overflows || expanded" type="button" class="more" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'less' : 'more' }}</button>
+    </template>
   </div>
 </template>
 
@@ -54,9 +74,36 @@ const line = computed(() => {
 .decision .arrow {
   color: var(--accent);
 }
+.detail,
+.more {
+  grid-column: 3;
+}
 .detail {
+  min-width: 0;
   color: var(--muted);
-  white-space: pre-line;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.detail.clamped {
+  max-height: calc(3 * 1.4em);
+  overflow: hidden;
+}
+.detail :deep(h1),
+.detail :deep(h2),
+.detail :deep(h3),
+.detail :deep(h4) {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+}
+.more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
 }
 .text {
   min-width: 0;
