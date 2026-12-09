@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CodeReviewSession } from '@drums/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTempRepo, runGit, tempDirs, writeFile } from '../../testing/temp-repo.js';
 import { createDyffleCodeReview } from './code-review.js';
 import { startHost } from './host-client.js';
@@ -149,6 +149,31 @@ describe('the design drums keeps', () => {
     writeFile(join(parent, 'designs'), 'repo.dyffle.design.json', '{ not json');
     expect(await designOf(await open())).toBeUndefined();
   });
+});
+
+describe('a change to the design', () => {
+  it('restarts the session with it when the file appears, changes or goes, and the map keeps working', async () => {
+    const session = await open();
+    const seen: string[] = [];
+    session.subscribe((event) => seen.push(event));
+    writeDesign(DESIGN);
+    await vi.waitFor(async () => expect(await designOf(session)).toMatchObject({ planned: 1 }), { timeout: 15_000, interval: 200 });
+    expect(seen).toContain('views');
+    writeDesign({ ...DESIGN, mechanisms: [...DESIGN.mechanisms, { kind: 'mechanic', id: 'export', responsibility: 'Exports.' }] });
+    await vi.waitFor(async () => expect(await designOf(session)).toMatchObject({ planned: 2 }), { timeout: 15_000, interval: 200 });
+    rmSync(design);
+    await vi.waitFor(async () => expect(await designOf(session)).toBeUndefined(), { timeout: 15_000, interval: 200 });
+    expect((await viewsOf(session)).map((v) => v.kind)).toEqual(['branch', 'uncommitted']);
+    expect(JSON.parse(readFileSync(join(repo, '.dyffle', 'server.json'), 'utf8')).url).toBe(viewerUrl);
+  }, 60_000);
+
+  it('keeps the design it has while the file does not read', async () => {
+    writeDesign(DESIGN);
+    const session = await open();
+    writeFile(join(parent, 'designs'), 'repo.dyffle.design.json', '{ half');
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(await designOf(session)).toMatchObject({ planned: 1 });
+  }, 15_000);
 });
 
 describe('impact', () => {
