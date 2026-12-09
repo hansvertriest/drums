@@ -16,7 +16,7 @@ This document is for the agents building drums. Read it fully before writing cod
 |---|---|
 | **Workspace** | One goal, e.g. "Checkout v2". Has agents, artifacts and a feed. May have repos attached; then it also has one branch name, shared by all its repos. |
 | **Agent** | One Claude Code session with a role, inside one workspace. Agents in a workspace are peers and run in parallel. One can pass work to another with a handover (§4.1). |
-| **Role** | What an agent is for: Scoper, Researcher, Designer, Coder, Reviewer. Defines its prompt, its tools and its default artifact kind. Roles are a registry; more will be added. |
+| **Role** | What an agent is for: Scoper, Researcher, Designer, Architect, Coder, Reviewer. Defines its prompt, its tools and its default artifact kind. Roles are a registry; more will be added. |
 | **Artifact** | A living document shared by all agents in the workspace, with versions. Most are HTML; the branch map is a special kind. Any agent may post a new version of any artifact. |
 | **Version** | An immutable snapshot of an artifact, with its author (an agent), a one-line note of what changed, and a time. |
 | **Post** | An entry in an agent's thread: a new artifact version, a note (a post without an artifact), or a handover. Workspaces from before dyffle 0.8 also have code checkpoints. |
@@ -149,6 +149,8 @@ export interface RoleDefinition {
   needsRepo?: boolean;              // Coder: true
   access?: SystemAccess;            // what it can touch besides its tools (§4.1)
   defaultArtifactKind?: ArtifactKindId;
+  writesDesigns?: boolean;          // Architect: its overview lists each repo's design path (§4.2)
+  modelRules?: string[];            // its own rules in "working in the model", after the shared ones (§4.2)
 }
 ```
 
@@ -235,13 +237,15 @@ web/src/
 - **Close** ends the session for good and takes the agent out of the recipient picker. What it posted stays, and its name still shows on it.
 - **Access:** `shell-and-files`, which every role has, is the user's own Claude Code setup: shell, files, web, MCP servers, skills, plugins, hooks and CLAUDE.md. Only `AskUserQuestion` and plan mode stay off, since `request_input` does that job. Sessions run in `auto`: a classifier approves or denies each call, and what it can't decide sets the agent to `input` with an allow/deny row in its thread. Without `auto` on the account or model, everything that needs approval gets a row. The working directory is not a security boundary. `tools-only` remains for a role that should have nothing but its tools. Changing code stays the Coder's job, by its prompt.
 - **Tool steps** stream as events and fill the Steps view.
+- **The Architect** designs the structural model before code is built. It writes one dyffle design per repo (`dyffle.design.json`: `modelVersion: 1`, `source: "design"`, `title`, `mechanisms`, `entities`, `rules`, `openQuestions`, ids in kebab case) at the path its overview lists, in the workspace's `designs/` folder and never in a worktree (§7). That folder is no guarded folder, so the write needs no approval. It reuses the model's ids and copies unchanged fields word for word (a reworded field shows as `differs`), states a field to pin it (a field the design leaves out never differs, Q13), and keeps cross-repo dependencies in the plan rather than in `dependsOn` (Q12). Open questions go in a small question artifact; each answer moves into the design and the question leaves it (Q4). It checks its work with `model_element` and the map's overlay, and writes no code and no tags. Tools: the usual artifact, post, feed, `request_input` and `handover` set, plus `impact` and `model_element`. Default task kind: `design`. It doesn't need a repo, so the end-of-turn checks for repo roles (§4.3) leave it alone.
 
 > The Claude Agent SDK's exact function and option names must be checked against its docs (`code.claude.com/docs/en/agent-sdk`) when writing `adapters/claude`. Nothing outside that folder may depend on them.
 
 ### 4.2 Context the agent gets
 
 - **First turn:** a short workspace overview: goal, the other agents and their roles, the roles it can hand over to, each artifact with its latest version and author, the last few posts, and on code the branch and a change summary. It contains pointers, not content; the agent fetches detail with its tools.
-- **The model (model-aware repos):** for each repo whose code tags at least one `@mechanic` or `@entity` (D2), the overview adds a `model of <repo>/` section: one line per id, `kind id: responsibility · dependsOn a, b`, with its design status when it isn't built (`planned, no code yet` or `differs`), and the design's counts when the repo has a design. Then, once, `working in the model`: locate every change in the model first, put new code in an existing mechanism or tag a new one with one home per id, never patch locally what a mechanism owns, and keep `@dependsOn` true. Untagged repos get nothing. `model_element` fetches one id in full.
+- **The model (model-aware repos):** for each repo whose code tags at least one `@mechanic` or `@entity` (D2), the overview adds a `model of <repo>/` section: one line per id, `kind id: responsibility · dependsOn a, b`, with its design status when it isn't built (`planned, no code yet` or `differs`), and the design's counts when the repo has a design. Then, once, `working in the model`: locate every change in the model first, put new code in an existing mechanism or tag a new one with one home per id, never patch locally what a mechanism owns, and keep `@dependsOn` true. A repo with a design but no tags yet gets these sections too, so a Coder building from a design has them from the first commit. The reader's role adds its `modelRules` after the shared ones: the Coder tags the pieces a commit builds in that commit with one home per id, tags only new code and leaves existing untagged code alone (Q7), never tags implementations, and takes `unknown-id` / `planned-dependency` warnings as fine while the missing piece lands later; the Reviewer (Q9) checks the mechanisms a change touches, undeclared or unused dependencies, and any design element left `planned` or `differs`. A repo with neither tags nor design gets nothing. `model_element` fetches one id in full.
+- **Designs (`writesDesigns`):** for a reader whose role writes designs (the Architect), the overview adds a `designs` section with each repo's design path, from `CodeService.design()`.
 - **Every message:** a focus block in front of the user's text:
 
   ```
