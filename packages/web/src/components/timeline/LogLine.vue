@@ -88,6 +88,8 @@ watch(html, () => {
 .detail.clamped {
   max-height: calc(3 * 1.4em);
   overflow: hidden;
+  /* Headings and lists don't sit on the 1.4em grid, so the cut can show the top of a next line: fade it out. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.4em), transparent);
 }
 .detail :deep(h1),
 .detail :deep(h2),
