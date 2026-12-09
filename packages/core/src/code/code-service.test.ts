@@ -3,7 +3,7 @@ import { createHarness } from '../testing/harness.js';
 import type { CodeModel } from '../ports/code-model.js';
 import { workspaceOverview } from '../overview/overview.js';
 import { createRoleRegistry } from '../roles/registry.js';
-import { MODEL_BUILDING_RULES } from './model.js';
+import { MODEL_BUILDING_RULES, MODEL_READING_RULES, modelLine } from './model.js';
 
 const repos = [
   { name: 'api', base: 'main' },
@@ -300,6 +300,44 @@ describe('role rules in the model', () => {
   it('gives them for a repo that only has a design, and not without a model or design', async () => {
     expect((await agentOf('coder', { api: PLANNED_ONLY })).first).toMatch(/model of api\/[\s\S]*design: 1 planned[\s\S]*Tag the pieces a commit builds/);
     expect((await agentOf('coder')).first).not.toMatch(/Tag the pieces/);
+  });
+});
+
+describe('reading and building rules (D3)', () => {
+  it('gives the Architect the reading rule but no building rules, and a Coder both', async () => {
+    const architect = await agentOf('architect', { api: MODEL });
+    expect(architect.first).toContain(MODEL_READING_RULES[0]);
+    for (const rule of MODEL_BUILDING_RULES) expect(architect.first).not.toContain(rule);
+    const coder = await agentOf('coder', { api: MODEL });
+    expect(coder.first).toContain(MODEL_READING_RULES[0]);
+    for (const rule of MODEL_BUILDING_RULES) expect(coder.first).toContain(rule);
+  });
+
+  it('names model_element in the model header only for a reader that has the tool', async () => {
+    const researcher = await agentOf('researcher', { api: MODEL });
+    expect(researcher.first).toContain('model of api/ (mechanics and entities):');
+    expect(researcher.first).not.toContain('model_element');
+    const coder = await agentOf('coder', { api: MODEL });
+    expect(coder.first).toContain('model of api/ (mechanics and entities; model_element gives one in full):');
+  });
+
+  it('shows one design-unreadable line for a repo with a broken design and no tags', async () => {
+    const { first } = await agentOf('coder', { api: { mechanisms: [], entities: [], warnings: [], designError: 'Unexpected end of JSON input' } });
+    expect(first).toMatch(/model of api\/ \(.*\):\n {4}- design unreadable: Unexpected end of JSON input\n/);
+    expect(first.match(/design unreadable/g)).toHaveLength(1);
+  });
+});
+
+describe('modelLine', () => {
+  const paging = MODEL.mechanisms[0]!;
+  it('says only planned and differs, never untracked or built', () => {
+    expect(modelLine({ ...paging, design: { status: 'planned' } })).toMatch(/ · planned, no code yet$/);
+    expect(modelLine({ ...paging, design: { status: 'differs' } })).toMatch(/ · differs from the design$/);
+    for (const status of ['untracked', 'built'] as const) {
+      const line = modelLine({ ...paging, design: { status } });
+      expect(line).toBe('mechanic paging: Cut lists into pages. · dependsOn item');
+      expect(line).not.toMatch(/untracked/);
+    }
   });
 });
 
