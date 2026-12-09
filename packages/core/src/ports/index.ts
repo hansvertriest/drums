@@ -3,6 +3,7 @@ export type * from './clock.js';
 export type * from './code-model.js';
 export type * from './code-review.js';
 export type * from './dependencies.js';
+export type * from './design-files.js';
 export type * from './git.js';
 export type * from './ids.js';
 export type * from './projects.js';

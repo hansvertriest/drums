@@ -81,6 +81,7 @@ export function createHarness() {
     dependencies: code.dependencies,
     projects: code.projects,
     codeReview: code.codeReview,
+    designFiles: code.designFiles,
     viewerUrl: (workspace, repo) => `http://drums/map/${workspace}/${repo}/`,
     firstRole: 'scoper',
     sessionGraceMs: 60_000,

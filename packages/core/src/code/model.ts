@@ -22,6 +22,13 @@ export function modelLine(element: ModelElement): string {
   return parts.join(' · ');
 }
 
+/** The design's ids the code doesn't match yet: planned (no code) or differs (some field disagrees). Q3, Q11. */
+export function unbuiltIds(model: CodeModel): { planned: string[]; differs: string[] } {
+  const elements = modelElements(model);
+  const withStatus = (status: 'planned' | 'differs') => elements.filter((element) => element.design?.status === status).map((element) => element.id);
+  return { planned: withStatus('planned'), differs: withStatus('differs') };
+}
+
 export const designCounts = ({ counts }: NonNullable<CodeModel['design']>) =>
   `design: ${counts.planned} planned, ${counts.built} built, ${counts.differs} differs, ${counts.untracked} untracked`;
 

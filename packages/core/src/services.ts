@@ -12,6 +12,7 @@ import type { Clock } from './ports/clock.js';
 import type { Timers } from './ports/timers.js';
 import type { CodeReview } from './ports/code-review.js';
 import type { Dependencies } from './ports/dependencies.js';
+import type { DesignFiles } from './ports/design-files.js';
 import type { Git } from './ports/git.js';
 import type { Ids } from './ports/ids.js';
 import type { Projects } from './ports/projects.js';
@@ -58,6 +59,8 @@ export interface ServiceDeps {
   dependencies: Dependencies;
   projects: Projects;
   codeReview: CodeReview;
+  /** The design files drums keeps next to each worktree: when they were written, and removing them after the build. */
+  designFiles: DesignFiles;
   /** Where the map's frame of a repo is served. */
   viewerUrl(workspace: string, repo: string): string;
   /** The role drums falls back on when the picker returns nothing usable. */
@@ -152,7 +155,7 @@ export function createServices(deps: ServiceDeps): Services {
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
-  const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
+  const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions, designFiles: deps.designFiles });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
   const workspaces = createWorkspaceService({
     strategies: {

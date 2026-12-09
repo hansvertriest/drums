@@ -4,6 +4,7 @@ import type { BranchChanges, Git } from '../ports/git.js';
 import type { CodeModel, ModelCheck } from '../ports/code-model.js';
 import type { CodeReview, ImpactResult, MapSource, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
+import type { DesignFiles } from '../ports/design-files.js';
 import type { Projects } from '../ports/projects.js';
 import type { WorkspaceStore } from '../ports/store.js';
 import { findRepo } from './code-sessions.js';
@@ -36,6 +37,10 @@ export interface CodeService {
   modelAware(workspace: WorkspaceId): Promise<string[]>;
   /** Where the repo's design file goes: in the workspace folder, never in the worktree (spec §7). */
   design(workspace: WorkspaceId, repo: string): string;
+  /** The repos that have a design file now, with when it was last written. Reads no model, so it is cheap. */
+  designs(workspace: WorkspaceId): Promise<KeptDesign[]>;
+  /** Removes every repo's design file (Q11): each session restarts without it, and the tags are the model from then on. */
+  removeDesigns(workspace: WorkspaceId): Promise<KeptDesign[]>;
   /** `dyffle model check` per repo whose check found something; a repo whose session can't run is left out. */
   modelChecks(workspace: WorkspaceId): Promise<Array<{ repo: string; check: ModelCheck }>>;
   /** Whether any repo's worktree has uncommitted changes. Needs no running session. */
@@ -52,6 +57,13 @@ export interface CodeService {
   markDelivered(workspace: WorkspaceId, repo: string, marks: readonly string[]): Promise<void>;
 }
 
+/** A design file drums keeps for a repo (spec §7). */
+export interface KeptDesign {
+  repo: string;
+  path: string;
+  writtenAt: Date;
+}
+
 export interface CodeServiceDeps {
   store: WorkspaceStore;
   git: Git;
@@ -59,13 +71,14 @@ export interface CodeServiceDeps {
   projects: Projects;
   codeReview: CodeReview;
   sessions: KeptSessions;
+  designFiles: DesignFiles;
 }
 
 const NONE: BranchChanges = { files: 0, additions: 0, deletions: 0 };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function createCodeService(deps: CodeServiceDeps): CodeService {
-  const { store, git, dependencies, projects, codeReview, sessions } = deps;
+  const { store, git, dependencies, projects, codeReview, sessions, designFiles } = deps;
 
   const load = async (id: WorkspaceId) => {
     const workspace = await store.getWorkspace(id);
@@ -92,6 +105,18 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
   const nothingFound = (results: ReadonlyArray<{ repo: string; result: ImpactResult }>, target: string) => {
     const reasons = results.map(({ repo, result }) => (result.status === 'not-found' ? `${repo}: ${result.message}` : repo));
     return `Nothing matches "${target}". ${reasons.join(' ')}\nTry a Class.method, Class or function name, or a file path relative to its repo. A symbol in a file dyffle doesn't index can't be found; read the file instead. With no target you get a summary of the branch.`;
+  };
+
+  const designs: CodeService['designs'] = async (id) => {
+    const { repos } = await load(id);
+    const kept = await Promise.all(
+      repos.map(async ({ name }) => {
+        const path = sessions.design(id, name);
+        const writtenAt = await designFiles.writtenAt(path);
+        return writtenAt ? [{ repo: name, path, writtenAt }] : [];
+      }),
+    );
+    return kept.flat();
   };
 
   const models: CodeService['models'] = async (id) => {
@@ -184,6 +209,12 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
     },
     models,
     design: (id, repo) => sessions.design(id, repo),
+    designs,
+    async removeDesigns(id) {
+      const kept = await designs(id);
+      await Promise.all(kept.map(({ path }) => designFiles.remove(path)));
+      return kept;
+    },
     async modelChecks(id) {
       const { repos } = await load(id);
       const checks = await Promise.all(

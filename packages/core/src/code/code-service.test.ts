@@ -292,6 +292,20 @@ describe('the designs section', () => {
   });
 });
 
+describe('the design files', () => {
+  it('lists the repos that have one, with when it was written, and removes them all', async () => {
+    const { harness, ws } = await codeWorkspace();
+    const path = `/workspaces/${ws}/designs/web.dyffle.design.json`;
+    expect(await harness.services.code.designs(ws)).toEqual([]);
+    const written = new Date('2026-01-02T00:00:00Z');
+    harness.code.state.designs.set(path, written);
+    expect(await harness.services.code.designs(ws)).toEqual([{ repo: 'web', path, writtenAt: written }]);
+    expect(await harness.services.code.removeDesigns(ws)).toEqual([{ repo: 'web', path, writtenAt: written }]);
+    expect(harness.code.state.designs.size).toBe(0);
+    expect(await harness.services.code.designs(ws)).toEqual([]);
+  });
+});
+
 describe('the role', () => {
   it('carries the work loop: test, impact, commit', async () => {
     const { harness } = await codeWorkspace();

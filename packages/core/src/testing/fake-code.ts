@@ -1,6 +1,7 @@
 import type { CodeModel, ModelCheck } from '../ports/code-model.js';
 import type { CodeReview, CodeReviewEventType, CodeReviewSession, ImpactResult, OpenSessionRequest, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
+import type { DesignFiles } from '../ports/design-files.js';
 import type { BranchChanges, Git, WorktreeRequest } from '../ports/git.js';
 import type { Project, Projects } from '../ports/projects.js';
 
@@ -28,6 +29,8 @@ export function createFakeCode() {
     /** Per worktree; a worktree without one has no problems. */
     checks: new Map<string, ModelCheck>(),
     pending: new Map<string, PendingReview>(),
+    /** Design files by path, with when they were written: set one to act as the Architect writing it. */
+    designs: new Map<string, Date>(),
     failAdd: undefined as string | undefined,
     failOpen: undefined as string | undefined,
     failInstall: undefined as string | undefined,
@@ -53,6 +56,11 @@ export function createFakeCode() {
   };
 
   const projects: Projects = { list: () => state.projectList };
+
+  const designFiles: DesignFiles = {
+    writtenAt: async (path) => state.designs.get(path),
+    remove: async (path) => void state.designs.delete(path),
+  };
 
   const codeReview: CodeReview = {
     async open(request) {
@@ -95,5 +103,5 @@ export function createFakeCode() {
     },
   };
 
-  return { ...state, state, git, dependencies, projects, codeReview };
+  return { ...state, state, git, dependencies, projects, codeReview, designFiles };
 }
