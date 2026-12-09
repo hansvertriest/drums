@@ -19,8 +19,9 @@ export interface InboxInput {
 }
 
 /**
- * Gates and permission rows waiting for an answer, then agents that asked a question (on `input`,
- * or their task waits on one), then what Send hasn't taken yet: each answered artifact and each
+ * Gates and permission rows waiting for an answer, then agents that asked the user a question
+ * (on `input`). A task agent's `request_input` goes to the agent that delegated its task: the task
+ * waits and the agent ends in `review`, and none of that is for the user. Then what Send hasn't taken yet: each answered artifact and each
  * repo with line comments. A question names the agent's latest note and the artifact it edited last.
  */
 export function collectInbox({ agents, tasks, permissions, posts, send }: InboxInput): InboxItem[] {
@@ -35,9 +36,8 @@ export function collectInbox({ agents, tasks, permissions, posts, send }: InboxI
     items.push({ kind: request.gate ? 'gate' : 'permission', key: `r:${request.id}`, agent: request.agent, task: taskOf(request.agent), request });
   }
 
-  const waiting = new Set(tasks.filter((task) => task.status === 'waiting' && task.waitingFor?.kind === 'question' && task.agent).map((task) => task.agent!));
   for (const agent of agents) {
-    if (asking.has(agent.id) || (agent.status !== 'input' && !waiting.has(agent.id))) continue;
+    if (asking.has(agent.id) || agent.status !== 'input') continue;
     let note: string | undefined;
     let artifact: ArtifactId | undefined;
     for (const post of posts) {

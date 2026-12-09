@@ -87,4 +87,11 @@ describe('collectInbox', () => {
     const permissions = [{ id: 'p2', agent: 'coder', tool: 'Bash', title: 'Run', detail: 'ls', at, status: 'pending' as const }];
     expect(collectInbox({ agents, tasks: [], permissions, posts: [], send: [] }).map((i) => i.kind)).toEqual(['permission']);
   });
+
+  it('leaves out a question a task agent asked the Orchestrator', () => {
+    const agents = [agent('orch'), agent('reviewer', { status: 'review', task: 't24' })];
+    const tasks = [{ id: 't24', by: 'orch', title: 'Review', role: 'reviewer', instruction: 'x', status: 'waiting' as const, waitingFor: { kind: 'question' as const }, agent: 'reviewer', createdAt: at }];
+    const posts = [{ seq: 1, agent: 'reviewer', at, kind: 'note' as const, title: 'Asked', message: 'Which widths?' }];
+    expect(collectInbox({ agents, tasks, permissions: [], posts, send: [] })).toEqual([]);
+  });
 });
