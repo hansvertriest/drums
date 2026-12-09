@@ -73,6 +73,19 @@ describe('the bridge script', () => {
     expect(click('in')).toBe(false);
   });
 
+  it('passes Esc and m to the app, but not m typed into a field', () => {
+    const { posted } = boot('<input name="q">');
+    const press = (key: string, target: EventTarget = document.body) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    press('Escape');
+    press('m');
+    press('m', document.querySelector('input')!);
+    press('x');
+    expect(posted.filter((m) => m.type === 'key')).toEqual([
+      { type: 'key', key: 'Escape', source: 'drums-artifact' },
+      { type: 'key', key: 'm', source: 'drums-artifact' },
+    ]);
+  });
+
   it('ignores messages from anyone but the app', () => {
     const { posted } = boot('');
     window.dispatchEvent(

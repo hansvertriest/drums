@@ -88,6 +88,13 @@ export const bridgeScript = `(function () {
     var link = event.target.closest && event.target.closest('a[href]');
     if (link && link.getAttribute('href').charAt(0) !== '#') event.preventDefault();
   }, true);
+  // Esc and m belong to the app (its Esc stack and the map), also while focus is in here.
+  document.addEventListener('keydown', function (event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    var t = event.target;
+    var typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (event.key === 'Escape' || (event.key === 'm' && !typing)) send({ type: 'key', key: event.key });
+  });
   document.addEventListener('input', report, true);
   document.addEventListener('change', report, true);
   document.addEventListener('DOMContentLoaded', function () {

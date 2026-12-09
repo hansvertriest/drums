@@ -8,6 +8,8 @@ import { Answers } from './artifact.js';
 const FrameMessage = z.discriminatedUnion('type', [
   z.object({ source: z.literal('drums-artifact'), type: z.literal('ready') }),
   z.object({ source: z.literal('drums-artifact'), type: z.literal('answers'), answers: Answers }),
+  /** A key the app handles itself, pressed while focus was in the frame. */
+  z.object({ source: z.literal('drums-artifact'), type: z.literal('key'), key: z.enum(['Escape', 'm']) }),
 ]);
 export type FrameMessage = z.infer<typeof FrameMessage>;
 

@@ -49,6 +49,7 @@ describe('parseFrameMessage', () => {
     expect(parseFrameMessage({ source: 'drums-artifact', type: 'ready' })?.type).toBe('ready');
     const answers = [{ name: 'q', label: 'Q', value: 'x' }];
     expect(parseFrameMessage({ source: 'drums-artifact', type: 'answers', answers })).toMatchObject({ answers });
+    expect(parseFrameMessage({ source: 'drums-artifact', type: 'key', key: 'Escape' })).toMatchObject({ key: 'Escape' });
   });
 
   it('drops everything else, an untrusted frame sent it', () => {
@@ -57,6 +58,7 @@ describe('parseFrameMessage', () => {
       'ready',
       { type: 'ready' },
       { source: 'drums-artifact', type: 'navigate', url: 'https://x' },
+      { source: 'drums-artifact', type: 'key', key: 'Enter' },
       { source: 'drums-artifact', type: 'answers', answers: [{ name: 'q' }] },
       { source: 'drums-artifact', type: 'answers', answers: [{ name: 'q', label: 'Q', value: 'x'.repeat(20_001) }] },
     ];
