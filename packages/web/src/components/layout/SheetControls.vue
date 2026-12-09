@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { useSheet } from '../../stores/sheet';
 
-/** ⤢ and ✕, at the end of each bar in the side sheet. */
+/** ⤢ and ✕, at the end of each bar in the side sheet. On phones only the map, a bottom sheet, keeps them; the rest has ←. */
 const sheet = useSheet();
 </script>
 
 <template>
-  <span class="controls">
+  <span class="controls" :class="{ map: sheet.top?.kind === 'map' }">
     <button
       type="button"
       class="sheet-control"
@@ -39,5 +39,10 @@ const sheet = useSheet();
 .sheet-control:hover {
   background: var(--surface-2);
   color: var(--ink);
+}
+@media (max-width: 900px) {
+  .controls:not(.map) {
+    display: none;
+  }
 }
 </style>

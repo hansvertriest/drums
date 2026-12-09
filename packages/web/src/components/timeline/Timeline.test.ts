@@ -89,7 +89,7 @@ describe('the timeline with an orchestrator', () => {
     const node = nodeOf(app, 't2');
     expect(node.text()).toContain('Sketching');
     expect(node.get('.card').text()).toContain('v2 by Designer · created by Scoper');
-    expect(app.get('.crumbs').text()).toMatch(/^Orchestrator\s*›\s*Designer · t2/);
+    expect(app.get('.crumbs').text()).toMatch(/^←?Orchestrator\s*›\s*Designer · t2/);
     expect(app.get('.composer .recipient-chip').text()).toBe('To: Designer ▾');
     await nodeOf(app, 't1').get('.head').trigger('click');
     expect(app.get('.composer .recipient-chip').text()).toBe('To: Scoper ▾');

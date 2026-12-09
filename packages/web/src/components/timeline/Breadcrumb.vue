@@ -4,7 +4,10 @@ import { useOpenNode } from '../../composables/useOpenNode';
 import { useAgents } from '../../stores/agents';
 import { useTasks } from '../../stores/tasks';
 
-/** "Orchestrator › Designer · t3" while a task is open; ✕ goes back to the orchestrator. */
+/**
+ * "Orchestrator › Designer · t3" while a task is open; ✕ goes back to the orchestrator. On phones
+ * the task is full-screen and this is its bar: ← goes back to the timeline.
+ */
 const tasks = useTasks();
 const agents = useAgents();
 const node = useOpenNode();
@@ -17,6 +20,7 @@ const where = computed(() => {
 
 <template>
   <nav v-if="node.orchestrator.value && where" class="crumbs" aria-label="Where you are">
+    <button type="button" class="up" aria-label="Back to the timeline" title="Back to the timeline" @click="node.home()">←</button>
     <button type="button" class="root" @click="node.home()">{{ node.orchestrator.value.name }}</button>
     <span aria-hidden="true">›</span>
     <b>{{ where }}</b>
@@ -63,8 +67,36 @@ const where = computed(() => {
   background: none;
   color: var(--muted);
 }
+.up {
+  display: none;
+}
 .back:hover {
   background: var(--surface-2);
   color: var(--ink);
+}
+@media (max-width: 900px) {
+  .crumbs {
+    gap: 8px;
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .up {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    font-size: 18px;
+  }
+  .root,
+  .root + span,
+  .back {
+    display: none;
+  }
 }
 </style>

@@ -12,6 +12,7 @@ import StatusDot from './StatusDot.vue';
 /**
  * A recipient chip, "To: Designer ▾", and its picker (spec §2, §5.2): every open agent with its
  * role, task and status, and what sending to it does. The composer and each Send group use it.
+ * On phones the picker is a bottom sheet.
  */
 const props = defineProps<{ to: AgentId | undefined; picked?: boolean; prefix?: string }>();
 const emit = defineEmits<{ pick: [AgentId] }>();
@@ -48,7 +49,9 @@ const addAgent = () => {
     <button type="button" class="recipient-chip" :class="{ picked }" :data-recipient="id" aria-haspopup="menu" :aria-expanded="open" @click="open = !open">
       {{ label }} <span aria-hidden="true">▾</span>
     </button>
+    <div v-if="open" class="menu-scrim" @click="open = false" />
     <div v-if="open" ref="menu" class="menu" role="menu" aria-label="Recipient">
+      <h4 class="phone-only">Send to</h4>
       <button v-for="{ agent, task, delivery } in rows" :key="agent.id" type="button" role="menuitemradio" :aria-checked="agent.id === to" class="row" @click="pick(agent.id)">
         <StatusDot :status="agent.status" />
         <span class="who"><b>{{ agent.name }}</b> <small>{{ agent.role }}<template v-if="task"> · {{ task.id }} {{ task.title }}</template></small></span>
@@ -132,5 +135,46 @@ small,
 .add {
   display: block;
   color: var(--accent);
+}
+.menu-scrim {
+  display: none;
+}
+@media (max-width: 900px) {
+  .menu-scrim {
+    display: block;
+    position: fixed;
+    z-index: 49;
+    inset: 0;
+    background: var(--shadow);
+  }
+  .menu,
+  :global(.panel) .menu {
+    position: fixed;
+    inset: auto 0 0 0;
+    min-width: 0;
+    max-width: none;
+    max-height: 70%;
+    overflow: auto;
+    padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -8px 32px var(--shadow);
+  }
+  .menu::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: 0 auto 8px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  h4 {
+    margin: 0 8px 6px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .row {
+    padding: 10px 8px;
+  }
 }
 </style>

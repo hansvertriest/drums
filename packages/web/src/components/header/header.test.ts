@@ -138,3 +138,47 @@ describe('Needs you', () => {
     app.unmount();
   });
 });
+
+describe('phones', () => {
+  it('has autonomy, metrics, all artifacts and the details under ⋯, and no autonomy in the details', async () => {
+    const app = shell();
+    await app.get('[data-more-trigger]').trigger('click');
+    const more = app.get('[role="dialog"][aria-label="More"]');
+    expect(more.text()).toContain('Autonomy');
+    await more.findAll('button').find((button) => button.text().includes('All artifacts'))!.trigger('click');
+    expect(useSheet().top?.kind).toBe('all');
+    expect(app.find('[aria-label="More"][role="dialog"]').exists()).toBe(false);
+    await app.get('[data-more-trigger]').trigger('click');
+    await app.findAll('[aria-label="More"] button').find((button) => button.text().includes('Workspace details'))!.trigger('click');
+    expect(app.get('[aria-label="Workspace details"]').text()).not.toContain('Autonomous');
+    app.unmount();
+  });
+
+  it('opens a task with ← back to the timeline, and an artifact with ← back to the task', async () => {
+    const app = shell();
+    await app.get('[data-node="t1"] .head').trigger('click');
+    expect(app.get('.timeline').classes()).toContain('focused');
+    await app.get('[data-node="t1"] .card').trigger('click');
+    expect(useSheet().top).toEqual({ kind: 'artifact', id: 'a1' });
+    await app.get('.view .sheet-back').trigger('click');
+    expect(useSheet().isOpen).toBe(false);
+    expect(useTasks().selectedId).toBe('t1');
+    await app.get('.crumbs .up').trigger('click');
+    expect(app.get('.timeline').classes()).not.toContain('focused');
+    app.unmount();
+  });
+
+  it("takes the browser's back button as one step back", async () => {
+    const app = shell();
+    await app.get('[data-node="t1"] .head').trigger('click');
+    await app.get('[data-node="t1"] .card').trigger('click');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(useSheet().isOpen).toBe(false);
+    expect(useTasks().selectedId).toBe('t1');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(useTasks().selectedId).toBeUndefined();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(useTasks().selectedId).toBeUndefined();
+    app.unmount();
+  });
+});

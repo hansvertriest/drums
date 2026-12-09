@@ -9,6 +9,7 @@ import { useWorkspaces } from '../../stores/workspaces';
 import { rendererFor } from '../../renderers';
 import { useAgents } from '../../stores/agents';
 import { shortTime } from '../../time';
+import SheetBack from '../layout/SheetBack.vue';
 import SheetControls from '../layout/SheetControls.vue';
 import ChangesSwitch from './ChangesSwitch.vue';
 import VersionPicker from './VersionPicker.vue';
@@ -90,6 +91,7 @@ const onAnswers = (next: Answer[]) => {
 <template>
   <section v-if="artifacts.current" class="view" :aria-label="artifacts.current.title">
     <header class="bar">
+      <SheetBack />
       <b class="title">{{ artifacts.current.title }}</b>
       <button
         v-if="!renderer?.ownVersions && artifacts.current.versions.length > 0"

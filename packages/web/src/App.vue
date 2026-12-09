@@ -7,13 +7,13 @@ import SendBreakdown from './components/header/SendBreakdown.vue';
 import ConnectionLost from './components/layout/ConnectionLost.vue';
 import EmptyState from './components/layout/EmptyState.vue';
 import SideSheet from './components/layout/SideSheet.vue';
-import PhoneTopBar from './components/layout/PhoneTopBar.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
 import StatusRail from './components/timeline/StatusRail.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
 import { useEscStack } from './composables/useEscStack';
+import { useHistoryBack } from './composables/useHistoryBack';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
 import { useSheet } from './stores/sheet';
@@ -28,6 +28,7 @@ const strategies = useStrategies();
 const sheet = useSheet();
 useKeyboardViewport();
 useEscStack();
+useHistoryBack();
 
 /** The page follows the hash: `#/settings/roles` or a workspace's `#/w/<id>`. */
 const onHash = () => {
@@ -66,9 +67,8 @@ onBeforeUnmount(() => {
     <WorkspaceStrip />
     <SettingsPage v-if="ui.page === 'settings'" />
     <template v-else>
-      <AppHeader v-if="workspaces.current && !ui.booting" />
-      <PhoneTopBar />
-      <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen }">
+      <AppHeader />
+      <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen, 'map-on-top': sheet.top?.kind === 'map' }">
         <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
         <main v-else-if="!workspaces.current" class="centre">
           <EmptyState logo title="No workspace yet" text="Start one with a goal, and the agents take it from there.">
@@ -156,15 +156,19 @@ onBeforeUnmount(() => {
     animation: none;
   }
 }
-/* Phones: no column of icons; an open artifact covers the timeline until ✕. */
+/*
+ * Phones (spec §2): no column of icons; an open artifact or the list covers the timeline until ←.
+ * The map is a bottom sheet over it.
+ */
 @media (max-width: 900px) {
   .body,
   .body.with-view,
   .body.with-view.expanded {
+    position: relative;
     grid-template-columns: minmax(0, 1fr);
     margin-left: 0;
   }
-  .body.with-view > .centre {
+  .body.with-view:not(.map-on-top) > .centre {
     display: none;
   }
 }

@@ -5,6 +5,7 @@ import { useAgents } from '../../stores/agents';
 import { useAnswers } from '../../stores/answers';
 import { useArtifacts } from '../../stores/artifacts';
 import { useTasks } from '../../stores/tasks';
+import SheetBack from '../layout/SheetBack.vue';
 import SheetControls from '../layout/SheetControls.vue';
 import StatusDot from '../shared/StatusDot.vue';
 import NodeArtifacts from '../timeline/NodeArtifacts.vue';
@@ -32,6 +33,7 @@ const groups = computed(() => {
 <template>
   <section class="all" aria-label="All artifacts">
     <header class="bar">
+      <SheetBack />
       <b class="title">▤ All artifacts</b>
       <span class="count">{{ artifacts.shown.length }}</span>
       <SheetControls class="end" />

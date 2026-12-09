@@ -56,6 +56,18 @@ const showArchived = ref(false);
 const restore = (id: string) => void workspaces.setArtifactArchived(id, false).catch(ui.report);
 const orchestratorHeld = computed(() => agents.held.filter((message) => message.agent === node.orchestrator.value?.id));
 
+/** Phones show an open task full-screen: its thread and artifacts, ← and the composer (spec §2). */
+const focused = computed(() => node.orchestrator.value !== undefined && tasks.selected !== undefined);
+/** Where the timeline was, for ← to come back to; a task opens at its latest. */
+let homeScroll = 0;
+watch(focused, (now) => {
+  if (!scroller.value || !window.matchMedia?.('(max-width: 900px)').matches) return;
+  if (now) homeScroll = scroller.value.scrollTop;
+  void nextTick(() => {
+    if (scroller.value) scroller.value.scrollTop = now ? scroller.value.scrollHeight : homeScroll;
+  });
+});
+
 /** Follow new entries while the end is in view. */
 const size = computed(() => timeline.value.entries.length + threads.posts.length + threads.steps.length);
 watch(size, () => {
@@ -68,7 +80,7 @@ watch(size, () => {
 </script>
 
 <template>
-  <section class="timeline" :class="{ beside: sheet.isOpen }" aria-label="Timeline">
+  <section class="timeline" :class="{ beside: sheet.isOpen, focused }" aria-label="Timeline">
     <Breadcrumb />
     <div ref="scroller" class="scroll">
       <template v-if="node.orchestrator.value">
@@ -196,6 +208,28 @@ watch(size, () => {
 @media (max-width: 1280px) {
   .beside :deep(.wide-only) {
     display: none;
+  }
+}
+/* Phones: an open task takes the screen; the rest of the timeline waits behind ←. */
+@media (max-width: 900px) {
+  .focused .scroll {
+    padding: 0;
+  }
+  .focused .scroll > :not(.spine),
+  .focused .spine > :not(.node.open),
+  .focused .spine::before {
+    display: none;
+  }
+  .focused .spine {
+    padding-left: 0;
+  }
+  .focused .spine > :deep(.node.open) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .focused .spine > :deep(.node.open > .body) {
+    border-top: 0;
   }
 }
 </style>
