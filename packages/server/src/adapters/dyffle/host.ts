@@ -4,7 +4,7 @@
  * dyffle and Node, and type-only imports, so Node can run it as TypeScript as well as built.
  */
 import { existsSync, unwatchFile, watchFile } from 'node:fs';
-import { LiveSession, readDesign, type Design } from 'dyffle';
+import { LiveSession, readDesign, type Design, type Index } from 'dyffle';
 import type { HostError, HostMessage, HostRequest, StartOptions } from './host-protocol.js';
 
 /** How often to look at the design file, in ms: as often as dyffle looks at the working tree. */
@@ -107,6 +107,12 @@ function serve() {
         return (await live()).labels();
       case 'index':
         return (await live()).index(...request.args);
+      case 'model': {
+        const json = (await live()).index(0);
+        if (json === undefined) return undefined;
+        const { model, design, designLink } = JSON.parse(json) as Index;
+        return JSON.stringify({ model, design, designLink });
+      }
       case 'views':
         return (await live()).views();
       case 'source':

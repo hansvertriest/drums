@@ -18,6 +18,8 @@ export type HostCall =
   | { method: 'tick'; args: [] }
   | { method: 'labels'; args: [] }
   | { method: 'index'; args: [number] }
+  /** The live index's `model`, `design` and `designLink` as JSON, so the whole index needn't cross over. */
+  | { method: 'model'; args: [] }
   | { method: 'views'; args: [] }
   | { method: 'source'; args: [string, string] }
   | { method: 'review'; args: [string] }

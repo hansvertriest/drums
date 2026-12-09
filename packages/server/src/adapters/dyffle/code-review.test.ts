@@ -190,13 +190,81 @@ describe('impact', () => {
     expect(await session.impact()).toMatchObject({ status: 'found' });
     expect(await session.impact('src/math.ts')).toMatchObject({ status: 'found', markdown: expect.stringContaining('twice') });
     expect(await session.impact('twice')).toMatchObject({ status: 'found' });
-    expect(await session.impact('A.add')).toMatchObject({ status: 'found' });
+    expect(await session.impact('A.add')).toMatchObject({ status: 'found', symbols: ['src/more.ts#A.add'] });
+    expect(await session.impact('twice')).toMatchObject({ symbols: expect.arrayContaining(['src/math.ts#twice', 'src/math.ts#add']) });
     expect((await session.impact('add')).status).toBe('ambiguous');
   });
 
   it('turns an unknown target into a result', async () => {
     const session = await open();
     expect(await session.impact('nothingLikeThis')).toMatchObject({ status: 'not-found', message: expect.stringMatching(/nothingLikeThis/) });
+  });
+});
+
+const TAGGED = `/**
+ * @mechanic note-file
+ * @responsibility Keep notes in one file.
+ * @dependsOn note
+ */
+export class NoteFile {
+  read(): Note[] { return []; }
+}
+
+/** @entity note
+ * @holds A note's text.
+ * @invariant text is never empty
+ */
+export interface Note { text: string }
+
+export function edit(file: NoteFile): Note[] {
+  return file.read();
+}
+`;
+
+describe('the model', () => {
+  it('is empty without tags', async () => {
+    const session = await open();
+    expect(await session.model()).toEqual({ mechanisms: [], entities: [], warnings: [] });
+  });
+
+  it('holds the tagged mechanics and entities, in drums\' shape, with an edit made just now', async () => {
+    const session = await open();
+    writeFile(repo, 'src/notes.ts', TAGGED);
+    const model = await session.model();
+    expect(model.mechanisms).toEqual([
+      expect.objectContaining({
+        kind: 'mechanic',
+        id: 'note-file',
+        responsibility: 'Keep notes in one file.',
+        dependsOn: ['note'],
+        home: 'src/notes.ts#NoteFile',
+        symbols: expect.arrayContaining(['src/notes.ts#NoteFile', 'src/notes.ts#NoteFile.read']),
+        files: ['src/notes.ts'],
+        implementations: ['src/notes.ts#edit'],
+        undeclared: [],
+        unused: [],
+      }),
+    ]);
+    expect(model.entities).toEqual([expect.objectContaining({ id: 'note', holds: "A note's text.", invariants: ['text is never empty'] })]);
+    expect(model.design).toBeUndefined();
+  });
+
+  it('carries the design: statuses, differences, planned ids and counts', async () => {
+    writeFile(repo, 'src/notes.ts', TAGGED);
+    writeDesign({
+      ...DESIGN,
+      title: 'Notes',
+      mechanisms: [...DESIGN.mechanisms, { kind: 'mechanic', id: 'note-file', responsibility: 'Something else.' }],
+      rules: [{ id: 'r1', text: 'Only note-file touches the disk.', appliesTo: ['note-file'] }],
+    });
+    const model = await (await open()).model();
+    expect(model.mechanisms.map(({ id, design }) => [id, design?.status])).toEqual([
+      ['note-file', 'differs'],
+      ['reporting', 'planned'],
+    ]);
+    expect(model.mechanisms[0]!.design?.differences).toEqual([{ field: 'responsibility', design: 'Something else.', code: 'Keep notes in one file.' }]);
+    expect(model.mechanisms[1]).toMatchObject({ responsibility: 'Reports.', symbols: [] });
+    expect(model.design).toMatchObject({ title: 'Notes', counts: { planned: 1, differs: 1, untracked: 1 }, rules: [{ id: 'r1', appliesTo: ['note-file'] }] });
   });
 });
 

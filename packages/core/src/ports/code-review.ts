@@ -1,12 +1,14 @@
+import type { CodeModel } from './code-model.js';
+
 /** The subset of dyffle drums uses (spec §7). `core` never sees dyffle's own types. */
 /** `views`: a dyffle of the branch, a commit or the uncommitted changes changed. */
 export type CodeReviewEventType = 'views' | 'status' | 'review';
 
 export type ImpactResult =
-  /** Markdown for the agent: one node, one file, or the branch summary. */
-  | { status: 'found'; markdown: string }
+  /** Markdown for the agent: one node, one file, or the branch summary. `symbols`: the node ids it names. */
+  | { status: 'found'; markdown: string; symbols: string[] }
   /** The name fits several nodes; the Markdown lists them. */
-  | { status: 'ambiguous'; markdown: string }
+  | { status: 'ambiguous'; markdown: string; symbols: string[] }
   | { status: 'not-found'; message: string };
 
 /** Comments Send hasn't delivered: the Markdown `dyffle comments` would print for them. */
@@ -38,6 +40,8 @@ export interface CodeReviewSession {
   subscribe(listener: (event: CodeReviewEventType) => void): () => void;
   /** A symbol or file's connections, or a summary of the branch with no target. Never throws on a bad target. */
   impact(target?: string): Promise<ImpactResult>;
+  /** The structural model of the live branch, linked with the design if there is one. Empty when nothing is tagged. */
+  model(): Promise<CodeModel>;
   /** A stopped session stays stopped. `open` on the same worktree resumes it: commit dyffles and reviews are kept. */
   stop(): Promise<void>;
 }

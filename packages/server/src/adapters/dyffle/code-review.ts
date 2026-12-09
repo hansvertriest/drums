@@ -3,6 +3,7 @@ import type { Index } from 'dyffle';
 import { z } from 'zod';
 import { startHost, type HostClient } from './host-client.js';
 import { impactOf } from './impact.js';
+import { toCodeModel, type ModelParts } from './model.js';
 import { pendingReview } from './reviews.js';
 import { viewerHtml } from './viewer.js';
 
@@ -25,9 +26,11 @@ const guarded =
   };
 
 function createSession(host: HostClient): CodeReviewSession {
-  /** The live index, up to date with the working tree. The loop would get there within a second; agents ask right after an edit. */
+  /** Catch up with the working tree. The loop would get there within a second; agents ask right after an edit. */
+  const tick = () => host.call('tick').catch((error: unknown) => console.error('drums: dyffle could not rebuild', error));
+  /** The live index, up to date with the working tree. */
   const current = async (): Promise<Index | undefined> => {
-    await host.call('tick').catch((error: unknown) => console.error('drums: dyffle could not rebuild', error));
+    await tick();
     const json = await host.call('index', 0);
     return json === undefined ? undefined : (JSON.parse(json) as Index);
   };
@@ -52,6 +55,11 @@ function createSession(host: HostClient): CodeReviewSession {
     async impact(target) {
       const index = await current();
       return index ? impactOf(index, target) : { status: 'not-found', message: 'The branch has not been indexed yet.' };
+    },
+    async model() {
+      await tick();
+      const json = await host.call('model');
+      return toCodeModel(json === undefined ? {} : (JSON.parse(json) as ModelParts));
     },
     stop: () => host.stop(),
   };

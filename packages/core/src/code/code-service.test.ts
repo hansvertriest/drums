@@ -184,7 +184,7 @@ describe('impact through its tool', () => {
     const [api] = harness.code.state.sessions;
     api!.impact = async (target) => {
       asked.push(target);
-      return { status: 'found', markdown: 'hit' };
+      return { status: 'found', markdown: 'hit', symbols: [] };
     };
     await harness.backend.last().tool('impact', { target: 'api/src/a.ts' });
     expect(asked).toEqual(['src/a.ts']);

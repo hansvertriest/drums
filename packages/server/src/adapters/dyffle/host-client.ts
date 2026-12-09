@@ -10,7 +10,7 @@ const HOST = fileURLToPath(new URL(`./host${extname(fileURLToPath(import.meta.ur
 /** How long a dyffle process gets to stop cleanly before it is killed. */
 const STOP_GRACE_MS = 10_000;
 
-type Result<M extends HostCall['method']> = M extends 'labels' ? string[] : M extends 'views' ? string : M extends 'index' | 'source' | 'review' ? string | undefined : undefined;
+type Result<M extends HostCall['method']> = M extends 'labels' ? string[] : M extends 'views' ? string : M extends 'index' | 'model' | 'source' | 'review' ? string | undefined : undefined;
 
 export type HostClient = Awaited<ReturnType<typeof startHost>>;
 
