@@ -7,8 +7,8 @@ import type { NodeArtifacts as Artifacts } from '../../orchestration/timeline';
 import { foldsMoved } from '../../orchestration/timeline';
 import { useAgents } from '../../stores/agents';
 import { useAnswers } from '../../stores/answers';
-import { useArtifacts } from '../../stores/artifacts';
 import { useMetrics } from '../../stores/metrics';
+import { useSheet } from '../../stores/sheet';
 import { useThreads } from '../../stores/threads';
 import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
@@ -24,8 +24,8 @@ import NodeArtifacts from './NodeArtifacts.vue';
 const props = defineProps<{ task?: Task | undefined; agent?: Agent | undefined; artifacts?: Artifacts | undefined }>();
 const agents = useAgents();
 const answers = useAnswers();
-const artifactStore = useArtifacts();
 const metrics = useMetrics();
+const sheet = useSheet();
 const threads = useThreads();
 const workspaces = useWorkspaces();
 const ui = useUi();
@@ -52,7 +52,6 @@ const cardCount = computed(() => props.artifacts?.cards.length ?? 0);
 const pending = computed(() => props.artifacts?.cards.reduce((total, card) => total + answers.pendingFor(card.artifact.id).length, 0) ?? 0);
 /** A code task: its agent made a checkpoint of the branch. */
 const code = computed(() => agentId.value !== undefined && threads.posts.some((post) => post.agent === agentId.value && post.kind === 'checkpoint'));
-const branchMap = computed(() => artifactStore.artifacts.find((artifact) => artifact.renderer === 'branch-map'));
 
 const close = () => {
   const agent = props.agent;
@@ -76,7 +75,7 @@ const close = () => {
           <span v-if="pending" class="pending" :title="`${pending} answers not sent yet`">{{ pending }}</span>
         </span>
       </button>
-      <button v-if="code && branchMap" type="button" class="pill code" title="Branch map" @click="artifactStore.open(branchMap.id)">⎇</button>
+      <button v-if="code && sheet.branchMap" type="button" class="pill code" title="Branch map" aria-label="Branch map" @click="sheet.openMap()">⎇</button>
       <button v-if="open && agent && !task" type="button" class="close" :aria-label="`Close ${agent.name}`" title="Close agent" @click="close">×</button>
     </header>
     <div v-if="open" class="body">

@@ -3,18 +3,19 @@ import { onBeforeUnmount, onMounted } from 'vue';
 import AddAgent from './components/dialogs/AddAgent.vue';
 import NewWorkspace from './components/dialogs/NewWorkspace.vue';
 import SendPopover from './components/dialogs/SendPopover.vue';
-import ArtifactView from './components/artifacts/ArtifactView.vue';
 import ConnectionLost from './components/layout/ConnectionLost.vue';
 import EmptyState from './components/layout/EmptyState.vue';
+import SideSheet from './components/layout/SideSheet.vue';
 import PhoneTopBar from './components/layout/PhoneTopBar.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
 import WorkspaceHeading from './components/layout/WorkspaceHeading.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
+import { useEscStack } from './composables/useEscStack';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
-import { useArtifacts } from './stores/artifacts';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
+import { useSheet } from './stores/sheet';
 import { useStrategies } from './stores/strategies';
 import { SETTINGS_HASH, isSettingsHash, settingsSectionOf, useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
@@ -23,8 +24,9 @@ const workspaces = useWorkspaces();
 const ui = useUi();
 const rolePrompts = useRolePrompts();
 const strategies = useStrategies();
-const artifacts = useArtifacts();
+const sheet = useSheet();
 useKeyboardViewport();
+useEscStack();
 
 /** The page follows the hash: `#/settings/roles` or a workspace's `#/w/<id>`. */
 const onHash = () => {
@@ -64,7 +66,7 @@ onBeforeUnmount(() => {
     <SettingsPage v-if="ui.page === 'settings'" />
     <template v-else>
       <PhoneTopBar />
-      <div class="body" :class="{ 'with-view': artifacts.current !== undefined && !ui.booting && workspaces.current }">
+      <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current }">
         <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
         <main v-else-if="!workspaces.current" class="centre">
           <EmptyState logo title="No workspace yet" text="Start one with a goal, and the agents take it from there.">
@@ -76,7 +78,7 @@ onBeforeUnmount(() => {
             <WorkspaceHeading />
             <Timeline />
           </main>
-          <ArtifactView v-if="artifacts.current" class="view" />
+          <SideSheet />
         </template>
       </div>
     </template>

@@ -79,7 +79,7 @@ const start = async () => {
 
 <template>
   <div class="scrim" @click.self="ui.newWorkspaceOpen = false">
-    <form class="modal" aria-label="New workspace" @submit.prevent="start" @keydown.esc="ui.newWorkspaceOpen = false">
+    <form class="modal" aria-label="New workspace" @submit.prevent="start" @keydown.esc.prevent="ui.newWorkspaceOpen = false">
       <h3>New workspace</h3>
       <label for="goal">Goal</label>
       <textarea id="goal" ref="input" v-model="goal" rows="4" placeholder="e.g. Scope a loyalty programme: points per euro, rewards, what it costs us." required />

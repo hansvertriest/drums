@@ -6,6 +6,7 @@ import App from './App.vue';
 import { useAgents } from './stores/agents';
 import { useArtifacts } from './stores/artifacts';
 import { useMap } from './stores/map';
+import { useSheet } from './stores/sheet';
 import { useThreads } from './stores/threads';
 import { useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
@@ -42,7 +43,7 @@ function app(repos = [repo('shop')]) {
   useMap().repos = repos;
   useMap().branch = 'drums/paging';
   useArtifacts().load([mapArtifact]);
-  useArtifacts().open('a1');
+  useSheet().openMap();
   return mount(App, { global: { plugins: [pinia] } });
 }
 

@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { renderMarkdown } from '../../markdown';
 import { useAgents } from '../../stores/agents';
 import { useArtifacts } from '../../stores/artifacts';
+import { useSheet } from '../../stores/sheet';
 import { useWorkspaces } from '../../stores/workspaces';
 import { shortTime } from '../../time';
 import LogLine from '../timeline/LogLine.vue';
@@ -16,7 +17,8 @@ const workspaces = useWorkspaces();
 const imageUrl = (name: string) => api.imageUrl(workspaces.currentId ?? '', name);
 const artifacts = useArtifacts();
 
-const show = (artifact: string, version?: number) => artifacts.open(artifact, version);
+const sheet = useSheet();
+const show = (artifact: string, version?: number) => sheet.openArtifact(artifact, version);
 </script>
 
 <template>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { MovedLine } from '../../orchestration/timeline';
 import { useAgents } from '../../stores/agents';
-import { useArtifacts } from '../../stores/artifacts';
+import { useSheet } from '../../stores/sheet';
 import { useTasks } from '../../stores/tasks';
 
 defineProps<{ line: MovedLine }>();
 const agents = useAgents();
-const artifacts = useArtifacts();
+const sheet = useSheet();
 const tasks = useTasks();
 
 /** "Designer · t3", or the name alone for an agent without a task. */
@@ -17,7 +17,7 @@ const where = (agent: string) => {
 </script>
 
 <template>
-  <button type="button" class="moved" @click="artifacts.open(line.artifact.id)">↗ {{ line.artifact.title }} moved to {{ where(line.to) }}</button>
+  <button type="button" class="moved" @click="sheet.openArtifact(line.artifact.id)">↗ {{ line.artifact.title }} moved to {{ where(line.to) }}</button>
 </template>
 
 <style scoped>

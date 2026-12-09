@@ -30,7 +30,10 @@ const onDocument = (event: Event) => {
   if (open.value && root.value && !root.value.contains(event.target as Node)) open.value = false;
 };
 const onKey = (event: KeyboardEvent) => {
-  if (event.key === 'Escape') open.value = false;
+  // Closing is this Esc's step; the side sheet's Esc stack leaves it alone.
+  if (event.key !== 'Escape' || !open.value) return;
+  open.value = false;
+  event.preventDefault();
 };
 onMounted(() => {
   document.addEventListener('pointerdown', onDocument);

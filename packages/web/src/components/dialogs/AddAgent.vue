@@ -27,7 +27,7 @@ const add = async () => {
 
 <template>
   <div class="scrim" @click.self="ui.addAgentOpen = false">
-    <form class="modal" aria-label="Add agent" @submit.prevent="add" @keydown.esc="ui.addAgentOpen = false">
+    <form class="modal" aria-label="Add agent" @submit.prevent="add" @keydown.esc.prevent="ui.addAgentOpen = false">
       <h3>Add agent</h3>
       <label for="instruction">What should it do?</label>
       <textarea id="instruction" ref="input" v-model="instruction" rows="3" placeholder="e.g. Review the scope against the goal" required />

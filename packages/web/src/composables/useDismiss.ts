@@ -11,7 +11,10 @@ export function useDismiss(panel: Ref<HTMLElement | undefined>, trigger: string,
     close();
   };
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') close();
+    if (event.key !== 'Escape') return;
+    close();
+    // This Esc was closing the panel: the side sheet's Esc stack takes no step of its own.
+    event.preventDefault();
   };
   /** The frame only becomes the active element once the blur is over. */
   const onBlur = () =>

@@ -4,14 +4,17 @@ import type { ArtifactCard } from '../../orchestration/timeline';
 import { useAgents } from '../../stores/agents';
 import { useAnswers } from '../../stores/answers';
 import { useArtifacts } from '../../stores/artifacts';
+import { useSheet } from '../../stores/sheet';
 
 const props = defineProps<{ card: ArtifactCard }>();
 const agents = useAgents();
 const answers = useAnswers();
 const artifacts = useArtifacts();
+const sheet = useSheet();
 
 const pending = computed(() => answers.pendingFor(props.card.artifact.id).length);
 const isMap = computed(() => props.card.artifact.renderer === 'branch-map');
+const on = computed(() => (isMap.value ? sheet.top?.kind === 'map' : artifacts.currentId === props.card.artifact.id));
 const byline = computed(() => {
   const { latest, createdBy } = props.card;
   const by = agents.nameOf(latest.by);
@@ -24,9 +27,9 @@ const byline = computed(() => {
   <button
     type="button"
     class="card"
-    :class="{ on: artifacts.currentId === card.artifact.id, map: isMap }"
-    :aria-current="artifacts.currentId === card.artifact.id"
-    @click="artifacts.open(card.artifact.id)"
+    :class="{ on: on, map: isMap }"
+    :aria-current="on"
+    @click="sheet.openArtifact(card.artifact.id)"
   >
     <b>{{ isMap ? '⎇ ' : '' }}{{ card.artifact.title }}</b>
     <small>{{ byline }}<span v-if="pending" class="pending" :title="`${pending} answers not sent yet`">{{ pending }}</span></small>
