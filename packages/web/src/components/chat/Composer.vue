@@ -1,46 +1,46 @@
 <script setup lang="ts">
-import type { AgentId, TaskId } from '@drums/protocol';
 import { computed, nextTick, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { usePastedImages } from '../../composables/usePastedImages';
-import { useAgents } from '../../stores/agents';
+import { DELIVERY_TEXT, deliveryOf } from '../../orchestration/send';
 import { useFocus } from '../../stores/focus';
+import { useRecipient } from '../../composables/useRecipient';
+import { useTasks } from '../../stores/tasks';
 import { useThreads } from '../../stores/threads';
 import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
+import RecipientMenu from '../shared/RecipientMenu.vue';
 import FocusChip from './FocusChip.vue';
-import { useTasks } from '../../stores/tasks';
 
-/** `to`: always this agent, whatever tab is open (the orchestrator). `about`: the task on screen, sent along. */
-const props = defineProps<{ to?: AgentId | undefined; about?: TaskId | undefined }>();
-
+/**
+ * The composer (spec §2): "To: X ▾" first, then what sending does. A running recipient gets the
+ * message when its turn ends, so it can always be sent; Stop is on the working line.
+ */
 const workspaces = useWorkspaces();
-const agents = useAgents();
+const recipient = useRecipient();
 const threads = useThreads();
+const tasks = useTasks();
 const focus = useFocus();
 const ui = useUi();
 const text = ref('');
 const field = ref<HTMLTextAreaElement>();
 const { images, paste, remove, take } = usePastedImages((message) => ui.report(message));
 
-const tasks = useTasks();
-const agent = computed(() => (props.to ? agents.agents.find((a) => a.id === props.to) : agents.current));
-const aboutTask = computed(() => tasks.tasks.find((task) => task.id === props.about));
+const agent = computed(() => recipient.agent);
+const aboutTask = computed(() => tasks.tasks.find((task) => task.id === recipient.about));
 const running = computed(() => agent.value?.status === 'running');
-/** Its turn waits on an allow or a deny: nothing can be sent, but it can be stopped. */
+/** Its turn waits on an allow or a deny. */
 const asking = computed(() => threads.permissions.some((request) => request.agent === agent.value?.id && request.status === 'pending'));
-const busy = computed(() => running.value || asking.value);
-const placeholder = computed(() => {
-  if (!agent.value) return '';
-  if (asking.value) return `${agent.value.name} is waiting for your answer above`;
-  return running.value ? `${agent.value.name} is working…` : `Message ${agent.value.name}…`;
-});
+const placeholder = computed(() => (agent.value ? `Message ${agent.value.name}…` : ''));
 const working = computed(() => {
+  if (asking.value) return 'Waiting for your answer';
   const last = threads.steps.filter((s) => s.agent === agent.value?.id && s.kind === 'tool').at(-1);
   return last?.kind === 'tool' ? `${last.tool} ${last.summary}` : 'Thinking…';
 });
+/** What sending does, said before you send. */
+const outcome = computed(() => (agent.value ? DELIVERY_TEXT[deliveryOf(agent.value)] : ''));
 
-const canSend = computed(() => (text.value.trim() !== '' || images.value.length > 0) && !busy.value && !!agent.value);
+const canSend = computed(() => (text.value.trim() !== '' || images.value.length > 0) && !!agent.value);
 
 /** One line, growing with what is typed up to the CSS limit. */
 watch(text, async () => {
@@ -57,7 +57,7 @@ const send = async () => {
   const { upload, restore } = take();
   text.value = '';
   try {
-    await api.sendMessage(workspaces.currentId, agent.value!.id, message, focus.focus, upload, props.about);
+    await api.sendMessage(workspaces.currentId, agent.value!.id, message, focus.focus, upload, recipient.about);
   } catch (error) {
     text.value = message;
     restore();
@@ -72,10 +72,14 @@ const stop = () => {
 
 <template>
   <form class="composer" @submit.prevent="send">
-    <div v-if="busy" class="working">
-      <span>● {{ asking ? 'Waiting for your answer' : working }}</span>
+    <div v-if="running || asking" class="working">
+      <span>● {{ working }}</span>
+      <button type="button" class="stop" @click="stop">Stop</button>
     </div>
-    <p v-if="props.to && agent" class="to">To: {{ agent.name }}<template v-if="aboutTask"> · about {{ aboutTask.id }} “{{ aboutTask.title }}”</template></p>
+    <p class="to">
+      <RecipientMenu :to="agent?.id" :picked="recipient.isPicked" prefix="To:" @pick="recipient.pick" />
+      <span v-if="agent" class="outcome">{{ outcome }}<template v-if="aboutTask"> · about {{ aboutTask.id }} “{{ aboutTask.title }}”</template></span>
+    </p>
     <FocusChip />
     <div v-if="images.length > 0" class="images">
       <span v-for="(image, i) in images" :key="image.id" class="image">
@@ -94,10 +98,7 @@ const stop = () => {
         @keydown.enter.exact.prevent="send"
         @paste="paste"
       />
-      <button v-if="busy" key="stop" class="round" type="button" aria-label="Stop" title="Stop" @click="stop">
-        <svg width="11" height="11" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="currentColor" /></svg>
-      </button>
-      <button v-else key="send" class="round" type="submit" aria-label="Send" title="Send" :disabled="!canSend">
+      <button class="round" type="submit" aria-label="Send" title="Send" :disabled="!canSend">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" /></svg>
       </button>
     </div>
@@ -117,6 +118,14 @@ const stop = () => {
   font: 12px var(--mono);
   color: var(--accent);
 }
+.working .stop {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--del);
+  font: 600 12px var(--sans);
+}
 .working span {
   flex: 1;
   overflow: hidden;
@@ -124,9 +133,18 @@ const stop = () => {
   white-space: nowrap;
 }
 .to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0 4px 6px;
   color: var(--muted);
   font-size: 12px;
+}
+.outcome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .images {
   display: flex;

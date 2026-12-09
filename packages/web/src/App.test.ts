@@ -153,7 +153,7 @@ describe('artifact cards', () => {
 
 describe('the composer', () => {
   it('sends pasted images with the message, and lets one be removed first', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    fetchMock.mockResolvedValue(new Response('{"held":false}', { status: 202 }));
     const app = shell(withWorkspace());
     const textarea = app.get('textarea[aria-label="Message"]');
     const file = (name: string) => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
@@ -177,7 +177,7 @@ describe('the composer', () => {
   });
 
   it('sends a message to the agent', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    fetchMock.mockResolvedValue(new Response('{"held":false}', { status: 202 }));
     const app = shell(withWorkspace());
     await app.get('textarea[aria-label="Message"]').setValue('hello');
     await app.get('form.composer').trigger('submit');
@@ -185,29 +185,17 @@ describe('the composer', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/ag/messages', expect.objectContaining({ method: 'POST', body: '{"text":"hello"}' }));
   });
 
-  it('shows Stop while the agent runs and does not send', async () => {
+  it('sends to a running agent, saying it is held, with Stop on the working line', async () => {
+    fetchMock.mockImplementation(async () => new Response('{"held":true}', { status: 202 }));
     const store = withWorkspace();
     useAgents().setStatus('ag', 'running');
     const app = shell(store);
-    expect(app.find('.working').exists()).toBe(true);
-    expect(app.get('.composer .round').attributes('aria-label')).toBe('Stop');
+    expect(app.get('.composer .outcome').text()).toBe('held until it stops');
     await app.get('textarea[aria-label="Message"]').setValue('hello');
     await app.get('form.composer').trigger('submit');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('has one round button that sends, and stops the agent while it runs', async () => {
-    fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
-    const store = withWorkspace();
-    const app = shell(store);
-    const round = () => app.get('.composer .round');
-    expect(round().attributes('aria-label')).toBe('Send');
-    expect(round().attributes('type')).toBe('submit');
-    expect(round().attributes('disabled')).toBeDefined();
-    useAgents().setStatus('ag', 'running');
     await flushPromises();
-    expect(round().attributes('type')).toBe('button');
-    await round().trigger('click');
+    expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/ag/messages', expect.objectContaining({ body: '{"text":"hello"}' }));
+    await app.get('.working .stop').trigger('click');
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/ag/stop', expect.objectContaining({ method: 'POST' }));
   });
@@ -254,7 +242,7 @@ describe('the artifact view and Send', () => {
   });
 
   it('lists pending answers in Send and posts them with the note', async () => {
-    fetchMock.mockImplementation(async () => new Response('{"recipients":["ag"]}', { status: 200 }));
+    fetchMock.mockImplementation(async () => new Response('{"recipients":["ag"],"held":[]}', { status: 200 }));
     const store = withWorkspace();
     useArtifacts().load([artifact([1])]);
     useAnswers().load([{ artifact: 'a1', version: 1, answers: [{ name: 'q', label: 'Provider', value: 'Stripe' }] }]);
@@ -263,7 +251,7 @@ describe('the artifact view and Send', () => {
     const pop = app.get('[role="dialog"]');
     expect(pop.text()).toContain('Provider');
     expect(pop.text()).toContain('Stripe');
-    expect(pop.text()).toContain('→ Scoper');
+    expect(pop.get('.recipient-chip').text()).toBe('→ Scoper ▾');
     await pop.get('textarea').setValue('Keep it small');
     await pop.get('button.primary').trigger('click');
     await flushPromises();
@@ -356,7 +344,7 @@ describe('agent nodes without an orchestrator', () => {
   });
 
   it('sends to the agent whose node is open', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    fetchMock.mockResolvedValue(new Response('{"held":false}', { status: 202 }));
     const store = two();
     const app = shell(store);
     await app.get('textarea[aria-label="Message"]').setValue('hello');
@@ -429,7 +417,7 @@ describe('the focus chip', () => {
   };
 
   it('shows the open artifact, and goes along with the message', async () => {
-    fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
+    fetchMock.mockImplementation(async () => new Response('{"held":false}', { status: 202 }));
     const app = shell(onStage());
     expect(app.get('.chip').text()).toContain('About: Scope · v2');
     await app.get('textarea[aria-label="Message"]').setValue('review this');
@@ -446,7 +434,7 @@ describe('the focus chip', () => {
   });
 
   it('can be removed, and then the message goes without it', async () => {
-    fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
+    fetchMock.mockImplementation(async () => new Response('{"held":false}', { status: 202 }));
     const app = shell(onStage());
     await app.get('.chip button').trigger('click');
     expect(app.find('.chip').exists()).toBe(false);
@@ -477,7 +465,7 @@ describe('the focus chip', () => {
 
 describe('Send with no answers', () => {
   it('sends the note to the agent that is open', async () => {
-    fetchMock.mockImplementation(async () => new Response('{"recipients":["ag"]}', { status: 200 }));
+    fetchMock.mockImplementation(async () => new Response('{"recipients":["ag"],"held":[]}', { status: 200 }));
     const app = shell(withWorkspace());
     await app.get('header .send').trigger('click');
     await app.get('[role="dialog"] textarea').setValue('Hi');

@@ -30,7 +30,7 @@ const artifact = (id: string, title: string, by: string[]): Artifact => ({
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
-  fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+  fetchMock = vi.fn(async () => new Response('{"held":false}', { status: 202 }));
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -84,22 +84,22 @@ describe('the timeline with an orchestrator', () => {
   it('opens a task to its thread and the artifacts its agent edited last, with a breadcrumb, and sends to that agent', async () => {
     const app = orchestrated();
     expect(app.find('.crumbs').exists()).toBe(false);
-    expect(app.get('.composer .to').text()).toBe('To: Orchestrator');
+    expect(app.get('.composer .recipient-chip').text()).toBe('To: Orchestrator ▾');
     await nodeOf(app, 't2').get('.head').trigger('click');
     const node = nodeOf(app, 't2');
     expect(node.text()).toContain('Sketching');
     expect(node.get('.card').text()).toContain('v2 by Designer · created by Scoper');
     expect(app.get('.crumbs').text()).toMatch(/^Orchestrator\s*›\s*Designer · t2/);
-    expect(app.get('.composer .to').text()).toBe('To: Designer');
+    expect(app.get('.composer .recipient-chip').text()).toBe('To: Designer ▾');
     await nodeOf(app, 't1').get('.head').trigger('click');
-    expect(app.get('.composer .to').text()).toBe('To: Scoper');
+    expect(app.get('.composer .recipient-chip').text()).toBe('To: Scoper ▾');
     await app.get('.composer textarea').setValue('one more pass');
     await app.get('form.composer').trigger('submit');
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/s/messages', expect.anything());
     await app.get('.crumbs .back').trigger('click');
     expect(app.find('.crumbs').exists()).toBe(false);
-    expect(app.get('.composer .to').text()).toBe('To: Orchestrator');
+    expect(app.get('.composer .recipient-chip').text()).toBe('To: Orchestrator ▾');
   });
 
   it("keeps a moved line on the creator's node, folded once its task is done", async () => {

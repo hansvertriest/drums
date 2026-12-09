@@ -25,3 +25,20 @@ button:disabled { cursor: default; }
 .md table { border-collapse: collapse; font-size: 12.5px; }
 .md th, .md td { padding: 4px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 .md th { background: var(--surface-2); font-weight: 600; }
+
+/* A node that "Needs you" just opened. */
+[data-node].flash {
+  animation: node-flash 1.2s ease-out;
+}
+@keyframes node-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-node].flash {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}

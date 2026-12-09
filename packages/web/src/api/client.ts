@@ -9,6 +9,8 @@ import {
   RolePromptList,
   RolePromptText,
   RolePromptVersions,
+  SendFeedbackResponse,
+  SendMessageResponse,
   Strategy,
   StrategyList,
   StrategySuggestion,
@@ -21,6 +23,7 @@ import {
   type Answer,
   type CreateStrategyRequest,
   type CreateWorkspaceRequest,
+  type SendFeedbackRequest,
   type StrategyDraft,
   type UpdateWorkspaceRequest,
   type ImageType,
@@ -68,7 +71,7 @@ export const api = {
   updateWorkspace: (ws: string, body: UpdateWorkspaceRequest) => request(workspacePath(ws), Workspace, withBody('PATCH', body)),
   addAgent: (ws: string, instruction: string) => request(`${workspacePath(ws)}/agents`, Agent, withBody('POST', { instruction })),
   sendMessage: (ws: string, agent: string, text: string, focus?: Focus, images: Array<{ type: ImageType; data: string }> = [], about?: string) =>
-    request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/messages`, undefined, withBody('POST', { text, focus, ...(about ? { about } : {}), ...(images.length > 0 ? { images } : {}) })),
+    request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/messages`, SendMessageResponse, withBody('POST', { text, focus, ...(about ? { about } : {}), ...(images.length > 0 ? { images } : {}) })),
   imageUrl: (ws: string, name: string) => `${workspacePath(ws)}/images/${encodeURIComponent(name)}`,
   stop: (ws: string, agent: string) =>
     request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/stop`, undefined, { method: 'POST' }),
@@ -85,8 +88,11 @@ export const api = {
   map: (ws: string) => request(`${workspacePath(ws)}/map`, MapState),
   answerPermission: (ws: string, agent: string, id: string, decision: PermissionDecision) =>
     request<void>(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/permissions/${encodeURIComponent(id)}`, undefined, withBody('POST', { decision })),
-  send: (ws: string, body: { overall?: string | undefined; to?: string | undefined }) =>
-    request<void>(`${workspacePath(ws)}/send`, undefined, withBody('POST', body)),
+  send: (ws: string, body: SendFeedbackRequest) => request(`${workspacePath(ws)}/send`, SendFeedbackResponse, withBody('POST', body)),
+  /** Takes a held message or Send group back; a Send's answers are pending again. */
+  cancelHeld: (ws: string, id: string) => request<void>(`${workspacePath(ws)}/held/${encodeURIComponent(id)}`, undefined, { method: 'DELETE' }),
+  /** Stop and send now: the agent stops, and what was held for it goes at once. */
+  sendNow: (ws: string, agent: string) => request<void>(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/send-now`, undefined, { method: 'POST' }),
   roles: () => request('/api/roles', RolePromptList),
   roleVersions: (role: string) => request(`${rolePath(role)}/versions`, RolePromptVersions),
   roleVersion: (role: string, version: number) => request(`${rolePath(role)}/versions/${version}`, RolePromptText),

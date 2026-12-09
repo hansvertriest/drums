@@ -102,7 +102,7 @@ watch(size, () => {
         </template>
       </div>
     </div>
-    <Composer v-if="node.target.value" :to="node.target.value.id" :about="node.about.value" />
+    <Composer v-if="node.target.value" />
   </section>
 </template>
 

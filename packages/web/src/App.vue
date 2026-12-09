@@ -2,13 +2,13 @@
 import { onBeforeUnmount, onMounted } from 'vue';
 import AddAgent from './components/dialogs/AddAgent.vue';
 import NewWorkspace from './components/dialogs/NewWorkspace.vue';
-import SendPopover from './components/dialogs/SendPopover.vue';
+import AppHeader from './components/header/AppHeader.vue';
+import SendBreakdown from './components/header/SendBreakdown.vue';
 import ConnectionLost from './components/layout/ConnectionLost.vue';
 import EmptyState from './components/layout/EmptyState.vue';
 import SideSheet from './components/layout/SideSheet.vue';
 import PhoneTopBar from './components/layout/PhoneTopBar.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
-import WorkspaceHeading from './components/layout/WorkspaceHeading.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
@@ -65,6 +65,7 @@ onBeforeUnmount(() => {
     <WorkspaceStrip />
     <SettingsPage v-if="ui.page === 'settings'" />
     <template v-else>
+      <AppHeader v-if="workspaces.current && !ui.booting" />
       <PhoneTopBar />
       <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current }">
         <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
@@ -75,7 +76,6 @@ onBeforeUnmount(() => {
         </main>
         <template v-else>
           <main class="centre">
-            <WorkspaceHeading />
             <Timeline />
           </main>
           <SideSheet />
@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <WorkspaceDetails v-if="ui.detailsOpen && workspaces.current" />
-    <SendPopover v-if="ui.sendOpen && workspaces.current" />
+    <SendBreakdown v-if="ui.sendOpen && workspaces.current" />
     <NewWorkspace v-if="ui.newWorkspaceOpen" />
     <AddAgent v-if="ui.addAgentOpen" />
     <ConnectionLost v-if="ui.offline" />

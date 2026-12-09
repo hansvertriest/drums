@@ -121,7 +121,7 @@ const openSettings = () => {
   align-items: center;
   gap: 20px;
   width: 290px;
-  height: 52px;
+  height: 60px;
   padding-left: 15px;
   font: 600 16px var(--sans);
   white-space: nowrap;

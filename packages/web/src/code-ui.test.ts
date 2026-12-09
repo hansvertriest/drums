@@ -42,6 +42,7 @@ function app(repos = [repo('shop')]) {
   useAgents().load([{ id: 'ag', role: 'coder', name: 'Coder', status: 'input' }]);
   useMap().repos = repos;
   useMap().branch = 'drums/paging';
+  useMap().commentsTo = 'ag';
   useArtifacts().load([mapArtifact]);
   useSheet().openMap();
   return mount(App, { global: { plugins: [pinia] } });
@@ -78,14 +79,14 @@ describe('the branch map', () => {
 
 describe('the bars on code', () => {
   const details = async (wrapper: ReturnType<typeof app>) => {
-    await wrapper.get('.heading [data-details-trigger]').trigger('click');
+    await wrapper.get('.app-header [data-details-trigger]').trigger('click');
     return wrapper.get('[role="dialog"][aria-label="Workspace details"]');
   };
 
   it('has the comment count in the bar, the branch and repos in the details, and no PR button', async () => {
     const wrapper = app([repo('shop', { pendingComments: 2 })]);
     await flushPromises();
-    const bar = wrapper.get('header.heading');
+    const bar = wrapper.get('header.app-header');
     expect(bar.text()).not.toContain('Open PR');
     expect(bar.get('.send.primary .count').text()).toBe('2');
     const panel = await details(wrapper);
@@ -107,12 +108,12 @@ describe('the bars on code', () => {
 
   it('routes comments in the Send panel to whoever the server names', async () => {
     const wrapper = app([repo('shop', { pendingComments: 1 })]);
-    useMap().commentsTo = 'ag';
     useUi().sendOpen = true;
     await flushPromises();
-    expect(wrapper.get('.pop').text()).toContain('Code comments → Coder');
-    expect(wrapper.get('.pop').text()).toContain('1 comment');
-    expect(wrapper.get('.pop button.primary').attributes('disabled')).toBeUndefined();
+    const group = wrapper.get('[aria-label="Send"] [data-group="ag"]');
+    expect(group.get('.recipient-chip').text()).toBe('→ Coder ▾');
+    expect(group.text()).toContain('1 line comment');
+    expect(wrapper.get('[aria-label="Send"] button.primary').attributes('disabled')).toBeUndefined();
   });
 });
 
@@ -130,13 +131,12 @@ describe('a permission row', () => {
     expect(JSON.parse(init.body as string)).toEqual({ decision: 'deny' });
   });
 
-  it('blocks the composer while it waits, but Stop stays', async () => {
+  it('says the composer waits on it, and Stop stays', async () => {
     const wrapper = app();
     useThreads().load([], [], [row]);
     await flushPromises();
     expect(wrapper.get('.working').text()).toContain('Waiting for your answer');
-    expect(wrapper.get('.composer .round').attributes('aria-label')).toBe('Stop');
-    expect(wrapper.get('textarea[aria-label=Message]').attributes('placeholder')).toContain('waiting for your answer');
+    expect(wrapper.get('.working .stop').text()).toBe('Stop');
   });
 
   it('says how it ended once answered', async () => {
