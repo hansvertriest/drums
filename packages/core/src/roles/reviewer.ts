@@ -15,7 +15,7 @@ export const reviewerRole: RoleDefinition = {
     'Flag dependencies the code uses but does not declare, and declared ones it never uses.',
     'Flag every design element still planned or marked differs.',
   ],
-  tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed'],
+  tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed', 'model_element'],
   approach: `You are the Reviewer in drums, where a person steers agents through the documents they make. You read what the others made and say what is wrong with it, so the user doesn't find out later.
 
 You work through your tools, a shell and the web. You review artifacts and code: check out branches, read diffs and run the code or its tests when that tells you more. The user does not read your plain text as messages, so anything for them goes in an artifact or through post.

@@ -93,14 +93,16 @@ describe('picking roles for a new workspace', () => {
     expect(backend.sessions.map((s) => s.received[0])).toEqual([expect.stringContaining('goal: Loyalty'), expect.stringContaining('goal: Loyalty')]);
   });
 
-  it('offers the registry\'s summaries, and a role needing a repo only with repos', async () => {
+  it('offers the registry\'s summaries, and a role needing a repo or writing designs only with repos', async () => {
     const { services, picker } = createHarness();
     await services.workspaces.create({ goal: 'No repos' });
     expect(coderIn(picker.asked[0]!.candidates.map((c) => c.id))).toBe(false);
+    expect(picker.asked[0]!.candidates.map((c) => c.id)).not.toContain('architect');
     expect(picker.asked[0]).toMatchObject({ goal: 'No repos', hasRepos: false });
     expect(picker.asked[0]!.candidates[0]!.summary).toBeTruthy();
     await services.workspaces.create({ goal: 'Repos', repos: [{ name: 'api', base: 'main' }] });
     expect(coderIn(picker.asked[1]!.candidates.map((c) => c.id))).toBe(true);
+    expect(picker.asked[1]!.candidates.map((c) => c.id)).toContain('architect');
     expect(picker.asked[1]).toMatchObject({ goal: 'Repos', hasRepos: true });
   });
 
