@@ -9,11 +9,13 @@ const props = defineProps<{
   label: string;
   /** What opens it. With this, Esc and a click outside close it too. */
   dismissTrigger?: string;
+  /** Stays open when focus moves into an artifact frame, to answer in it. */
+  keepOnFrameFocus?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();
 
 const panel = ref<HTMLElement>();
-if (props.dismissTrigger) useDismiss(panel, props.dismissTrigger, () => emit('close'));
+if (props.dismissTrigger) useDismiss(panel, props.dismissTrigger, () => emit('close'), { keepOnFrameFocus: props.keepOnFrameFocus });
 </script>
 
 <template>

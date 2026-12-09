@@ -5,8 +5,14 @@ import { onBeforeUnmount, onMounted, type Ref } from 'vue';
  * by itself. A click inside an artifact never reaches this page, so focus entering a frame counts too.
  * `panel` is only there while the panel is open: closed, it lets every key and click pass, so an
  * always-mounted owner (a chip, a menu) never takes an Esc meant for the side sheet's Esc stack.
+ * `keepOnFrameFocus` leaves it open when focus enters a frame: Send, answered in the artifact behind it.
  */
-export function useDismiss(panel: Ref<HTMLElement | undefined>, trigger: string, close: () => void): void {
+export function useDismiss(
+  panel: Ref<HTMLElement | undefined>,
+  trigger: string,
+  close: () => void,
+  options: { keepOnFrameFocus?: boolean } = {},
+): void {
   const onClick = (event: MouseEvent) => {
     if (!panel.value) return;
     const target = event.target;
@@ -28,7 +34,7 @@ export function useDismiss(panel: Ref<HTMLElement | undefined>, trigger: string,
   onMounted(() => {
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('blur', onBlur);
+    if (!options.keepOnFrameFocus) window.addEventListener('blur', onBlur);
   });
   onBeforeUnmount(() => {
     document.removeEventListener('click', onClick, true);

@@ -98,6 +98,18 @@ describe('the Send breakdown', () => {
     app.unmount();
   });
 
+  it('stays open when focus moves into an artifact frame', async () => {
+    const app = shell();
+    await app.get('header .send').trigger('click');
+    // happy-dom loads no frames: the frame only has to be the active element after the blur.
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.createElement('iframe'));
+    window.dispatchEvent(new Event('blur'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(useUi().sendOpen).toBe(true);
+    active.mockRestore();
+    app.unmount();
+  });
+
   it('resets a changed recipient', async () => {
     const app = shell();
     await app.get('header .send').trigger('click');

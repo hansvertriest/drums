@@ -89,7 +89,7 @@ const cancel = (id: string) => {
 </script>
 
 <template>
-  <ResponsivePanel class="breakdown" label="Send" dismiss-trigger="[data-send-trigger]" :style="{ top: '56px', right: '14px', width: '400px' }" @close="ui.sendOpen = false">
+  <ResponsivePanel class="breakdown" label="Send" dismiss-trigger="[data-send-trigger]" keep-on-frame-focus :style="{ top: '56px', right: '14px', width: '400px' }" @close="ui.sendOpen = false">
     <h4>Send</h4>
     <section v-for="group in groups" :key="group.key" class="group" :class="{ skipped: skipped.has(group.key) }" :data-group="group.key">
       <div class="to">
