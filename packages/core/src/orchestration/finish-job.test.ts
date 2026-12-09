@@ -44,7 +44,19 @@ describe('finishing a job', () => {
     const body = JSON.parse((await session.tool('finish_job', { summary: 'Paging shipped.' })).text);
     expect(body.unbuilt).toEqual([{ repo: 'api', planned: ['paging'], differs: ['cursor'] }]);
     expect(code.state.designs.has(path)).toBe(false);
-    expect((await services.posts.list(ws)).at(-1)).toMatchObject({ message: 'Paging shipped.\n\nStill planned or differing when the design was removed:\n- api: planned paging; differs cursor' });
+    expect((await services.posts.list(ws)).at(-1)).toMatchObject({ message: 'Paging shipped.\n\nStill planned, differing or unreadable when the design was removed:\n- api: planned paging; differs cursor' });
+  });
+
+  it('names a design that could not be read, though nothing in it is planned', async () => {
+    const { session, services, code, ws } = await setup([{ name: 'api', base: 'main' }]);
+    const path = services.code.design(ws, 'api');
+    code.state.designs.set(path, new Date(Date.UTC(2026, 0, 1)));
+    code.state.models.set(`/workspaces/${ws}/api`, { mechanisms: [], entities: [], warnings: [], designError: 'Unexpected token' });
+    const body = JSON.parse((await session.tool('finish_job', { summary: 'Paging shipped.' })).text);
+    expect(body.unbuilt).toEqual([{ repo: 'api', planned: [], differs: [], error: 'Unexpected token' }]);
+    expect(body.designNote).toMatch(/unreadable/);
+    expect(code.state.designs.has(path)).toBe(false);
+    expect((await services.posts.list(ws)).at(-1)).toMatchObject({ message: 'Paging shipped.\n\nStill planned, differing or unreadable when the design was removed:\n- api: design unreadable: Unexpected token' });
   });
 
   it('is only for the orchestrator', async () => {

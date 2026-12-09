@@ -75,7 +75,7 @@ export interface OrchestratorDeps {
 /** What finish_job answers: the retrospective data, and what the design still planned or differed in when it was removed. */
 export interface FinishedJob {
   retrospective: Retrospective;
-  /** Repos whose removed design had ids still planned or differing. */
+  /** Repos whose removed design had ids still planned or differing, or couldn't be read (`error`). */
   unbuilt: Array<Omit<DesignPending, 'path'>>;
 }
 
@@ -378,14 +378,15 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     },
     /**
      * The orchestrator says the job is done. Refused while any task is open. The design files go (Q11): the tags
-     * are the model from then on. What was still planned or differs doesn't stop it (D6), but the note says so.
+     * are the model from then on. What was still planned or differs, or a design that
+     * couldn't be read, doesn't stop it (D6), but the note and the answer say so.
      */
     async finishJob(workspace: WorkspaceId, by: AgentId, summary: string): Promise<FinishedJob> {
       const open = (await tasks.list(workspace)).filter((task) => !isFinal(task.status));
       if (open.length > 0) throw new ConflictError(`Tasks are still open (${open.map((task) => `${task.id} ${task.status}`).join(', ')}). Finish or cancel them first.`);
-      const unbuilt = (await designs.pending(workspace).catch(() => [])).filter(({ planned, differs }) => planned.length + differs.length > 0);
+      const unbuilt = (await designs.pending(workspace).catch(() => [])).filter(({ planned, differs, error }) => error !== undefined || planned.length + differs.length > 0);
       await designs.remove(workspace);
-      const left = unbuilt.length > 0 ? `\n\nStill planned or differing when the design was removed:\n${designLines(unbuilt).join('\n')}` : '';
+      const left = unbuilt.length > 0 ? `\n\nStill planned, differing or unreadable when the design was removed:\n${designLines(unbuilt).join('\n')}` : '';
       await posts.add(workspace, by, { kind: 'note', title: 'Job finished', message: `${summary}${left}` });
       await markFinished(workspace);
       // The files are gone, so their paths are left out.

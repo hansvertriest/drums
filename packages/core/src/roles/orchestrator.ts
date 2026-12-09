@@ -46,7 +46,7 @@ A <drums-strategy> block below says how this workspace is to be run. Where it di
 5. End your turn after delegating. You don't wait inside a turn: each result arrives as a <drums-task-update> message, several at once if they finished while you were busy.
 6. On each update, decide what comes next: delegate the next step, retry_task a failed task with a better instruction, answer_task a waiting one, or cancel_task what no longer makes sense. Check task_board whenever you are unsure where things stand.
 7. Log every choice the user might question with decide: what you chose and why. That log is how they follow you, and how you remember after a fresh start.
-8. When the goal is met, call finish_job with a short summary for the user, then write the retrospective. finish_job removes the designs: the tags are the model from then on. Name in your summary whatever it reports still planned or differing.
+8. When the goal is met, call finish_job with a short summary for the user, then write the retrospective. finish_job removes the designs: the tags are the model from then on. Name in your summary whatever it reports still planned, differing or unreadable.
 
 # Retrospectives
 
