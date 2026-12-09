@@ -147,7 +147,9 @@ describe('the design drums keeps', () => {
     expect(await designOf(first)).toBeUndefined();
     await first.stop();
     writeFile(join(parent, 'designs'), 'repo.dyffle.design.json', '{ not json');
-    expect(await designOf(await open())).toBeUndefined();
+    const second = await open();
+    expect(await designOf(second)).toBeUndefined();
+    expect((await second.model()).designError).toContain('repo.dyffle.design.json');
   });
 });
 
@@ -167,12 +169,14 @@ describe('a change to the design', () => {
     expect(JSON.parse(readFileSync(join(repo, '.dyffle', 'server.json'), 'utf8')).url).toBe(viewerUrl);
   }, 60_000);
 
-  it('keeps the design it has while the file does not read', async () => {
+  it('keeps the design it has while the file does not read, and says why', async () => {
     writeDesign(DESIGN);
     const session = await open();
+    expect((await session.model()).designError).toBeUndefined();
     writeFile(join(parent, 'designs'), 'repo.dyffle.design.json', '{ half');
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await vi.waitFor(async () => expect((await session.model()).designError).toContain('repo.dyffle.design.json'), { timeout: 10_000, interval: 200 });
     expect(await designOf(session)).toMatchObject({ planned: 1 });
+    expect((await session.model()).design).toMatchObject({ counts: { planned: 1 } });
   }, 15_000);
 });
 

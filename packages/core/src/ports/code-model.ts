@@ -64,6 +64,11 @@ export interface CodeModel {
     rules: Array<{ id: string; text: string; appliesTo: string[] }>;
     openQuestions: Array<{ id: string; question: string; options: string[]; affects: string[] }>;
   };
+  /**
+   * Why the design file drums keeps is not what this model was linked with: it doesn't read (half written,
+   * invalid), or dyffle can't start with it. `design` is then the previous one, or absent.
+   */
+  designError?: string;
 }
 
 /**

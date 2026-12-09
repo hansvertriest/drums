@@ -1,8 +1,8 @@
 import type { CodeModel, ModelCheck as DrumsCheck, ModelElement as DrumsElement } from '@drums/core';
 import { modelCheck, modelEdges, type Design, type DesignElement, type DesignLink, type DesignLinkElement, type Index, type Model, type ModelElement, type ModelFields } from 'dyffle';
 
-/** What the host sends for `model`: the parts of the live index that hold the model. */
-export type ModelParts = Pick<Index, 'model' | 'design' | 'designLink'>;
+/** What the host sends for `model`: the parts of the live index that hold the model, and why the design file isn't in them. */
+export type ModelParts = Pick<Index, 'model' | 'design' | 'designLink'> & { designError?: string };
 
 const fields = (from: ModelFields) => ({
   ...(from.responsibility !== undefined ? { responsibility: from.responsibility } : {}),
@@ -44,7 +44,7 @@ const planned = (element: DesignElement): DrumsElement => ({
 });
 
 /** dyffle's model, design and link as one drums `CodeModel`: tagged elements first, then the ones the design plans. */
-export function toCodeModel({ model, design, designLink }: ModelParts): CodeModel {
+export function toCodeModel({ model, design, designLink, designError }: ModelParts): CodeModel {
   const code: Model = model ?? { modelVersion: 1, source: 'code', mechanisms: [], entities: [], warnings: [] };
   const links = new Map([...(designLink?.mechanisms ?? []), ...(designLink?.entities ?? [])].map((link) => [link.id, link]));
   const found = modelEdges(code);
@@ -60,6 +60,7 @@ export function toCodeModel({ model, design, designLink }: ModelParts): CodeMode
     entities: [...code.entities.map((element) => tagged(element, links.get(element.id), found)), ...plannedOf('entity')],
     warnings: code.warnings.map(({ type, id, message }) => ({ type, id, message })),
     ...(designLink ? { design: designSummary(designLink, design) } : {}),
+    ...(designError !== undefined ? { designError } : {}),
   };
 }
 
