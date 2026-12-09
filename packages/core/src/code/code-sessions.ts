@@ -13,6 +13,8 @@ export interface CodeSessions {
   stop(workspace: WorkspaceId): Promise<void>;
   stopAll(): Promise<void>;
   worktree(workspace: WorkspaceId, repo: string): string;
+  /** The repo's design file: in the workspace folder, next to the worktree, never in it (spec §7, §8). */
+  design(workspace: WorkspaceId, repo: string): string;
 }
 
 export interface CodeSessionsDeps {
@@ -27,6 +29,7 @@ export function createCodeSessions({ codeReview, store, events, viewerUrl }: Cod
   const running = new Map<string, { workspace: WorkspaceId; opening: Promise<CodeReviewSession>; unsubscribe?: () => void }>();
 
   const worktree: CodeSessions['worktree'] = (workspace, repo) => `${store.workspacePath(workspace)}/${repo}`;
+  const design: CodeSessions['design'] = (workspace, repo) => `${store.workspacePath(workspace)}/designs/${repo}.dyffle.design.json`;
 
   /** A session still stopping: the next one on that worktree waits, or the two would write over each other. */
   const stopping = new Map<string, Promise<void>>();
@@ -51,6 +54,7 @@ export function createCodeSessions({ codeReview, store, events, viewerUrl }: Cod
 
   return {
     worktree,
+    design,
     session(workspace, repo) {
       const key = `${workspace}/${repo.name}`;
       const found = running.get(key);
@@ -59,7 +63,14 @@ export function createCodeSessions({ codeReview, store, events, viewerUrl }: Cod
         workspace,
         opening: Promise.resolve(stopping.get(key))
           .catch(() => undefined)
-          .then(() => codeReview.open({ worktree: worktree(workspace, repo.name), baseRef: repo.base, viewerUrl: viewerUrl(workspace, repo.name) }))
+          .then(() =>
+            codeReview.open({
+              worktree: worktree(workspace, repo.name),
+              baseRef: repo.base,
+              viewerUrl: viewerUrl(workspace, repo.name),
+              design: design(workspace, repo.name),
+            }),
+          )
           .then((session) => {
             entry.unsubscribe = session.subscribe((aspect) => events.emit({ type: 'map.changed', workspace, repo: repo.name, aspect }));
             return session;

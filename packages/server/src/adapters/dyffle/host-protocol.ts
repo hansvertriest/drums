@@ -8,6 +8,8 @@ export interface StartOptions {
   baseRef: string;
   baseCacheDir: string;
   viewerUrl: string;
+  /** The design file drums keeps for this worktree; it may not exist. */
+  design: string;
 }
 
 /** What drums asks of the session; each method mirrors `LiveSession`'s. */

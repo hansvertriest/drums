@@ -3,8 +3,23 @@
  * drums starts one per worktree with `fork` and talks to it over IPC (`host-protocol.ts`). It imports only
  * dyffle and Node, and type-only imports, so Node can run it as TypeScript as well as built.
  */
-import { LiveSession } from 'dyffle';
+import { existsSync } from 'node:fs';
+import { LiveSession, readDesign, type Design } from 'dyffle';
 import type { HostError, HostMessage, HostRequest } from './host-protocol.js';
+
+/**
+ * The design in `file`, or none while there is no file. A design dyffle can't read is left out, with the
+ * reason in the log: the map still shows the code.
+ */
+function designIn(file: string): Design | undefined {
+  if (!existsSync(file)) return undefined;
+  try {
+    return readDesign(file);
+  } catch (error) {
+    console.error(`drums: leaving out a design dyffle can't read: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
 
 /** The host's whole life: one session, its messages, and stopping when drums lets go. Its own composition root. */
 function serve() {
@@ -24,8 +39,8 @@ function serve() {
   async function handle(request: HostRequest): Promise<unknown> {
     switch (request.method) {
       case 'start': {
-        const [{ root, baseRef, baseCacheDir, viewerUrl }] = request.args;
-        session = new LiveSession({ root, baseRef, baseCacheDir });
+        const [{ root, baseRef, baseCacheDir, viewerUrl, design }] = request.args;
+        session = new LiveSession({ root, baseRef, baseCacheDir, design: designIn(design) });
         session.subscribe((event, data) => send({ type: 'event', event, data }));
         await session.start();
         session.announce(viewerUrl);

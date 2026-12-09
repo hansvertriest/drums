@@ -343,11 +343,12 @@ Role prompts describe the work loop around the tools. For the Coder: small steps
 
 ## 7. Code workspaces and dyffle
 
-drums uses dyffle (the `dyffle` package on npm, 0.8 or later) as a library and **owns its lifecycle**. Agents never start `dyffle watch`.
+drums uses dyffle (the `dyffle` package on npm, 0.10 or later) as a library and **owns its lifecycle**. Agents never start `dyffle watch`.
 
 - **Creating:** `git worktree add` per repo into the workspace folder, all on the workspace branch, each from the base branch picked for that repo.
 - **Sessions:** one `LiveSession` per worktree with `baseRef` set to its base branch, each in a child process of its own (`adapters/dyffle/host.ts`, over IPC), so indexing never takes the server's CPU or memory and a crash ends only that map. drums calls `announce()` with its own URL, so `dyffle comments` still works from an agent's shell, and `unannounce()` when it stops the session. Each session keeps a dyffle of the whole branch, one per commit and one of the uncommitted changes. `subscribe()` events (`views`, `status`, `review`) become domain events.
 - **Pausing:** only workspaces that are open or have a running agent keep sessions. The rest are stopped and resumed on demand; a resumed session reads its commit dyffles from its cache. The base-index cache is shared across worktrees (`baseCacheDir`).
+- **Designs:** drums keeps one design per repo, `<workspace>/designs/<repo>.dyffle.design.json`, in the workspace folder next to the worktree and never in it, so it is never committed. The session links its model with that design when the file exists (dyffle's design overlay and Mechanisms lens).
 - **The branch map** combines the repos' merged indexes, one band per repo. The map does not track which agent changed what.
 - **Reviews:**
   - comments and Viewed state stay in each worktree's `.dyffle/reviews/`
@@ -382,6 +383,7 @@ All state is files, so it is inspectable and survives restarts. Behind the `Stor
     artifacts/<id>/v3.json    author, note, time
     answers/<id>-v3.json      pending answers, so a reload keeps them
     images/<id>.png           images pasted into the composer, immutable
+  designs/<repo>.dyffle.design.json   the repo's design, if it has one (§7); never in the worktree
   <repo>/                     a worktree per attached repo (its own .dyffle/ inside)
 ```
 

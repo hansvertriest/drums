@@ -11,10 +11,12 @@ const opened: CodeReviewSession[] = [];
 let parent: string;
 let repo: string;
 let review: ReturnType<typeof createDyffleCodeReview>;
+/** Where drums keeps the design: outside the worktree. */
+let design: string;
 
 const viewerUrl = 'http://127.0.0.1:9/map/t/w/repo/';
 const open = async (worktree = repo, baseRef = 'main') => {
-  const session = await review.open({ worktree, baseRef, viewerUrl });
+  const session = await review.open({ worktree, baseRef, viewerUrl, design });
   opened.push(session);
   return session;
 };
@@ -23,6 +25,7 @@ beforeEach(() => {
   parent = dirs.make('drums-dyffle-');
   ({ path: repo } = createTempRepo(parent));
   review = createDyffleCodeReview({ baseCacheDir: join(parent, 'cache') });
+  design = join(parent, 'designs', 'repo.dyffle.design.json');
 });
 afterEach(async () => {
   await Promise.all(opened.splice(0).map((session) => session.stop()));
@@ -119,7 +122,32 @@ describe('a session', () => {
   });
 
   it('fails cleanly on a base that does not exist', async () => {
-    await expect(review.open({ worktree: repo, baseRef: 'no-such-branch', viewerUrl })).rejects.toThrow();
+    await expect(review.open({ worktree: repo, baseRef: 'no-such-branch', viewerUrl, design })).rejects.toThrow();
+  });
+});
+
+/** A design that plans one mechanic, which no code is tagged with. */
+const DESIGN = { modelVersion: 1, source: 'design', mechanisms: [{ kind: 'mechanic', id: 'reporting', responsibility: 'Reports.' }], entities: [] };
+const writeDesign = (value: unknown) => writeFile(join(parent, 'designs'), 'repo.dyffle.design.json', JSON.stringify(value));
+const designOf = async (session: CodeReviewSession) => {
+  const index = JSON.parse((await session.map.index(0))!) as { designLink?: { counts: Record<string, number> } };
+  return index.designLink?.counts;
+};
+
+describe('the design drums keeps', () => {
+  it('is what the map links the model with', async () => {
+    writeDesign(DESIGN);
+    const session = await open();
+    expect(await designOf(session)).toEqual({ planned: 1, built: 0, differs: 0, untracked: 0 });
+    expect(existsSync(join(repo, 'dyffle.design.json'))).toBe(false);
+  });
+
+  it('is left out while there is none, or while dyffle cannot read it', async () => {
+    const first = await open();
+    expect(await designOf(first)).toBeUndefined();
+    await first.stop();
+    writeFile(join(parent, 'designs'), 'repo.dyffle.design.json', '{ not json');
+    expect(await designOf(await open())).toBeUndefined();
   });
 });
 
@@ -259,7 +287,7 @@ describe('the dyffle process', () => {
   };
 
   it('runs each session in a process of its own, and ends it on stop', async () => {
-    const host = await startHost({ root: repo, baseRef: 'main', baseCacheDir: join(parent, 'cache'), viewerUrl });
+    const host = await startHost({ root: repo, baseRef: 'main', baseCacheDir: join(parent, 'cache'), viewerUrl, design });
     expect(host.pid).toBeDefined();
     expect(host.pid).not.toBe(process.pid);
     expect(await host.call('labels')).toContain('Branch (live)');
@@ -268,13 +296,13 @@ describe('the dyffle process', () => {
   });
 
   it('fails every call once the process is gone, instead of hanging', async () => {
-    const host = await startHost({ root: repo, baseRef: 'main', baseCacheDir: join(parent, 'cache'), viewerUrl });
+    const host = await startHost({ root: repo, baseRef: 'main', baseCacheDir: join(parent, 'cache'), viewerUrl, design });
     process.kill(host.pid!, 'SIGKILL');
     await expect(host.call('views')).rejects.toThrow(/dyffle process/);
     await host.stop();
   });
 
   it('is gone when the session cannot start', async () => {
-    await expect(startHost({ root: repo, baseRef: 'nope', baseCacheDir: join(parent, 'cache'), viewerUrl })).rejects.toThrow();
+    await expect(startHost({ root: repo, baseRef: 'nope', baseCacheDir: join(parent, 'cache'), viewerUrl, design })).rejects.toThrow();
   });
 });

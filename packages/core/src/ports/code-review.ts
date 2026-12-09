@@ -48,6 +48,11 @@ export interface OpenSessionRequest {
   baseRef: string;
   /** Where the viewer is, so `dyffle comments` works from an agent's shell. */
   viewerUrl: string;
+  /**
+   * The design drums keeps for this worktree, outside it, so it is never committed (spec §7). It may not
+   * exist yet, and may appear, change or go while the session runs: the session follows it.
+   */
+  design: string;
 }
 
 export interface CodeReview {

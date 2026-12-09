@@ -25,6 +25,7 @@ describe('attaching repos', () => {
     ]);
     expect(state.workspace.branch).toBe(`drums/${ws}`);
     expect(sessions[0]!.request.viewerUrl).toBe(`http://drums/map/${ws}/api/`);
+    expect(sessions.map((s) => s.request.design)).toEqual([`/workspaces/${ws}/designs/api.dyffle.design.json`, `/workspaces/${ws}/designs/web.dyffle.design.json`]);
   });
 
   it('starts a role that needs a repo, chosen by data, and shows the map, which has no versions of its own', async () => {

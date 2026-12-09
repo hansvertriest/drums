@@ -63,8 +63,8 @@ function createSession(host: HostClient): CodeReviewSession {
  */
 export function createDyffleCodeReview({ baseCacheDir }: DyffleOptions): CodeReview {
   return {
-    async open({ worktree, baseRef, viewerUrl }) {
-      return createSession(await startHost({ root: worktree, baseRef, baseCacheDir, viewerUrl }));
+    async open({ worktree, baseRef, viewerUrl, design }) {
+      return createSession(await startHost({ root: worktree, baseRef, baseCacheDir, viewerUrl, design }));
     },
     viewerHtml,
     pendingReview,
