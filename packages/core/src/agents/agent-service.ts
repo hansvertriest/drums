@@ -194,6 +194,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         prompt,
         tools: toolIds.map((id) => bindTool(tools.get(id), ctx)),
         access: role.access ?? 'tools-only',
+        ...(role.writesDesigns ? { writesDesigns: true } : {}),
         ...(agent.maxCalls ? { maxTurns: agent.maxCalls } : {}),
       };
     },

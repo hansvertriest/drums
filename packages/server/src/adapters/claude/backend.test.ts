@@ -253,9 +253,9 @@ describe('a session with a shell and files', () => {
   const canUse = (options: Options) => options.canUseTool!;
   const callOptions = (extra: object = {}) => ({ signal: new AbortController().signal, toolUseID: 'tu-1', requestId: 'r', ...extra });
 
-  async function opened(mode: string, cwd = '/w') {
+  async function opened(mode: string, cwd = '/w', extra: Partial<AgentSessionOptions> = {}) {
     const query = openQuery(mode);
-    const agent = await createClaudeBackend({ model: 'm', runQuery: query.runQuery }).start({ ...coder, cwd });
+    const agent = await createClaudeBackend({ model: 'm', runQuery: query.runQuery }).start({ ...coder, cwd, ...extra });
     const events = agent.events[Symbol.asyncIterator]();
     expect((await events.next()).value).toMatchObject({ type: 'step', tool: 'permissions' });
     expect((await events.next()).value).toEqual({ type: 'session', sessionId: 's-1' });
@@ -312,6 +312,23 @@ describe('a session with a shell and files', () => {
     }
   });
 
+  it('without auto, a role that writes designs edits only the designs folder without asking', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'drums-gate-'));
+    try {
+      const { options, events, finish, agent } = await opened('default', dir, { writesDesigns: true });
+      const allow = canUse(options);
+      expect(await allow('Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') }, callOptions())).toMatchObject({ behavior: 'allow' });
+      const inWorktree = allow('Edit', { file_path: join(dir, 'api', 'a.ts') }, callOptions());
+      const request = (await events.next()).value as Extract<AgentEvent, { type: 'permission.requested' }>;
+      expect(request.tool).toBe('Edit');
+      await agent.respondPermission(request.id, 'deny');
+      expect(await inWorktree).toMatchObject({ behavior: 'deny' });
+      finish();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops waiting when the turn is cancelled, and on interrupt', async () => {
     const { options, events, agent, finish } = await opened('auto');
     const abort = new AbortController();
@@ -354,6 +371,23 @@ describe('isWorkspaceEdit', () => {
     try {
       expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') })).toBe(true);
       expect(isWorkspaceEdit(dir, 'Edit', { file_path: 'designs/api.dyffle.design.json' })).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('lets a role that writes designs edit only in the designs folder without asking (Q10)', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'drums-edit-')));
+    const scope = { writesDesigns: true };
+    try {
+      mkdirSync(join(dir, 'api'));
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') }, scope)).toBe(true);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: 'designs/api.dyffle.design.json' }, scope)).toBe(true);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: join(dir, 'api', 'src', 'a.ts') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'notes.md') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', '..', 'api', 'a.ts') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: join(dir, 'api', 'src', 'a.ts') })).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -51,6 +51,8 @@ export interface AgentSessionOptions {
   /** The tools drums gives this session. */
   tools: BoundTool[];
   access: SystemAccess;
+  /** The role writes designs: its edits pass without asking only in the designs folder (Q10). */
+  writesDesigns?: boolean;
   /** The most model calls a turn may make. None means no limit. */
   maxTurns?: number;
 }

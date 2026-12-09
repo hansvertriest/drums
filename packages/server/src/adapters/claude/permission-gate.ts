@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { CanUseTool, PermissionMode, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentEvent } from '@drums/core';
+import { DESIGNS_FOLDER, type AgentEvent } from '@drums/core';
 import type { PermissionDecision } from '@drums/protocol';
 import { realLocation } from './file-writes.js';
 import { summarize } from './messages.js';
@@ -11,14 +11,24 @@ const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
 /** Git's, Claude's, dyffle's and drums' own files are no edit to approve without asking. */
 const GUARDED_FOLDERS = ['.git', '.claude', '.dyffle', '.drums'];
 
-/** A file edit inside the workspace folder, following links, and not in a guarded folder. */
-export function isWorkspaceEdit(cwd: string, tool: string, input: Record<string, unknown>): boolean {
+/**
+ * A file edit inside the workspace folder, following links, and not in a guarded folder. For a role that
+ * writes designs, only an edit in the designs folder: its edits in a worktree, or anywhere else, ask the user.
+ */
+export function isWorkspaceEdit(cwd: string, tool: string, input: Record<string, unknown>, { writesDesigns = false }: GateScope = {}): boolean {
   if (!EDIT_TOOLS.includes(tool)) return false;
   const path = input.file_path ?? input.notebook_path;
   if (typeof path !== 'string') return false;
   const inside = relative(realLocation(cwd), realLocation(resolve(cwd, path)));
   if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) return false;
-  return !inside.split(sep).some((part) => GUARDED_FOLDERS.includes(part));
+  const parts = inside.split(sep);
+  if (parts.some((part) => GUARDED_FOLDERS.includes(part))) return false;
+  return !writesDesigns || (parts[0] === DESIGNS_FOLDER && parts.length > 1);
+}
+
+export interface GateScope {
+  /** The role writes designs (the Architect): only the designs folder passes without asking. */
+  writesDesigns?: boolean;
 }
 
 export interface PermissionGate {
@@ -35,14 +45,14 @@ export interface PermissionGate {
  * gets here: the user decides. Without `auto` the fallback applies: edits inside the workspace folder
  * pass, and the user decides the rest.
  */
-export function createPermissionGate(cwd: string, emit: (event: AgentEvent) => void): PermissionGate {
+export function createPermissionGate(cwd: string, emit: (event: AgentEvent) => void, scope: GateScope = {}): PermissionGate {
   const waiting = new Map<string, (result: PermissionResult) => void>();
   let classifier = false;
   let reported: string | undefined;
 
   return {
     canUseTool(tool, input, { signal, title, toolUseID }) {
-      if (!classifier && isWorkspaceEdit(cwd, tool, input)) {
+      if (!classifier && isWorkspaceEdit(cwd, tool, input, scope)) {
         return Promise.resolve({ behavior: 'allow', updatedInput: input, toolUseID });
       }
       const id = randomUUID();
@@ -64,7 +74,8 @@ export function createPermissionGate(cwd: string, emit: (event: AgentEvent) => v
     },
     observeMode(mode) {
       classifier = mode === 'auto';
-      const summary = classifier ? 'auto mode: a classifier decides, the rest asks you' : `no auto mode (${mode}): edits in the workspace folder pass, the rest asks you`;
+      const where = scope.writesDesigns ? 'the designs folder' : 'the workspace folder';
+      const summary = classifier ? 'auto mode: a classifier decides, the rest asks you' : `no auto mode (${mode}): edits in ${where} pass, the rest asks you`;
       if (summary === reported) return [];
       reported = summary;
       return [{ type: 'step', tool: 'permissions', summary }];

@@ -17,7 +17,7 @@ export interface ClaudeBackendOptions {
 export function createClaudeBackend({ model, runQuery = query, classifier = true }: ClaudeBackendOptions): AgentBackend {
   const open = (session: AgentSessionOptions, extra: Partial<Options> = {}) =>
     createClaudeSession(({ prompt, emit }) => {
-      const gate = session.access === 'shell-and-files' ? createPermissionGate(session.cwd, emit) : undefined;
+      const gate = session.access === 'shell-and-files' ? createPermissionGate(session.cwd, emit, { writesDesigns: session.writesDesigns === true }) : undefined;
       const options = { ...sessionOptions(session, model, { canUseTool: gate?.canUseTool, classifier }), ...extra };
       return { query: runQuery({ prompt, options }), gate };
     }, session.cwd, { resumed: extra.resume !== undefined });

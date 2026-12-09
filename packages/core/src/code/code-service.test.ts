@@ -284,7 +284,7 @@ async function agentOf(role: string, models: Record<string, CodeModel> = {}) {
   for (const [repo, model] of Object.entries(models)) harness.code.state.models.set(`/workspaces/${ws}/${repo}`, model);
   harness.picker.answer = async () => [{ role, instruction: 'Go' }];
   await harness.services.agents.add(ws, 'go');
-  return { ws, first: harness.backend.last().received[0]! };
+  return { ws, first: harness.backend.last().received[0]!, options: harness.backend.last().options };
 }
 
 describe('role rules in the model', () => {
@@ -310,6 +310,11 @@ describe('the designs section', () => {
     expect(first).toContain(`- api/: /workspaces/${ws}/designs/api.dyffle.design.json`);
     expect(first).toContain(`- web/: /workspaces/${ws}/designs/web.dyffle.design.json`);
     expect((await agentOf('coder')).first).not.toMatch(/designs \(/);
+  });
+
+  it('tells the backend which session writes designs, so its edits keep to the designs folder (Q10)', async () => {
+    expect((await agentOf('architect')).options.writesDesigns).toBe(true);
+    expect((await agentOf('coder')).options.writesDesigns).toBeUndefined();
   });
 });
 
