@@ -9,6 +9,7 @@ import { useArtifacts } from '../../stores/artifacts';
 import { useOrchestration } from '../../stores/orchestration';
 import { useTasks } from '../../stores/tasks';
 import { useThreads } from '../../stores/threads';
+import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString();
@@ -57,16 +58,46 @@ function orchestrated(extra: { tasks?: Task[] } = {}) {
 }
 
 const nodeOf = (app: ReturnType<typeof orchestrated>, id: string) => app.get(`[data-node="${id}"]`);
+const openPin = (app: ReturnType<typeof orchestrated>) => nodeOf(app, 'orchestrator').get('.toggle').trigger('click');
 
 describe('the timeline with an orchestrator', () => {
-  it('pins the orchestrator with its own artifacts, and puts its messages between the tasks', () => {
+  it('pins the orchestrator as one line that opens to its own artifacts, and puts its messages between the tasks', async () => {
     const app = orchestrated();
     const pin = nodeOf(app, 'orchestrator');
-    expect(pin.text()).toContain('Orchestrator');
+    expect(pin.get('.toggle').text()).toMatch(/Orchestrator\s*· 1 artifact ▾/);
+    expect(pin.find('.card').exists()).toBe(false);
+    await pin.get('.toggle').trigger('click');
     expect(pin.findAll('.card b').map((b) => b.text())).toEqual(['Plan']);
+    expect(useUi().pinOpen).toEqual({ w1: true });
     const spine = app.get('.spine');
     expect(spine.text()).toMatch(/Scoper · t1.*Delegating design.*Designer · t2/s);
     expect(spine.text()).not.toContain('Sketching');
+  });
+
+  it('shows an orchestrator artifact that waits on answers as a chip on the closed line', async () => {
+    const app = orchestrated();
+    useAnswers().load([{ artifact: 'a1', version: 1, answers: [{ name: 'q', label: 'Q', value: 'x' }] }]);
+    await flushPromises();
+    const chip = nodeOf(app, 'orchestrator').get('.chip');
+    expect(chip.text()).toMatch(/Plan\s*1/);
+    await chip.trigger('click');
+    expect(useArtifacts().currentId).toBe('a1');
+    await openPin(app);
+    expect(nodeOf(app, 'orchestrator').find('.chip').exists()).toBe(false);
+  });
+
+  it('opens at the end of the timeline, and goes back there from an open node', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const app = orchestrated();
+    await flushPromises();
+    const scroller = app.get('.timeline .scroll').element as HTMLElement;
+    expect(scroller.scrollTop).toBe(1000);
+    scroller.scrollTop = 0;
+    await nodeOf(app, 't2').get('.head').trigger('click');
+    await app.get('.crumbs .back').trigger('click');
+    await flushPromises();
+    expect(scroller.scrollTop).toBe(1000);
+    height.mockRestore();
   });
 
   it('shows status, size and the artifact count with the pending answers on a task node', () => {
@@ -114,6 +145,7 @@ describe('the timeline with an orchestrator', () => {
 
   it('opens an artifact from its card beside the timeline', async () => {
     const app = orchestrated();
+    await openPin(app);
     await nodeOf(app, 'orchestrator').get('.card').trigger('click');
     expect(useArtifacts().currentId).toBe('a1');
     expect(app.get('.view .bar').text()).toContain('Plan');
@@ -121,6 +153,7 @@ describe('the timeline with an orchestrator', () => {
 
   it('shrinks the timeline to a rail of status dots under ⤢, and a dot shrinks the sheet and opens its node', async () => {
     const app = orchestrated();
+    await openPin(app);
     await nodeOf(app, 'orchestrator').get('.card').trigger('click');
     await app.get('[aria-label="Expand"]').trigger('click');
     const dots = app.findAll('.rail .spot');
@@ -137,6 +170,7 @@ describe('the timeline with an orchestrator', () => {
     const app = orchestrated();
     expect(app.get('.timeline').classes()).not.toContain('beside');
     expect(nodeOf(app, 't2').get('.pill.wide-only').text()).toBe('M');
+    await openPin(app);
     await nodeOf(app, 'orchestrator').get('.card').trigger('click');
     expect(app.get('.timeline').classes()).toContain('beside');
   });

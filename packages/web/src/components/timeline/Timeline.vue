@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PermissionRequest, Post, Step } from '@drums/protocol';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useOpenNode } from '../../composables/useOpenNode';
 import { useSheet } from '../../stores/sheet';
 import { buildTimeline, groupByLatestEditor } from '../../orchestration/timeline';
@@ -58,23 +58,63 @@ const orchestratorHeld = computed(() => agents.held.filter((message) => message.
 
 /** Phones show an open task full-screen: its thread and artifacts, ← and the composer (spec §2). */
 const focused = computed(() => node.orchestrator.value !== undefined && tasks.selected !== undefined);
-/** Where the timeline was, for ← to come back to; a task opens at its latest. */
+const phone = () => window.matchMedia?.('(max-width: 900px)').matches === true;
+const toEnd = () => {
+  if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight;
+};
+
+/** Where the timeline was, for ← to come back to on phones; a task opens at its latest. */
 let homeScroll = 0;
 watch(focused, (now) => {
-  if (!scroller.value || !window.matchMedia?.('(max-width: 900px)').matches) return;
+  if (!scroller.value || !phone()) return;
   if (now) homeScroll = scroller.value.scrollTop;
   void nextTick(() => {
     if (scroller.value) scroller.value.scrollTop = now ? scroller.value.scrollHeight : homeScroll;
   });
 });
 
+/**
+ * On desktop an open node expands in place: bring its end into view, so its latest message shows.
+ * Back home, the timeline goes to its end again.
+ */
+watch(
+  () => tasks.selectedId,
+  (id) => {
+    if (phone()) return;
+    void nextTick(() => {
+      const el = scroller.value;
+      if (!el) return;
+      if (!id) return toEnd();
+      const open = el.querySelector(`[data-node="${CSS.escape(id)}"]`);
+      if (!open) return;
+      const box = el.getBoundingClientRect();
+      const at = open.getBoundingClientRect();
+      if (at.bottom > box.bottom || at.bottom < box.top) el.scrollTop += at.bottom - box.bottom;
+    });
+  },
+);
+
+/** The timeline opens at its end: on mount, and once a workspace switched to has loaded its posts and tasks. */
+let opening = true;
+watch(
+  () => workspaces.currentId,
+  () => {
+    opening = true;
+  },
+);
+onMounted(() => {
+  toEnd();
+  if (size.value > 0) opening = false;
+});
+
 /** Follow new entries while the end is in view. */
 const size = computed(() => timeline.value.entries.length + threads.posts.length + threads.steps.length);
-watch(size, () => {
+watch(size, (now) => {
   const el = scroller.value;
-  const follow = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  const follow = opening || !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  if (now > 0) opening = false;
   void nextTick(() => {
-    if (follow && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight;
+    if (follow) toEnd();
   });
 });
 </script>

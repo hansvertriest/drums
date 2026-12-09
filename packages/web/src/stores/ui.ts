@@ -32,6 +32,8 @@ export const useUi = defineStore('ui', () => {
   /** Which page is on screen; follows the URL's hash. */
   const page = ref<'workspace' | 'settings'>(isSettingsHash(window.location.hash) ? 'settings' : 'workspace');
   const settingsSection = ref(settingsSectionOf(window.location.hash));
+  /** Workspaces whose pinned Orchestrator node shows its artifact cards; it starts as one line. */
+  const pinOpen = ref<Record<string, boolean>>({});
 
   const report = (cause: unknown) => {
     error.value = cause instanceof Error ? cause.message : String(cause);
@@ -52,6 +54,7 @@ export const useUi = defineStore('ui', () => {
     versionsAt,
     booting,
     offline,
+    pinOpen,
     report,
   };
 });
