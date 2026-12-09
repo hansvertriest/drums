@@ -68,6 +68,56 @@ describe('autonomy 2', () => {
   });
 });
 
+const PLANNED_MODEL = {
+  mechanisms: [
+    { kind: 'mechanic' as const, id: 'paging', responsibility: 'Cut lists into pages.', dependsOn: [], symbols: [], files: [], implementations: [], uses: [], undeclared: [], unused: [], design: { status: 'planned' as const } },
+  ],
+  entities: [],
+  warnings: [],
+};
+
+describe('a design (Q3)', () => {
+  /** Writes api's design a moment after `at`, before anything the clock gives out next. */
+  const writeDesign = (harness: Awaited<ReturnType<typeof setup>>, at: string) =>
+    harness.code.state.designs.set(harness.services.code.design(harness.ws, 'api'), new Date(Date.parse(at) + 500));
+
+  it('written after the approved plan refuses a Coder until a new plan is approved, and never a Reviewer', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Design', role: 'architect' }, { title: 'Build', role: 'coder' }] });
+    await endTurn();
+    const [first] = await rows();
+    await answer(first!.id, 'allow');
+    writeDesign(harness, first!.at);
+    const refused = await delegate('coder', 'Build');
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('The design was written after the plan');
+    await delegate('reviewer', 'Review the design');
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows()).at(-1)!.id, 'allow');
+    expect((await delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('blocks nothing at autonomy 3', async () => {
+    const harness = await setup(3);
+    writeDesign(harness, new Date(Date.UTC(2030, 0, 1)).toISOString());
+    expect((await harness.delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('is named in the plan row, with the ids still planned', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, code, ws } = harness;
+    code.state.models.set(`/workspaces/${ws}/api`, PLANNED_MODEL);
+    writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    expect((await rows())[0]!.detail).toBe('1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging');
+  });
+});
+
 describe('autonomy 1', () => {
   it('asks for each Coder delegation, and queues it once allowed', async () => {
     const { session, endTurn, rows, answer, delegate, services, ws } = await setup(1);
