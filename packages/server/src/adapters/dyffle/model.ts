@@ -1,5 +1,5 @@
-import type { CodeModel, ModelElement as DrumsElement } from '@drums/core';
-import { modelEdges, type Design, type DesignElement, type DesignLink, type DesignLinkElement, type Index, type Model, type ModelElement, type ModelFields } from 'dyffle';
+import type { CodeModel, ModelCheck as DrumsCheck, ModelElement as DrumsElement } from '@drums/core';
+import { modelCheck, modelEdges, type Design, type DesignElement, type DesignLink, type DesignLinkElement, type Index, type Model, type ModelElement, type ModelFields } from 'dyffle';
 
 /** What the host sends for `model`: the parts of the live index that hold the model. */
 export type ModelParts = Pick<Index, 'model' | 'design' | 'designLink'>;
@@ -69,3 +69,14 @@ const designSummary = (link: DesignLink, design: Design | undefined): NonNullabl
   rules: link.rules.map(({ id, text, appliesTo }) => ({ id, text, appliesTo: appliesTo ?? [] })),
   openQuestions: link.openQuestions.map(({ id, question, options, affects }) => ({ id, question, options: options ?? [], affects: affects ?? [] })),
 });
+
+/** `dyffle model check` on the live model and its design, in drums' shape. Nothing to check without a model. */
+export function checkOf({ model, design }: ModelParts): DrumsCheck {
+  if (!model) return { errors: 0, warnings: 0, problems: [] };
+  const { errors, warnings, problems } = modelCheck(model, design);
+  return {
+    errors,
+    warnings,
+    problems: problems.map(({ severity, type, id, message, nodes }) => ({ severity, type, id, message, ...(nodes ? { nodes } : {}) })),
+  };
+}

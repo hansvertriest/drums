@@ -268,6 +268,30 @@ describe('the model', () => {
   });
 });
 
+describe('the model check', () => {
+  it('finds nothing without tags', async () => {
+    expect(await (await open()).modelCheck()).toEqual({ errors: 0, warnings: 0, problems: [] });
+  });
+
+  it('reports a second home for an id as an error, with an edit made just now', async () => {
+    const session = await open();
+    writeFile(repo, 'src/notes.ts', TAGGED);
+    expect((await session.modelCheck()).errors).toBe(0);
+    writeFile(repo, 'src/other.ts', '/**\n * @mechanic note-file\n * @responsibility Also notes.\n */\nexport class Other {}\n');
+    const check = await session.modelCheck();
+    expect(check.errors).toBeGreaterThan(0);
+    expect(check.problems[0]).toMatchObject({ severity: 'error', type: 'conflict', id: 'note-file' });
+  });
+
+  it('checks against the design: a planned dependency is only a warning', async () => {
+    writeFile(repo, 'src/notes.ts', TAGGED.replace('@dependsOn note', '@dependsOn note, reporting'));
+    writeDesign(DESIGN);
+    const check = await (await open()).modelCheck();
+    expect(check.errors).toBe(0);
+    expect(check.problems).toContainEqual(expect.objectContaining({ severity: 'warning', type: 'planned-dependency' }));
+  });
+});
+
 describe('reviews', () => {
   const comment = { id: 'c1', path: 'src/math.ts', line: 2, side: 'RIGHT', body: 'Why c?', code: '  return a + b + c;', symbol: 'src/math.ts#add', created: 1 };
   const save = (session: CodeReviewSession, comments: unknown[], body = '', viewed = {}) =>

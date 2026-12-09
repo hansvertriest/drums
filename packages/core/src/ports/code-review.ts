@@ -1,4 +1,4 @@
-import type { CodeModel } from './code-model.js';
+import type { CodeModel, ModelCheck } from './code-model.js';
 
 /** The subset of dyffle drums uses (spec §7). `core` never sees dyffle's own types. */
 /** `views`: a dyffle of the branch, a commit or the uncommitted changes changed. */
@@ -42,6 +42,8 @@ export interface CodeReviewSession {
   impact(target?: string): Promise<ImpactResult>;
   /** The structural model of the live branch, linked with the design if there is one. Empty when nothing is tagged. */
   model(): Promise<CodeModel>;
+  /** `dyffle model check` on that model and the design: problems in the tags, and against the design. Nothing when nothing is tagged or planned. */
+  modelCheck(): Promise<ModelCheck>;
   /** A stopped session stays stopped. `open` on the same worktree resumes it: commit dyffles and reviews are kept. */
   stop(): Promise<void>;
 }

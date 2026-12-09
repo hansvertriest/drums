@@ -1,4 +1,4 @@
-import type { CodeModel } from '../ports/code-model.js';
+import type { CodeModel, ModelCheck } from '../ports/code-model.js';
 import type { CodeReview, CodeReviewEventType, CodeReviewSession, ImpactResult, OpenSessionRequest, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
 import type { BranchChanges, Git, WorktreeRequest } from '../ports/git.js';
@@ -25,6 +25,8 @@ export function createFakeCode() {
     impact: { status: 'found', markdown: '## impact', symbols: [] } as ImpactResult,
     /** Per worktree; a worktree without one has nothing tagged. */
     models: new Map<string, CodeModel>(),
+    /** Per worktree; a worktree without one has no problems. */
+    checks: new Map<string, ModelCheck>(),
     pending: new Map<string, PendingReview>(),
     failAdd: undefined as string | undefined,
     failOpen: undefined as string | undefined,
@@ -74,6 +76,7 @@ export function createFakeCode() {
         },
         impact: async () => state.impact,
         model: async () => state.models.get(request.worktree) ?? { mechanisms: [], entities: [], warnings: [] },
+        modelCheck: async () => state.checks.get(request.worktree) ?? { errors: 0, warnings: 0, problems: [] },
         async stop() {
           session.stopped = true;
         },

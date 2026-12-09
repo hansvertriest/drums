@@ -3,7 +3,7 @@ import type { Index } from 'dyffle';
 import { z } from 'zod';
 import { startHost, type HostClient } from './host-client.js';
 import { impactOf } from './impact.js';
-import { toCodeModel, type ModelParts } from './model.js';
+import { checkOf, toCodeModel, type ModelParts } from './model.js';
 import { pendingReview } from './reviews.js';
 import { viewerHtml } from './viewer.js';
 
@@ -28,6 +28,12 @@ const guarded =
 function createSession(host: HostClient): CodeReviewSession {
   /** Catch up with the working tree. The loop would get there within a second; agents ask right after an edit. */
   const tick = () => host.call('tick').catch((error: unknown) => console.error('drums: dyffle could not rebuild', error));
+  /** The live index's model and design, caught up with the working tree. */
+  const modelParts = async (): Promise<ModelParts> => {
+    await tick();
+    const json = await host.call('model');
+    return json === undefined ? {} : (JSON.parse(json) as ModelParts);
+  };
   /** The live index, up to date with the working tree. */
   const current = async (): Promise<Index | undefined> => {
     await tick();
@@ -56,11 +62,8 @@ function createSession(host: HostClient): CodeReviewSession {
       const index = await current();
       return index ? impactOf(index, target) : { status: 'not-found', message: 'The branch has not been indexed yet.' };
     },
-    async model() {
-      await tick();
-      const json = await host.call('model');
-      return toCodeModel(json === undefined ? {} : (JSON.parse(json) as ModelParts));
-    },
+    model: async () => toCodeModel(await modelParts()),
+    modelCheck: async () => checkOf(await modelParts()),
     stop: () => host.stop(),
   };
 }

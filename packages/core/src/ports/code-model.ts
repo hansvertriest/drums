@@ -65,3 +65,24 @@ export interface CodeModel {
     openQuestions: Array<{ id: string; question: string; options: string[]; affects: string[] }>;
   };
 }
+
+/**
+ * One line of `dyffle model check`. Errors: `conflict` (two homes for one id, or one id as both kinds) and
+ * `several-ids` (two ids on one declaration). Everything else is a warning, such as `unknown-id` or
+ * `planned-dependency` while the missing piece lands later.
+ */
+export interface ModelProblem {
+  severity: 'error' | 'warning';
+  type: string;
+  id: string;
+  message: string;
+  /** Node ids involved, when there are any. */
+  nodes?: string[];
+}
+
+/** The result of `dyffle model check` on the live branch and its design: errors first. */
+export interface ModelCheck {
+  errors: number;
+  warnings: number;
+  problems: ModelProblem[];
+}
