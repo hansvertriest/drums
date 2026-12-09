@@ -34,7 +34,7 @@ export interface OverviewData {
 
 const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
-const section = (title: string, lines: string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
+const section = (title: string, lines: readonly string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
 
 /**
  * Q8 and D3: a line per id of each repo that is model-aware or has a design, then the rules once.

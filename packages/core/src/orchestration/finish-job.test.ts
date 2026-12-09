@@ -44,7 +44,7 @@ describe('finishing a job', () => {
     const body = JSON.parse((await session.tool('finish_job', { summary: 'Paging shipped.' })).text);
     expect(body.unbuilt).toEqual([{ repo: 'api', planned: ['paging'], differs: ['cursor'] }]);
     expect(code.state.designs.has(path)).toBe(false);
-    expect((await services.posts.list(ws)).at(-1)!.message).toBe('Paging shipped.\n\nStill planned or differing when the design was removed:\n- api: planned paging; differs cursor');
+    expect((await services.posts.list(ws)).at(-1)).toMatchObject({ message: 'Paging shipped.\n\nStill planned or differing when the design was removed:\n- api: planned paging; differs cursor' });
   });
 
   it('is only for the orchestrator', async () => {
