@@ -276,6 +276,17 @@ describe('Send with several agents', () => {
     expect(designerSession.received.at(-1)).toContain('<overall>n</overall>');
   });
 
+  it('leaves a skipped group pending and sends the rest', async () => {
+    const { services, ws, agent, designer, scoper, designerSession } = await withTwoAuthors();
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.feedback.saveAnswers(ws, 'a2', 1, [{ name: 'layout', label: 'Layout', value: 'wide' }]);
+    const before = scoper.received.length;
+    expect(await services.feedback.send(ws, { overall: 'n', skip: [agent] })).toEqual({ recipients: [designer], held: [] });
+    expect(scoper.received).toHaveLength(before);
+    expect(designerSession.received.at(-1)).toContain('<overall>n</overall>');
+    expect((await services.feedback.latestAnswers(ws)).map((set) => set.sentAt !== undefined)).toEqual([false, true]);
+  });
+
   it('refuses a picked recipient that is closed, and sends nothing', async () => {
     const { services, ws, agent, designer, scoper } = await withTwoAuthors();
     await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);

@@ -102,6 +102,8 @@ export const SendFeedbackRequest = z.object({
   to: AgentId.optional(),
   /** A group's default recipient (latest editor, or the Coder for code comments) mapped to the open agent it goes to instead. */
   recipients: z.record(AgentId, AgentId).optional(),
+  /** Default recipients whose group the user unticked: it stays pending for a later Send. */
+  skip: z.array(AgentId).optional(),
 });
 export type SendFeedbackRequest = z.infer<typeof SendFeedbackRequest>;
 

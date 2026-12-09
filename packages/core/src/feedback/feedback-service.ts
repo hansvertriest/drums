@@ -19,12 +19,17 @@ export interface FeedbackService {
   /**
    * Routes pending answers to the agents that posted the latest versions, and code comments to
    * the first open agent that works on repos, unless `recipients` maps that default to another agent.
-   * The overall note goes to the first of them. With nothing else the note goes to `to`, or else the
-   * first agent. A group for an agent that runs is held until its turn ends (spec §5.2).
+   * The groups of the defaults in `skip` stay pending. The overall note goes to the first of them.
+   * With nothing else the note goes to `to`, or else the first agent. A group for an agent that runs is held until its turn ends (spec §5.2).
    */
   send(
     workspace: WorkspaceId,
-    input?: { overall?: string | undefined; to?: AgentId | undefined; recipients?: Record<AgentId, AgentId> | undefined },
+    input?: {
+      overall?: string | undefined;
+      to?: AgentId | undefined;
+      recipients?: Record<AgentId, AgentId> | undefined;
+      skip?: readonly AgentId[] | undefined;
+    },
   ): Promise<SendFeedbackResponse>;
   /** Who code comments go to right now (spec §5.2). */
   codeRecipient(workspace: WorkspaceId): Promise<AgentId | undefined>;
@@ -152,7 +157,7 @@ export function createFeedbackService(deps: FeedbackServiceDeps): FeedbackServic
     latestAnswers,
     codeRecipient,
     answersFor: async (workspace, artifact, version) => (await store.getAnswers(workspace, artifact, version))?.answers ?? [],
-    send: (workspace, { overall, to, recipients: chosen = {} } = {}) =>
+    send: (workspace, { overall, to, recipients: chosen = {}, skip = [] } = {}) =>
       // In turn with new versions: the author must still be the latest when the answers go, and
       // a version posted meanwhile must not carry over answers that are just being sent.
       artifacts.exclusive(workspace, async () => {
@@ -160,6 +165,7 @@ export function createFeedbackService(deps: FeedbackServiceDeps): FeedbackServic
         const held = heldParts(agents.held(workspace));
         const defaults = await collect(workspace, held.versions);
         await collectCode(workspace, defaults, held.repos);
+        for (const agent of skip) defaults.delete(agent);
         if (defaults.size === 0 && overall) {
           const fallback = to ?? (await store.getWorkspace(workspace))?.agents.find((agent) => !agent.closed)?.id;
           if (fallback) defaults.set(fallback, { items: [], code: [] });
