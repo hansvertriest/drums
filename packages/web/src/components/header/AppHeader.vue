@@ -202,6 +202,8 @@ span.wide {
   .pills {
     gap: 4px;
   }
+  /* As specific as `span.wide` above, so this wins on phones. */
+  span.wide,
   .wide {
     display: none;
   }
