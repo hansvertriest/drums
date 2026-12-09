@@ -111,11 +111,29 @@ describe('Send over HTTP', () => {
     expect(scoper.received.at(-1)).toContain('artifact="a1"');
     expect(scoper.received.at(-1)).toContain('<overall>n</overall>');
 
-    await endTurns(ws, [designer]);
-    expect(designer.received.at(-1)).toContain('artifact="a2"');
+    // Its turn ends, and its held group goes out at once: it runs again, as does the Scoper, so nobody is in review.
+    designer.emit({ type: 'turn.ended', outcome: 'success' });
+    await until(async () => designer.received.at(-1)?.includes('artifact="a2"') ?? false);
+    expect((await stateOf(ws)).held).toEqual([]);
     expect(designer.received.at(-1)).not.toContain('<overall>');
 
     expect((await send('POST', `/api/workspaces/${ws}/send`, { recipients: { x: 'bad id!' } })).status).toBe(400);
+  });
+
+  it('sends a group to the recipient chosen instead of its author', async () => {
+    const { ws, agents, sessions } = await workspaceWithTeam('Goal', ['Design the screen']);
+    const [scoper, designer] = sessions as [Session, Session];
+    await tool(scoper, 'artifact_create', { title: 'Scope', html: '<p>a</p>', note: 'n' });
+    await tool(designer, 'artifact_create', { title: 'Design', html: '<p>b</p>', note: 'n' });
+    await endTurns(ws, sessions);
+
+    const answers = [{ name: 'q', label: 'Q', value: 'yes' }];
+    await send('PUT', `/api/workspaces/${ws}/artifacts/a2/answers`, { version: 1, answers });
+    const before = designer.received.length;
+    const sent = await send('POST', `/api/workspaces/${ws}/send`, { recipients: { [agents[1]!.id]: agents[0]!.id } });
+    expect(await sent.json()).toEqual({ recipients: [agents[0]!.id], held: [] });
+    expect(scoper.received.at(-1)).toContain('artifact="a2"');
+    expect(designer.received).toHaveLength(before);
   });
 
   it('sends a lone note to the agent named, and refuses a stranger', async () => {

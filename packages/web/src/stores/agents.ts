@@ -1,4 +1,4 @@
-import type { Agent, AgentId, AgentStatus } from '@drums/protocol';
+import type { Agent, AgentId, AgentStatus, HeldMessage } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { LiveModuleFactory } from '../live/registry';
@@ -8,10 +8,13 @@ export const useAgents = defineStore('agents', () => {
   const agents = ref<Agent[]>([]);
   const open = computed(() => agents.value.filter((agent) => !agent.closed));
   const currentId = ref<AgentId>();
+  /** Messages and Sends waiting for an agent's turn to end, oldest first (spec §5.2). Shown from M29. */
+  const held = ref<HeldMessage[]>([]);
   const current = computed(() => open.value.find((agent) => agent.id === currentId.value) ?? open.value[0]);
 
-  const load = (next: Agent[]) => {
+  const load = (next: Agent[], nextHeld: HeldMessage[] = []) => {
     agents.value = next;
+    held.value = nextHeld;
     if (!open.value.some((agent) => agent.id === currentId.value)) currentId.value = open.value[0]?.id;
   };
   /** From the request or from the stream, whichever comes first. */
@@ -27,9 +30,12 @@ export const useAgents = defineStore('agents', () => {
     if (agent) agent.closed = true;
     if (currentId.value === id) currentId.value = open.value[0]?.id;
   };
+  const setHeld = (next: HeldMessage[]) => {
+    held.value = next;
+  };
   const nameOf = (id: AgentId) => agents.value.find((agent) => agent.id === id)?.name ?? '';
 
-  return { agents, open, currentId, current, load, add, setStatus, close, nameOf };
+  return { agents, open, currentId, current, held, load, add, setStatus, close, setHeld, nameOf };
 });
 
 export const agentsLive: LiveModuleFactory = () => {
@@ -43,7 +49,8 @@ export const agentsLive: LiveModuleFactory = () => {
       'agent.turn': () => {},
       // Decisions show as posts in the thread; the log view comes with M12.
       'decision.added': () => {},
+      'held.changed': (event) => agents.setHeld(event.held),
     },
-    load: (state) => agents.load(state.workspace.agents),
+    load: (state) => agents.load(state.workspace.agents, state.held),
   };
 };
