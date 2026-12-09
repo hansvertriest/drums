@@ -59,6 +59,21 @@ function shell() {
 }
 
 describe('the Send breakdown', () => {
+  it('says Held once per group and shows a held message as a plain row', async () => {
+    const app = shell();
+    useAgents().setHeld([
+      { id: 'h1', agent: 'r', at, kind: 'message', text: 'Also check the phone layout.' },
+      { id: 'h2', agent: 'o', at, kind: 'message', text: 'Plan the next round.' },
+    ]);
+    await app.get('header .send').trigger('click');
+    for (const [selector, text] of [['[data-group="r"]', 'Also check the phone layout.'], ['[data-held="o"]', 'Plan the next round.']]) {
+      const group = app.get(selector);
+      expect(group.findAll('.tag').map((tag) => tag.text())).toEqual(['Held']);
+      expect(group.get('.held-line .held').classes()).toContain('compact');
+      expect(group.get('.held-line').text()).toContain(text);
+    }
+    app.unmount();
+  });
   it('groups by latest editor, sends a changed recipient and a skipped group', async () => {
     const app = shell();
     await app.get('header .send').trigger('click');

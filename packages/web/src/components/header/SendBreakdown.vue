@@ -113,7 +113,7 @@ const cancel = (id: string) => {
       </div>
       <div v-if="heldFor(group.to).length > 0" class="held">
         <div v-for="message in heldFor(group.to)" :key="message.id" class="held-line">
-          <HeldRow :message="message" />
+          <HeldRow :message="message" compact />
           <button type="button" class="link" :aria-label="`Cancel held message ${message.id}`" @click="cancel(message.id)">Cancel</button>
         </div>
         <div class="acts small"><button type="button" class="link" @click="sendNow(group.to)">{{ sendNowLabel(group.to) }}</button></div>
@@ -122,7 +122,7 @@ const cancel = (id: string) => {
     <section v-for="id in heldOnly" :key="`held-${id}`" class="group" :data-held="id">
       <div class="to"><b>{{ agents.nameOf(id) }}</b><span class="tag">Held</span></div>
       <div v-for="message in heldFor(id)" :key="message.id" class="held-line">
-        <HeldRow :message="message" />
+        <HeldRow :message="message" compact />
         <button type="button" class="link" :aria-label="`Cancel held message ${message.id}`" @click="cancel(message.id)">Cancel</button>
       </div>
       <div class="acts small"><button type="button" class="link" @click="sendNow(id)">{{ sendNowLabel(id) }}</button></div>
@@ -201,8 +201,10 @@ h5 {
   margin-top: 6px;
 }
 .held-line {
-  grid-template-columns: 1fr auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  padding: 4px 0 4px 10px;
+  border-left: 2px dashed var(--line);
 }
 .link {
   padding: 0;

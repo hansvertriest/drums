@@ -2,8 +2,11 @@
 import type { HeldMessage } from '@drums/protocol';
 import { computed } from 'vue';
 
-/** A message or Send waiting for its agent's turn to end (spec §5.2). */
-const props = defineProps<{ message: HeldMessage }>();
+/**
+ * A message or Send waiting for its agent's turn to end (spec §5.2). In a thread it is a dashed bubble
+ * on the right; `compact` is a plain list row for the Send breakdown, whose group header already says Held.
+ */
+const props = defineProps<{ message: HeldMessage; compact?: boolean }>();
 const text = computed(() => {
   if (props.message.text) return props.message.text;
   const count = (props.message.items?.length ?? 0) + (props.message.repos?.length ?? 0);
@@ -12,8 +15,8 @@ const text = computed(() => {
 </script>
 
 <template>
-  <div class="held" title="Held until its agent's turn ends, or until you press Send now. Lost if drums restarts.">
-    <span class="tag">Held</span><span class="what">{{ text }}</span>
+  <div class="held" :class="{ compact }" title="Held until its agent's turn ends, or until you press Send now. Lost if drums restarts.">
+    <span v-if="!compact" class="tag">Held</span><span class="what">{{ text }}</span>
   </div>
 </template>
 
@@ -30,6 +33,23 @@ const text = computed(() => {
   border-radius: 12px;
   color: var(--muted);
   font-size: 13px;
+}
+.compact {
+  display: block;
+  max-width: none;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.compact .what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .tag {
   flex: none;
