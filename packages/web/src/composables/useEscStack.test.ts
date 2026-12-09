@@ -3,7 +3,8 @@ import type { Artifact } from '@drums/protocol';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
+import RecipientMenu from '../components/shared/RecipientMenu.vue';
 import { useArtifacts } from '../stores/artifacts';
 import { useMap } from '../stores/map';
 import { useSheet } from '../stores/sheet';
@@ -101,6 +102,31 @@ describe('useEscStack', () => {
     press('Escape', document.body);
     document.removeEventListener('keydown', closePopover);
     expect(sheet.top).toEqual({ kind: 'artifact', id: 'a1' });
+    wrapper.unmount();
+  });
+
+  it('still steps back with a closed menu mounted, and lets an open one take the Esc first', async () => {
+    const WithMenu = defineComponent({
+      setup() {
+        useEscStack();
+        return () => h('div', [h(RecipientMenu, { to: undefined })]);
+      },
+    });
+    const wrapper = mount(WithMenu, { attachTo: document.body });
+    sheet.openArtifact('a1');
+    sheet.openMap();
+    press('Escape', document.body);
+    expect(sheet.top).toEqual({ kind: 'artifact', id: 'a1' });
+
+    await wrapper.get('.recipient-chip').trigger('click');
+    expect(wrapper.find('.menu').exists()).toBe(true);
+    press('Escape', document.body);
+    await nextTick();
+    expect(wrapper.find('.menu').exists()).toBe(false);
+    expect(sheet.top).toEqual({ kind: 'artifact', id: 'a1' });
+
+    press('Escape', document.body);
+    expect(sheet.isOpen).toBe(false);
     wrapper.unmount();
   });
 
