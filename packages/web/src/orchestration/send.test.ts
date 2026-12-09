@@ -94,4 +94,10 @@ describe('collectInbox', () => {
     const posts = [{ seq: 1, agent: 'reviewer', at, kind: 'note' as const, title: 'Asked', message: 'Which widths?' }];
     expect(collectInbox({ agents, tasks, permissions: [], posts, send: [] })).toEqual([]);
   });
+
+  it('shows the question a request_input note carries, not its "Needs input" title', () => {
+    const agents = [agent('designer', { status: 'input' })];
+    const posts = [{ seq: 1, agent: 'designer', at, kind: 'note' as const, title: 'Needs input', message: 'Which layout do you want?' }];
+    expect(collectInbox({ agents, tasks: [], permissions: [], posts, send: [] })[0]).toMatchObject({ kind: 'question', text: 'Which layout do you want?' });
+  });
 });

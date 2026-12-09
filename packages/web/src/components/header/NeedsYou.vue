@@ -51,7 +51,7 @@ const pick = (item: InboxItem) => {
     <div v-for="item in items" :key="item.key" class="item" :class="item.kind">
       <button type="button" class="go" @click="pick(item)">
         <small>{{ who(item) }}</small>
-        <span>{{ text(item) }}</span>
+        <span class="text">{{ text(item) }}</span>
       </button>
       <PermissionRow v-if="item.kind === 'gate' || item.kind === 'permission'" :request="item.request" />
     </div>
@@ -93,6 +93,14 @@ h4 {
 }
 .go:hover {
   background: var(--surface-2);
+}
+.go .text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .go small {
   color: var(--muted);
