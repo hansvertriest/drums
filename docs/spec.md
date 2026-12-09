@@ -34,17 +34,19 @@ Agent statuses: `running`, `input` (needs you), `review` (ready for review), `id
 The interface follows **Mockup B, "Orchestration timeline"** (v3): the artifact `a5` in the workspace that planned the overhaul, with its decisions summed up in "Compare: UX overhaul directions" (`a7`). Its decisions: the timeline of tasks and agents is home, artifacts sit on the node of their latest editor, the branch map is a side sheet one key away, one "Needs you" inbox, Send shows what goes out and to whom, and one layout serves workspaces with and without an orchestrator. The old `docs/mockup.html` is superseded. This section is the source of truth; the mockup shows it, and its code is not a structure to copy.
 
 - **Minimal.** Short labels, no explanatory text in the chrome, no type or kind pickers.
-- **Header:** full width, 60px. The logo sits in a 60px cell on the left, above the workspace strip, so the header line and the strip's edge meet in one corner. Then the workspace title and a short subline (agent count, branch and repos when present), and on the right:
+- **Header:** full width, 60px. The logo sits in a 60px cell on the left, above the workspace strip, so the header line and the strip's edge meet in one corner. Then the workspace title and a short subline (agent count, branch and repos when present), which opens the workspace's details, and on the right:
+  - **Steps** toggle: shows the tool steps in every thread.
   - **Needs you:** one inbox with a count: plan gates (approve in place), questions from tasks on `input`, permission rows, and answers or line comments not sent yet. An item opens its node and artifact and flashes the node; Esc comes back.
   - **Send:** fills in and shows a count when something is pending. It opens a breakdown grouped by recipient (§5.2): each artifact and answer, the line comments, a checkbox and a recipient chip per group, and the overall note.
   - **Autonomy pill** (orchestrated only): the level; its popover has the three levels, the budget meter and the strategy.
   - **Metrics chip:** one "◔ 4/6 · $3.18" chip; the detail is in its popover.
   - **Branch map pill** (code): `+/−` of the branch. It opens the map in the sheet.
+  - **All artifacts** (▤) with the count; it opens the list in the sheet.
   - Below about 900px of header width the pills drop to icons and the subline hides.
 - **Workspace strip:** a 60px column of icons (initials plus a status dot, and a blue dot for news since you looked). Hovering opens it over the page, without moving anything, to show each workspace's title, status, the role that posted last, and `+/−` line counts for code. **New workspace** is at the bottom.
 - **Timeline (home):** one column of nodes, oldest first. There are no agent tabs, no artifact tabs and no stage.
   - **Orchestrator node:** pinned to the top while you scroll. It holds the plan (with a badge while it waits for your OK), the decision log and later the retrospective. The Orchestrator's messages sit on the spine between the task nodes and carry no artifacts; a gate stays on its message and in Needs you.
-  - **Task nodes:** role, title, status, size and cost (dropped below 560px of width). Clicking one expands it to its thread (posts, steps toggle, permission rows) and its artifact cards, and makes its agent the composer's recipient.
+  - **Task nodes:** role, title, status, size and cost (dropped below 560px of width, and beside the sheet at 1280 or below). Clicking one expands it to its thread (posts, steps when shown, held messages, permission rows) and its artifact cards, and makes its agent the composer's recipient.
   - **Artifacts by latest editor:** a card sits on the node of the agent that posted its latest version, with "v4 by Designer · created by Scoper". The node it left keeps a dashed line, "↗ Scope: Checkout v2 moved to Designer · t3". Once that task is done its moved lines fold into "↗ 1 moved", which expands. Cards show the amber count of pending answers.
   - **Folding:** at 20 tasks or more, the done tasks, and the Orchestrator messages before the first open task, fold into one "17 done" row at the top. Running, waiting and queued tasks never fold.
   - **Breadcrumb:** "Orchestrator › Designer · t3" while a node is open; ✕ goes back to the Orchestrator.
@@ -58,7 +60,7 @@ The interface follows **Mockup B, "Orchestration timeline"** (v3): the artifact 
 - **Without an orchestrator:** the agents are the top-level nodes, with no spine and no autonomy pill. Each opens to its thread, with your messages, and its artifacts. **+ Add agent** ends the list.
 - **New workspace:** goal, optional repos, and a branch field once a repo is picked. **Never ask which agents to start**; drums decides from the goal. No folder paths shown.
 - **Add agent:** only "What should it do?". drums picks the role.
-- **Phones (390px):** the timeline is home. The header has ☰ (the workspace strip as a drawer), ⎇, Needs you with its count, Send, and ⋯ (autonomy, metrics, map, all artifacts). A task opens full-screen with its thread and artifacts and ←; the composer stays below and goes to that agent. An artifact opens full-screen; ← goes back to the task. The branch map is a bottom sheet at 60% that ⤢ makes full-screen. Needs you, Send and the recipient picker are bottom sheets.
+- **Phones (390px):** the timeline is home. The header has ☰ (the workspace strip as a drawer), ⎇, Needs you with its count, Send, and ⋯ (autonomy, metrics, map, all artifacts, steps). A task opens full-screen with its thread and artifacts and ←; the composer stays below and goes to that agent. An artifact opens full-screen; ← goes back to the task. The branch map is a bottom sheet at 60% that ⤢ makes full-screen. Needs you, Send and the recipient picker are bottom sheets.
 
 ---
 
@@ -191,16 +193,22 @@ Vue 3, Vite and TypeScript, with Pinia.
 ```
 web/src/
   api/          typed client for the HTTP API, plus the live-update subscription
-  stores/       one Pinia store per concept: workspaces, agents, threads, artifacts, answers, map, ui (open node, sheet, Esc stack)
+  live/         registry of live modules: each store's handler for the events it cares about
+  stores/       one Pinia store per concept: workspaces, agents, tasks, threads, artifacts, answers, focus, map, metrics, news, orchestration, strategies, role-prompts
+                sheet (the side sheet's layers: Esc stack, ⤢, map kept alive), recipient (the chip you picked), ui (toggles, dialogs, drawer, page)
+  orchestration/  pure view logic, tested: timeline.ts (nodes, latest editor, moved lines, folding), send.ts (groups by recipient, held/resume/now), inbox.ts (Needs you items)
+  composables/  useEscStack, useOpenNode, useRecipient, useSendGroups, useInboxNavigation, useHistoryBack (phone ←), useKeyboardViewport, useDismiss, usePastedImages, useWorkspaceSummary
   components/
-    layout/         AppHeader, WorkspaceHeading, WorkspaceStrip, SideSheet, PhoneTopBar, ConnectionLost, EmptyState
-    header/         NeedsYouInbox, SendButton, AutonomyPill (AutonomyControl in a popover), MetricsChip (MetricsPopover), MapPill
-    timeline/       Timeline, OrchestratorNode, TaskNode (with a body: Thread and ArtifactCards), AgentNode, ArtifactCard, MovedLine, DoneFold, Breadcrumb, LogLine
-    chat/           Thread, PostCard, PermissionRow, Composer, RecipientPicker, FocusChip, StepsToggle
+    header/         AppHeader, NeedsYou, SendBreakdown (a RecipientMenu per group), AutonomyPill (AutonomyControl in a popover), MetricsChip (MetricsPopover), MoreMenu (⋯ on phones)
+    layout/         AppLogo, WorkspaceStrip, WorkspaceDetails, SendButton, SideSheet, SheetControls (⤢ ✕), SheetBack (← on phones), ConnectionLost, EmptyState
+    timeline/       Timeline, OrchestratorNode, TaskNode (with a body: Thread and NodeArtifacts), NodeArtifacts (ArtifactCards and MovedLines), ArtifactCard, MovedLine, DoneFold, Breadcrumb, LogLine, StatusRail (the rail under ⤢)
+    chat/           Thread, PostCard, HeldRow, PermissionRow, Composer, FocusChip
     artifacts/      ArtifactView, AllArtifacts, VersionPicker, VersionMenu, ChangesSwitch, renderers/ (one per artifact kind: HtmlArtifact, BranchMap)
-    map/            MapFrame, DiffSheet
-    dialogs/        NewWorkspace, AddAgent, SendBreakdown (with a RecipientPicker per group)
-    metrics/ settings/ shared/   as they are; ResponsivePanel serves the bottom sheets on phones
+    map/            MapSheet (the map in the sheet, kept mounted), MapFrame
+    dialogs/        NewWorkspace, AddAgent
+    shared/         RecipientMenu (chip and picker), ResponsivePanel (popover, or bottom sheet on phones), StatusDot
+    orchestration/  AutonomyControl, BudgetMeter
+    metrics/ settings/   as they are
   renderers.ts  artifact kind → renderer component registry (mirrors core's kinds)
 ```
 
