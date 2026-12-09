@@ -34,11 +34,14 @@ export interface DesignPending {
   repo: string;
   planned: string[];
   differs: string[];
+  /** Why the design file can't be read, or dyffle can't start with it: then `planned` and `differs` are of the previous design, if any. */
+  error?: string;
 }
 
-/** One line per repo: `api: planned a, b; differs c`, or that all of it is built. */
+/** One line per repo: `api: planned a, b; differs c`, that all of it is built, or that its design can't be read. */
 export const designLines = (designs: readonly DesignPending[]) =>
-  designs.map(({ repo, planned, differs }) => {
+  designs.map(({ repo, planned, differs, error }) => {
+    if (error !== undefined) return `- ${repo}: design unreadable: ${error}`;
     const parts = [...(planned.length > 0 ? [`planned ${planned.join(', ')}`] : []), ...(differs.length > 0 ? [`differs ${differs.join(', ')}`] : [])];
     return `- ${repo}: ${parts.length > 0 ? parts.join('; ') : 'all built'}`;
   });

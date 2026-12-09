@@ -262,6 +262,13 @@ describe('the model', () => {
     const noRepo = await harness.backend.last().tool('model_element', { repo: 'nope', id: 'paging' });
     expect(noRepo).toEqual({ text: 'No repo nope. The repos are: api, web.', isError: true });
   });
+
+  it('model_element says when a design file does not read', async () => {
+    const { harness, ws } = await codeWorkspace();
+    harness.code.state.models.set(`/workspaces/${ws}/api`, { ...MODEL, designError: 'Unexpected end of JSON input' });
+    const { text } = await harness.backend.last().tool('model_element', { id: 'paging' });
+    expect(text).toMatch(/The design file can't be read.*\n- api: design unreadable: Unexpected end of JSON input$/);
+  });
 });
 
 const PLANNED_ONLY = {

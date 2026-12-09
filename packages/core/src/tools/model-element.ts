@@ -17,12 +17,14 @@ The id is the kebab-case id from @mechanic or @entity. Leave out repo to search 
     if (repo !== undefined && models.length === 0) {
       return { text: `No repo ${repo}. The repos are: ${all.map((entry) => entry.repo).join(', ') || '(none)'}.`, isError: true };
     }
+    const unreadable = models.flatMap(({ repo: name, model }) => (model.designError !== undefined ? [`- ${name}: design unreadable: ${model.designError}`] : []));
+    const warning = unreadable.length > 0 ? `\n\nThe design file can't be read, so design statuses are of the previous design, or missing:\n${unreadable.join('\n')}` : '';
     const found = models.flatMap(({ repo: name, model }) => modelElements(model).filter((element) => element.id === id).map((element) => elementMarkdown(name, element, model)));
-    if (found.length > 0) return { text: found.join('\n\n') };
+    if (found.length > 0) return { text: found.join('\n\n') + warning };
     const known = models.map(({ repo: name, model }) => {
       const ids = modelElements(model).map((element) => element.id);
       return `- ${name}: ${ids.length > 0 ? ids.join(', ') : '(no model)'}`;
     });
-    return { text: [`No mechanic or entity "${id}"${repo === undefined ? '' : ` in ${repo}`}. The known ids:`, ...known].join('\n'), isError: true };
+    return { text: [`No mechanic or entity "${id}"${repo === undefined ? '' : ` in ${repo}`}. The known ids:`, ...known].join('\n') + warning, isError: true };
   },
 });

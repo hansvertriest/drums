@@ -2,6 +2,7 @@ import type { Autonomy, Budget } from '@drums/protocol';
 import { describe, expect, it } from 'vitest';
 import type { FakeSession } from '../testing/fake-backend.js';
 import { createHarness, settle } from '../testing/harness.js';
+import { planText } from './task-messages.js';
 
 const setup = async (autonomy: Autonomy, budget?: Budget) => {
   const harness = createHarness();
@@ -115,6 +116,23 @@ describe('a design (Q3)', () => {
     await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
     await endTurn();
     expect((await rows())[0]!.detail).toBe('1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging');
+  });
+
+  it('that does not read refuses the plan, rather than look all built', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, code, ws } = harness;
+    code.state.models.set(`/workspaces/${ws}/api`, { ...PLANNED_MODEL, designError: 'Unexpected end of JSON input' });
+    writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
+    const refused = await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    expect(refused).toEqual({ text: "A design file can't be read, so the plan can't name it. Fix it, then propose the plan again:\n- api: Unexpected end of JSON input", isError: true });
+    await endTurn();
+    expect(await rows()).toEqual([]);
+  });
+
+  it('that does not read is named so in the plan text', () => {
+    expect(planText([{ title: 'Build', role: 'coder' }], () => 'Coder', [{ repo: 'api', planned: [], differs: [], error: 'bad JSON' }])).toBe(
+      '1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: design unreadable: bad JSON',
+    );
   });
 });
 

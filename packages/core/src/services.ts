@@ -165,7 +165,10 @@ export function createServices(deps: ServiceDeps): Services {
         const kept = await code.designs(workspace);
         if (kept.length === 0) return [];
         const models = await code.models(workspace);
-        return kept.map(({ repo }) => ({ repo, ...unbuiltIds(models.find((entry) => entry.repo === repo)?.model ?? EMPTY_MODEL) }));
+        return kept.map(({ repo }) => {
+          const model = models.find((entry) => entry.repo === repo)?.model ?? EMPTY_MODEL;
+          return { repo, ...unbuiltIds(model), ...(model.designError !== undefined ? { error: model.designError } : {}) };
+        });
       },
       remove: async (workspace) => void (await code.removeDesigns(workspace)),
     },
