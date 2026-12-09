@@ -13,12 +13,14 @@ export const isModelAware = (model: CodeModel) => modelElements(model).some(isTa
 /** What an element is for, in its own words: a mechanic's responsibility, an entity's holds. */
 const purpose = (element: ModelElement) => (element.kind === 'mechanic' ? element.responsibility : element.holds);
 
-/** Q8: one line per id, `kind id: responsibility · dependsOn a, b`, plus its design status when it isn't built. */
+/** Q8: one line per id, `kind id: responsibility · dependsOn a, b`, plus its design status when it is planned or differs. */
 export function modelLine(element: ModelElement): string {
   const parts = [`${element.kind} ${element.id}: ${purpose(element) ?? '(no fields)'}`];
   if (element.dependsOn.length > 0) parts.push(`dependsOn ${element.dependsOn.join(', ')}`);
   const status = element.design?.status;
-  if (status && status !== 'built') parts.push(status === 'planned' ? 'planned, no code yet' : status);
+  // Only what is still to build: `untracked` (tagged, not in the design) is normal for existing code and needs nothing.
+  if (status === 'planned') parts.push('planned, no code yet');
+  if (status === 'differs') parts.push('differs from the design');
   return parts.join(' · ');
 }
 
@@ -30,11 +32,13 @@ export function unbuiltIds(model: CodeModel): { planned: string[]; differs: stri
 }
 
 export const designCounts = ({ counts }: NonNullable<CodeModel['design']>) =>
-  `design: ${counts.planned} planned, ${counts.built} built, ${counts.differs} differs, ${counts.untracked} untracked`;
+  `design: ${counts.planned} planned, ${counts.built} built, ${counts.differs} differs, ${counts.untracked} tagged outside it`;
 
-/** D3: how to work in a model-aware repo. */
-export const MODEL_RULES = [
-  'Locate every change in the model first: which mechanics and entities it touches (model_element gives one in full).',
+/** D3: for every role that works on a model-aware repo, reading or writing. */
+export const MODEL_READING_RULES = ['Locate every change in the model first: which mechanics and entities it touches.'];
+
+/** D3: for the roles that write code (`needsRepo`), after the reading rule. */
+export const MODEL_BUILDING_RULES = [
   'Put new code in an existing mechanism, or tag a new one with @mechanic or @entity, with one home per id.',
   'Never patch locally what a mechanism owns: change it in its home.',
   'Keep @dependsOn true: it lists what the code uses, no more, no less.',

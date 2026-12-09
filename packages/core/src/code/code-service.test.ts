@@ -3,7 +3,7 @@ import { createHarness } from '../testing/harness.js';
 import type { CodeModel } from '../ports/code-model.js';
 import { workspaceOverview } from '../overview/overview.js';
 import { createRoleRegistry } from '../roles/registry.js';
-import { MODEL_RULES } from './model.js';
+import { MODEL_BUILDING_RULES } from './model.js';
 
 const repos = [
   { name: 'api', base: 'main' },
@@ -224,7 +224,7 @@ describe('the model', () => {
     const view = await workspaceOverview({ store, artifacts: services.artifacts, posts: services.posts, roles: createRoleRegistry(), code: () => services.code }, workspace.id, workspace.agents[0]!.id);
     expect(view).toMatch(/- mechanic paging/);
     expect(view).toContain('Locate the goal in the model before you plan');
-    expect(view).not.toContain(MODEL_RULES[1]);
+    expect(view).not.toContain(MODEL_BUILDING_RULES[0]);
   });
 
   it('leaves the overview alone when nothing is tagged', async () => {
