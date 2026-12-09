@@ -9,6 +9,7 @@ const versionKey = (id: ArtifactId, version: VersionNumber) => `${id}/${version}
 /** Which version of an artifact is on screen; absent means it follows the latest. */
 export const useArtifacts = defineStore('artifacts', () => {
   const artifacts = ref<Artifact[]>([]);
+  /** The artifact open beside the timeline; none means it is closed. */
   const currentId = ref<ArtifactId>();
   const pinned = ref<Record<ArtifactId, VersionNumber>>({});
   /** Versions are immutable, so what has been loaded stays good. */
@@ -37,9 +38,14 @@ export const useArtifacts = defineStore('artifacts', () => {
     pinned.value = next;
   };
 
+  const close = () => {
+    currentId.value = undefined;
+  };
+
+  /** What was open stays open if it is still there; nothing opens by itself. */
   const load = (next: Artifact[]) => {
     artifacts.value = next;
-    if (!shown.value.some((artifact) => artifact.id === currentId.value)) currentId.value = shown.value[0]?.id;
+    if (!shown.value.some((artifact) => artifact.id === currentId.value)) currentId.value = undefined;
   };
 
   const replace = (artifact: Artifact) => {
@@ -47,9 +53,7 @@ export const useArtifacts = defineStore('artifacts', () => {
     if (index < 0) return;
     const next = [...artifacts.value];
     next[index] = artifact;
-    if (artifact.archived && artifact.id === currentId.value) {
-      currentId.value = next.slice(index + 1).find((a) => !a.archived)?.id ?? next.slice(0, index).filter((a) => !a.archived).at(-1)?.id;
-    }
+    if (artifact.archived && artifact.id === currentId.value) currentId.value = undefined;
     artifacts.value = next;
   };
 
@@ -62,15 +66,14 @@ export const useArtifacts = defineStore('artifacts', () => {
 
   /**
    * A new version replaces the one on screen, unless the user is reading an older one of that
-   * artifact. With `bringForward` it also takes the stage from another artifact; agents the
-   * user isn't watching shouldn't pull the page out from under them.
+   * artifact. With `bringForward` it also takes the open view from another artifact; agents the
+   * user isn't watching shouldn't pull the page out from under them. Nothing opens by itself.
    */
   const addVersion = (artifact: Artifact, bringForward = true) => {
     const index = artifacts.value.findIndex((a) => a.id === artifact.id);
     if (index < 0) artifacts.value.push(artifact);
     else artifacts.value[index] = artifact;
-    currentId.value ??= artifact.id;
-    if (bringForward && pinned.value[artifact.id] === undefined) currentId.value = artifact.id;
+    if (currentId.value !== undefined && bringForward && pinned.value[artifact.id] === undefined) currentId.value = artifact.id;
   };
 
   const titleOf = (id: ArtifactId) => artifacts.value.find((artifact) => artifact.id === id)?.title ?? id;
@@ -79,7 +82,7 @@ export const useArtifacts = defineStore('artifacts', () => {
     contents.value[versionKey(id, response.version.version)] = response;
   };
 
-  return { artifacts, shown, currentId, current, latest, viewing, isLatest, content, open, load, replace, reset, addVersion, titleOf, setContent };
+  return { artifacts, shown, currentId, current, latest, viewing, isLatest, content, open, close, load, replace, reset, addVersion, titleOf, setContent };
 });
 
 export const artifactsLive: LiveModuleFactory = () => {

@@ -3,16 +3,17 @@ import { onBeforeUnmount, onMounted } from 'vue';
 import AddAgent from './components/dialogs/AddAgent.vue';
 import NewWorkspace from './components/dialogs/NewWorkspace.vue';
 import SendPopover from './components/dialogs/SendPopover.vue';
-import ArtifactStage from './components/layout/ArtifactStage.vue';
-import ChatFab from './components/layout/ChatFab.vue';
-import ChatRail from './components/layout/ChatRail.vue';
+import ArtifactView from './components/artifacts/ArtifactView.vue';
 import ConnectionLost from './components/layout/ConnectionLost.vue';
-import PhoneTabs from './components/layout/PhoneTabs.vue';
+import EmptyState from './components/layout/EmptyState.vue';
 import PhoneTopBar from './components/layout/PhoneTopBar.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
+import WorkspaceHeading from './components/layout/WorkspaceHeading.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
+import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
+import { useArtifacts } from './stores/artifacts';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
 import { useStrategies } from './stores/strategies';
 import { SETTINGS_HASH, isSettingsHash, settingsSectionOf, useUi } from './stores/ui';
@@ -22,6 +23,7 @@ const workspaces = useWorkspaces();
 const ui = useUi();
 const rolePrompts = useRolePrompts();
 const strategies = useStrategies();
+const artifacts = useArtifacts();
 useKeyboardViewport();
 
 /** The page follows the hash: `#/settings/roles` or a workspace's `#/w/<id>`. */
@@ -41,28 +43,16 @@ const onHash = () => {
   if (!settings && id && id !== workspaces.currentId) void workspaces.open(id).catch(ui.report);
 };
 
-/** Never while typing: `\\` is a character there. */
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select') !== null);
-
-const onKey = (event: KeyboardEvent) => {
-  if (ui.page !== 'workspace' || event.key !== '\\' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || !workspaces.current) return;
-  event.preventDefault();
-  ui.toggleRail();
-};
-
 /** A phone drops the connection of an app in the background: coming back is not an outage. */
 const onVisible = () => {
   if (document.visibilityState === 'visible' && ui.offline) void workspaces.boot().catch(ui.report);
 };
 
 onMounted(() => {
-  window.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVisible);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey);
   window.removeEventListener('hashchange', onHash);
   document.removeEventListener('visibilitychange', onVisible);
 });
@@ -74,18 +64,21 @@ onBeforeUnmount(() => {
     <SettingsPage v-if="ui.page === 'settings'" />
     <template v-else>
       <PhoneTopBar />
-      <div class="body" :class="{ 'no-chat': !ui.booting && !workspaces.current, collapsed: ui.railCollapsed }" :style="{ '--rail-width': `${ui.railWidth}px` }" :data-tab="ui.phoneTab">
-        <template v-if="ui.booting">
-          <section class="rail" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></section>
-          <main class="stage" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
-        </template>
+      <div class="body" :class="{ 'with-view': artifacts.current !== undefined && !ui.booting && workspaces.current }">
+        <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
+        <main v-else-if="!workspaces.current" class="centre">
+          <EmptyState logo title="No workspace yet" text="Start one with a goal, and the agents take it from there.">
+            <button type="button" class="action-button primary" @click="ui.newWorkspaceOpen = true">New workspace</button>
+          </EmptyState>
+        </main>
         <template v-else>
-          <ChatRail v-if="workspaces.current" />
-          <ArtifactStage />
+          <main class="centre">
+            <WorkspaceHeading />
+            <Timeline />
+          </main>
+          <ArtifactView v-if="artifacts.current" class="view" />
         </template>
       </div>
-      <PhoneTabs v-if="workspaces.current && !ui.booting && ui.keyboardHeight === undefined" />
-      <ChatFab v-if="workspaces.current && !ui.booting && ui.railCollapsed" />
     </template>
     <WorkspaceDetails v-if="ui.detailsOpen && workspaces.current" />
     <SendPopover v-if="ui.sendOpen && workspaces.current" />
@@ -111,21 +104,21 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   margin-left: 56px;
 }
-.body.no-chat,
-.body.collapsed {
-  grid-template-columns: minmax(0, 1fr);
+/* An open artifact takes half; the timeline keeps the rest. */
+.body.with-view {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
-.body.collapsed > .rail {
-  display: none;
-}
-.body > section.rail {
-  background: var(--surface);
-}
-.body > main.stage {
+.centre {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+}
+.centre > :last-child {
+  flex: 1;
 }
 .skeleton {
   display: grid;
@@ -154,25 +147,14 @@ onBeforeUnmount(() => {
     animation: none;
   }
 }
-/* Phones: no column of icons and no folding. The rail and the stage are two tabs. */
+/* Phones: no column of icons; an open artifact covers the timeline until ✕. */
 @media (max-width: 900px) {
   .body,
-  .body.collapsed {
+  .body.with-view {
     grid-template-columns: minmax(0, 1fr);
     margin-left: 0;
   }
-  .body > .rail,
-  .body.collapsed > .rail {
-    display: flex;
-  }
-  .body > section.rail {
-    flex-direction: column;
-  }
-  .body[data-tab='stage'] > .rail,
-  .body[data-tab='stage'].collapsed > .rail {
-    display: none;
-  }
-  .body[data-tab='chat']:not(.no-chat) > .stage {
+  .body.with-view > .centre {
     display: none;
   }
 }
@@ -198,11 +180,5 @@ onBeforeUnmount(() => {
   background: none;
   color: inherit;
   font-size: 16px;
-}
-/* Above the tab bar. */
-@media (max-width: 900px) {
-  .toast {
-    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
-  }
 }
 </style>

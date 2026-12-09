@@ -42,6 +42,7 @@ function app(repos = [repo('shop')]) {
   useMap().repos = repos;
   useMap().branch = 'drums/paging';
   useArtifacts().load([mapArtifact]);
+  useArtifacts().open('a1');
   return mount(App, { global: { plugins: [pinia] } });
 }
 
@@ -83,7 +84,7 @@ describe('the bars on code', () => {
   it('has the comment count in the bar, the branch and repos in the details, and no PR button', async () => {
     const wrapper = app([repo('shop', { pendingComments: 2 })]);
     await flushPromises();
-    const bar = wrapper.get('header.stage-bar');
+    const bar = wrapper.get('header.heading');
     expect(bar.text()).not.toContain('Open PR');
     expect(bar.get('.send.primary .count').text()).toBe('2');
     const panel = await details(wrapper);
@@ -101,15 +102,6 @@ describe('the bars on code', () => {
     expect(window.confirm).toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/archive', expect.objectContaining({ method: 'POST' }));
     expect(wrapper.find('[aria-label="Workspace details"]').exists()).toBe(false);
-  });
-
-  it('moves the name to the stage bar when the chat is folded', async () => {
-    const wrapper = app();
-    await flushPromises();
-    expect(wrapper.find('.stage-bar .crumb').exists()).toBe(false);
-    await wrapper.get('[aria-label="Collapse chat"]').trigger('click');
-    expect(wrapper.get('.stage-bar .crumb').text()).toBe('Add paging');
-    useUi().toggleRail();
   });
 
   it('routes comments in the Send panel to whoever the server names', async () => {

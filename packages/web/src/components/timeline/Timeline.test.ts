@@ -1,0 +1,139 @@
+import type { Agent, Artifact, Task } from '@drums/protocol';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../App.vue';
+import { useAgents } from '../../stores/agents';
+import { useAnswers } from '../../stores/answers';
+import { useArtifacts } from '../../stores/artifacts';
+import { useOrchestration } from '../../stores/orchestration';
+import { useTasks } from '../../stores/tasks';
+import { useThreads } from '../../stores/threads';
+import { useWorkspaces } from '../../stores/workspaces';
+
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString();
+const agents: Agent[] = [
+  { id: 'o', role: 'orchestrator', name: 'Orchestrator', status: 'idle' },
+  { id: 's', role: 'scoper', name: 'Scoper', status: 'idle', task: 't1', parent: 'o' },
+  { id: 'd', role: 'designer', name: 'Designer', status: 'running', task: 't2', parent: 'o' },
+];
+const task = (id: string, over: Partial<Task> = {}): Task => ({ id, by: 'o', role: 'scoper', title: `Task ${id}`, instruction: 'x', status: 'queued', createdAt: at(1), ...over });
+const tasks = [task('t1', { agent: 's', status: 'done', createdAt: at(2) }), task('t2', { agent: 'd', role: 'designer', status: 'running', createdAt: at(4), size: 'M' })];
+const artifact = (id: string, title: string, by: string[]): Artifact => ({
+  id,
+  title,
+  kind: 'html',
+  renderer: 'html',
+  createdAt: at(0),
+  versions: by.map((agent, i) => ({ version: i + 1, by: agent, note: '', at: at(i) })),
+});
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function orchestrated(extra: { tasks?: Task[] } = {}) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const workspaces = useWorkspaces();
+  workspaces.workspaces = [{ id: 'w1', goal: 'Checkout', status: 'running' }];
+  workspaces.currentId = 'w1';
+  useOrchestration().load('w1', { mode: 'orchestrated' });
+  useAgents().load(agents);
+  useTasks().load(extra.tasks ?? tasks);
+  useArtifacts().load([artifact('a1', 'Plan', ['o']), artifact('a2', 'Scope', ['s', 'd']), artifact('a3', 'Notes', ['s'])]);
+  useThreads().load(
+    [
+      { kind: 'note', seq: 1, agent: 'o', at: at(3), title: 'Delegating design', message: '' },
+      { kind: 'note', seq: 2, agent: 's', at: at(3), title: 'Scope ready', message: '' },
+      { kind: 'note', seq: 3, agent: 'd', at: at(5), title: 'Sketching', message: '' },
+    ],
+    [],
+  );
+  return mount(App, { global: { plugins: [pinia] } });
+}
+
+const nodeOf = (app: ReturnType<typeof orchestrated>, id: string) => app.get(`[data-node="${id}"]`);
+
+describe('the timeline with an orchestrator', () => {
+  it('pins the orchestrator with its own artifacts, and puts its messages between the tasks', () => {
+    const app = orchestrated();
+    const pin = nodeOf(app, 'orchestrator');
+    expect(pin.text()).toContain('Orchestrator');
+    expect(pin.findAll('.card b').map((b) => b.text())).toEqual(['Plan']);
+    const spine = app.get('.spine');
+    expect(spine.text()).toMatch(/Scoper · t1.*Delegating design.*Designer · t2/s);
+    expect(spine.text()).not.toContain('Sketching');
+  });
+
+  it('shows status, size and the artifact count with the pending answers on a task node', () => {
+    const app = orchestrated();
+    useAnswers().load([{ artifact: 'a2', version: 2, answers: [{ name: 'q', label: 'Q', value: 'x' }] }]);
+    return flushPromises().then(() => {
+      const head = nodeOf(app, 't2').get('.head');
+      expect(head.text()).toContain('running');
+      expect(head.text()).toContain('M');
+      expect(head.text()).toContain('▤ 1');
+      expect(head.get('.pending').text()).toBe('1');
+    });
+  });
+
+  it('opens a task to its thread and the artifacts its agent edited last, with a breadcrumb, and sends to that agent', async () => {
+    const app = orchestrated();
+    expect(app.find('.crumbs').exists()).toBe(false);
+    expect(app.get('.composer .to').text()).toBe('To: Orchestrator');
+    await nodeOf(app, 't2').get('.head').trigger('click');
+    const node = nodeOf(app, 't2');
+    expect(node.text()).toContain('Sketching');
+    expect(node.get('.card').text()).toContain('v2 by Designer · created by Scoper');
+    expect(app.get('.crumbs').text()).toMatch(/^Orchestrator\s*›\s*Designer · t2/);
+    expect(app.get('.composer .to').text()).toBe('To: Designer');
+    await nodeOf(app, 't1').get('.head').trigger('click');
+    expect(app.get('.composer .to').text()).toBe('To: Scoper');
+    await app.get('.composer textarea').setValue('one more pass');
+    await app.get('form.composer').trigger('submit');
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/s/messages', expect.anything());
+    await app.get('.crumbs .back').trigger('click');
+    expect(app.find('.crumbs').exists()).toBe(false);
+    expect(app.get('.composer .to').text()).toBe('To: Orchestrator');
+  });
+
+  it("keeps a moved line on the creator's node, folded once its task is done", async () => {
+    const app = orchestrated();
+    await nodeOf(app, 't1').get('.head').trigger('click');
+    const node = nodeOf(app, 't1');
+    expect(node.findAll('.card b').map((b) => b.text())).toEqual(['Notes']);
+    expect(node.get('.fold').text()).toBe('↗ 1 moved');
+    await node.get('.fold').trigger('click');
+    expect(node.get('.moved').text()).toBe('↗ Scope moved to Designer · t2');
+  });
+
+  it('opens an artifact from its card beside the timeline', async () => {
+    const app = orchestrated();
+    await nodeOf(app, 'orchestrator').get('.card').trigger('click');
+    expect(useArtifacts().currentId).toBe('a1');
+    expect(app.get('.view .bar').text()).toContain('Plan');
+  });
+
+  it('shows what is held for a running agent in its thread', async () => {
+    const app = orchestrated();
+    useAgents().setHeld([{ id: 'h1', agent: 'd', at: at(6), kind: 'message', text: 'and the footer' }]);
+    await nodeOf(app, 't2').get('.head').trigger('click');
+    expect(nodeOf(app, 't2').get('.held').text()).toContain('Held');
+    expect(nodeOf(app, 't2').get('.held').text()).toContain('and the footer');
+  });
+
+  it('folds the done tasks into one row at 20 tasks, and unfolds it', async () => {
+    const many = Array.from({ length: 19 }, (_, i) => task(`d${i}`, { status: 'done', createdAt: at(10 + i) }));
+    const app = orchestrated({ tasks: [...many, task('r1', { status: 'running', createdAt: at(40) })] });
+    const fold = app.get('.spine > .fold');
+    expect(fold.text()).toContain('19 done');
+    expect(app.findAll('.spine .node')).toHaveLength(1);
+    await fold.trigger('click');
+    expect(app.findAll('.spine .node')).toHaveLength(20);
+  });
+});

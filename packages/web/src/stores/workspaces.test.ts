@@ -103,7 +103,7 @@ describe('the workspaces store', () => {
     expect(store.workspaces.find((w) => w.id === 'w2')?.status).toBe('input');
   });
 
-  it('leaves the stage alone when an agent the user is not watching posts', async () => {
+  it('opens nothing by itself, and leaves the open artifact alone when an agent the user is not watching posts', async () => {
     const store = useWorkspaces();
     await store.open('w1');
     const artifact = (id: string, by: string) => ({
@@ -115,6 +115,8 @@ describe('the workspaces store', () => {
       versions: [{ version: 1, by, note: '', at }],
     });
     FakeEventSource.last.event({ type: 'artifact.version', workspace: 'w1', artifact: artifact('a1', 'ag'), version: 1 });
+    expect(useArtifacts().currentId).toBeUndefined();
+    useArtifacts().open('a1');
     FakeEventSource.last.event({ type: 'artifact.version', workspace: 'w1', artifact: artifact('a2', 'other'), version: 1 });
     expect(useArtifacts().currentId).toBe('a1');
     expect(useArtifacts().artifacts).toHaveLength(2);
@@ -171,9 +173,9 @@ describe('coming back to a workspace', () => {
   };
   const shown = () => [useAgents().current?.id, useArtifacts().currentId];
 
-  it('starts on the first tabs, and returns to the ones you were on, per workspace', async () => {
+  it('starts on the first agent with nothing open, and returns to the ones you were on, per workspace', async () => {
     const store = await leaveW1();
-    expect(shown()).toEqual(['c1', 'd1']);
+    expect(shown()).toEqual(['c1', undefined]);
     useAgents().currentId = 'c2';
     useArtifacts().open('d2');
     await flushPromises();
@@ -198,12 +200,12 @@ describe('coming back to a workspace', () => {
     expect(shown()).toEqual(['a2', 'b2']);
   });
 
-  it('uses the first tab if the saved agent was closed or the saved artifact archived', async () => {
+  it('falls back if the saved agent was closed or the saved artifact archived', async () => {
     const store = await leaveW1();
     tabs.w1 = { agents: [agent('a1'), agent('a2', true)], artifacts: [artifact('b1'), artifact('b2', [1, 2], true)] };
     await store.open('w1');
     await flushPromises();
-    expect(shown()).toEqual(['a1', 'b1']);
+    expect(shown()).toEqual(['a1', undefined]);
   });
 
   it('opens the latest version of the saved artifact', async () => {
@@ -226,7 +228,7 @@ describe('coming back to a workspace', () => {
     sessionStorage.setItem('drums.tabs.w1', JSON.stringify({ agent: 'a2', artifact: 'b2' }));
     FakeEventSource.last.listeners.ready?.();
     await flushPromises();
-    expect(shown()).toEqual(['a1', 'b1']);
+    expect(shown()).toEqual(['a1', undefined]);
     expect(store.currentId).toBe('w1');
   });
 
@@ -249,6 +251,6 @@ describe('coming back to a workspace', () => {
   it('survives a broken stored value', async () => {
     sessionStorage.setItem('drums.tabs.w1', '{nope');
     await useWorkspaces().open('w1');
-    expect(shown()).toEqual(['a1', 'b1']);
+    expect(shown()).toEqual(['a1', undefined]);
   });
 });

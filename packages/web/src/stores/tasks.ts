@@ -3,29 +3,13 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { LiveModuleFactory } from '../live/registry';
 
-export interface TaskNode {
-  task: Task;
-  children: TaskNode[];
-}
-
-/** The tasks of the open workspace as the server reports them, and which one the rail shows. No status logic here. */
+/** The tasks of the open workspace as the server reports them, and which one is open on the timeline. No status logic here. */
 export const useTasks = defineStore('tasks', () => {
   const tasks = ref<Task[]>([]);
-  /** The task whose agent's thread is on screen; none means the orchestrator's own. */
+  /** The task whose node is open; none means the orchestrator's. */
   const selectedId = ref<TaskId>();
 
   const selected = computed(() => tasks.value.find((task) => task.id === selectedId.value));
-
-  /** Nested by `parent`, oldest first at every level. A task whose parent is unknown sits at the top. */
-  const tree = computed<TaskNode[]>(() => {
-    const nodes = new Map(tasks.value.map((task) => [task.id, { task, children: [] as TaskNode[] }]));
-    const roots: TaskNode[] = [];
-    for (const node of nodes.values()) {
-      const parent = node.task.parent ? nodes.get(node.task.parent) : undefined;
-      (parent ? parent.children : roots).push(node);
-    }
-    return roots;
-  });
 
   const load = (next: Task[]) => {
     tasks.value = next;
@@ -39,7 +23,7 @@ export const useTasks = defineStore('tasks', () => {
   };
   const byAgent = (agent: AgentId) => tasks.value.find((task) => task.agent === agent);
 
-  return { tasks, selectedId, selected, tree, load, upsert, byAgent };
+  return { tasks, selectedId, selected, load, upsert, byAgent };
 });
 
 export const tasksLive: LiveModuleFactory = () => {

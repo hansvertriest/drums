@@ -5,11 +5,12 @@ import { renderMarkdown } from '../../markdown';
 import { useAgents } from '../../stores/agents';
 import { useThreads } from '../../stores/threads';
 import { useUi } from '../../stores/ui';
+import HeldRow from './HeldRow.vue';
 import PermissionRow from './PermissionRow.vue';
 import PostCard from './PostCard.vue';
 
-/** Whose thread: the open agent tab unless given. */
-const props = defineProps<{ agent?: AgentId | undefined }>();
+/** Whose thread: the open agent unless given. `embedded`: inside a timeline node, which scrolls instead. */
+const props = defineProps<{ agent?: AgentId | undefined; embedded?: boolean }>();
 const threads = useThreads();
 const agents = useAgents();
 const ui = useUi();
@@ -21,8 +22,9 @@ type Item =
   | { key: string; at: string; permission: PermissionRequest; post?: undefined; step?: undefined };
 
 /** Posts and steps by time. What the agent says and does only with Steps on; errors and permission requests always need the user. */
+const shownAgent = computed(() => props.agent ?? agents.current?.id);
 const items = computed<Item[]>(() => {
-  const agent = props.agent ?? agents.current?.id;
+  const agent = shownAgent.value;
   const posts: Item[] = threads.posts.filter((p) => p.agent === agent).map((post) => ({ key: `p${post.seq}`, at: post.at, post }));
   const steps: Item[] = threads.steps
     .filter((s) => s.agent === agent && (s.kind === 'error' || ui.showSteps))
@@ -33,13 +35,16 @@ const items = computed<Item[]>(() => {
   return [...posts, ...steps, ...permissions].sort((a, b) => a.at.localeCompare(b.at));
 });
 
+/** Messages and Sends waiting for this agent's turn to end (spec §5.2). */
+const held = computed(() => agents.held.filter((message) => message.agent === shownAgent.value));
+
 const nearEnd = () => {
   const el = list.value;
   return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 60;
 };
 
 watch(
-  () => items.value.length,
+  () => items.value.length + held.value.length,
   () => {
     const follow = nearEnd();
     void nextTick(() => {
@@ -50,7 +55,7 @@ watch(
 </script>
 
 <template>
-  <div ref="list" class="thread">
+  <div ref="list" class="thread" :class="{ embedded }">
     <template v-for="item in items" :key="item.key">
       <PostCard v-if="item.post" :post="item.post" />
       <PermissionRow v-else-if="item.permission" :request="item.permission" />
@@ -60,6 +65,7 @@ watch(
       <div v-else-if="item.step?.kind === 'text'" class="text md" v-html="renderMarkdown(item.step.text)" />
       <p v-else-if="item.step?.kind === 'error'" class="error" role="alert">{{ item.step.text }}</p>
     </template>
+    <HeldRow v-for="message in held" :key="message.id" :message="message" />
   </div>
 </template>
 
@@ -76,6 +82,12 @@ watch(
 .thread > * {
   flex: none;
 }
+.thread.embedded {
+  flex: none;
+  padding: 8px 0 0;
+  overflow: visible;
+}
+
 .tool {
   display: flex;
   gap: 7px;

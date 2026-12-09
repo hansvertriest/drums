@@ -2,7 +2,6 @@ import type { PermissionRequest, Post, Step } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import type { LiveModuleFactory } from '../live/registry';
-import { useUi } from './ui';
 
 /** A list keyed by `seq`: an event that arrives twice, or after a reload, lands once. True if it was new. */
 function upsert<T extends { seq: number }>(list: T[], item: T): boolean {
@@ -39,18 +38,12 @@ export const useThreads = defineStore('threads', () => {
   };
 });
 
-/** What an agent wrote, as opposed to what the user sent it or another agent handed it. */
-const isAgentPost = (post: Post) => post.kind !== 'message' && post.kind !== 'feedback' && !(post.kind === 'handover' && post.direction === 'received');
-
 export const threadsLive: LiveModuleFactory = () => {
   const threads = useThreads();
-  const ui = useUi();
   return {
     handlers: {
       'agent.step': (event) => threads.addStep(event.step),
-      'post.created': (event) => {
-        if (threads.addPost(event.post) && isAgentPost(event.post)) ui.noteAgentPost();
-      },
+      'post.created': (event) => void threads.addPost(event.post),
       'permission.changed': (event) => threads.setPermission(event.request),
     },
     load: (state) => threads.load(state.posts, state.steps, state.workspace.permissions),

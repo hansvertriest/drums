@@ -4,10 +4,9 @@ import { api } from '../../api/client';
 import { renderMarkdown } from '../../markdown';
 import { useAgents } from '../../stores/agents';
 import { useArtifacts } from '../../stores/artifacts';
-import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import { shortTime } from '../../time';
-import LogLine from '../orchestration/LogLine.vue';
+import LogLine from '../timeline/LogLine.vue';
 
 defineProps<{ post: Post }>();
 
@@ -16,13 +15,8 @@ const agents = useAgents();
 const workspaces = useWorkspaces();
 const imageUrl = (name: string) => api.imageUrl(workspaces.currentId ?? '', name);
 const artifacts = useArtifacts();
-const ui = useUi();
 
-/** On phones the stage is another tab, so go there. */
-const show = (artifact: string, version?: number) => {
-  artifacts.open(artifact, version);
-  ui.phoneTab = 'stage';
-};
+const show = (artifact: string, version?: number) => artifacts.open(artifact, version);
 </script>
 
 <template>

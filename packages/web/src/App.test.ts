@@ -86,13 +86,13 @@ describe('the thread', () => {
     const store = withWorkspace();
     useThreads().load(posts, steps);
     const app = shell(store);
-    const chat = app.get('section[aria-label="Chat"]');
+    const chat = app.get('section[aria-label="Timeline"]');
     expect(chat.text()).toContain('the goal');
     expect(chat.text()).toContain('A note');
     expect(chat.text()).toContain('Not logged in');
     expect(chat.text()).not.toContain('artifact_create');
     expect(chat.text()).not.toContain('Thinking');
-    await chat.get('button.steps').trigger('click');
+    await app.get('button[aria-label="Steps"]').trigger('click');
     expect(chat.text()).toContain('artifact_create');
     expect(chat.get('.text b').text()).toBe('aloud');
   });
@@ -100,7 +100,7 @@ describe('the thread', () => {
   it('keeps agent markup out of the page', () => {
     const store = withWorkspace();
     useThreads().load(posts, []);
-    expect(shell(store).find('section[aria-label="Chat"] img').exists()).toBe(false);
+    expect(shell(store).find('section[aria-label="Timeline"] img').exists()).toBe(false);
   });
 
   it('opens a version from its post', async () => {
@@ -114,26 +114,40 @@ describe('the thread', () => {
   });
 });
 
-describe('artifact tabs', () => {
-  it('archives an artifact, hides its tab, and restores it from the archived list', async () => {
+describe('artifact cards', () => {
+  it('opens an artifact from its card beside the timeline, and closes it with ✕', async () => {
+    const store = withWorkspace();
+    useArtifacts().load([artifact([1, 2])]);
+    const app = shell(store);
+    expect(app.find('.view').exists()).toBe(false);
+    expect(app.get('.card').text()).toContain('Scope');
+    expect(app.get('.card').text()).toContain('v2 by Scoper');
+    await app.get('.card').trigger('click');
+    expect(app.get('.view .bar').text()).toContain('Scope');
+    await app.get('.view button[aria-label="Close"]').trigger('click');
+    expect(app.find('.view').exists()).toBe(false);
+  });
+
+  it('archives the open artifact, closes it, and restores it from the archived list', async () => {
     const store = withWorkspace();
     const second = { ...artifact([1]), id: 'a2', title: 'Design' };
     useArtifacts().load([artifact([1]), second]);
+    useArtifacts().open('a1');
     const app = shell(store);
-    const stage = () => app.get('main.stage');
+    const titles = () => app.findAll('.card b').map((t) => t.text());
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ...artifact([1]), archived: true }), { status: 200 }));
     await app.get('button[aria-label="Archive Scope"]').trigger('click');
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/artifacts/a1/archive', expect.objectContaining({ method: 'POST' }));
-    expect(stage().findAll('[role="tab"]').map((t) => t.text())).toEqual(['Design v1']);
-    expect(useArtifacts().currentId).toBe('a2');
-    await stage().get('button.toggle').trigger('click');
+    expect(titles()).toEqual(['Design']);
+    expect(useArtifacts().currentId).toBeUndefined();
+    await app.get('.archived button.toggle').trigger('click');
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(artifact([1])), { status: 200 }));
     await app.get('button[aria-label="Restore Scope"]').trigger('click');
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/artifacts/a1/restore', expect.objectContaining({ method: 'POST' }));
-    expect(stage().find('button.toggle').exists()).toBe(false);
-    expect(stage().findAll('[role="tab"]')).toHaveLength(2);
+    expect(app.find('.archived').exists()).toBe(false);
+    expect(titles()).toHaveLength(2);
   });
 });
 
@@ -208,13 +222,14 @@ describe('the composer', () => {
   });
 });
 
-describe('the stage and Send', () => {
-  it('shows tabs with the pending count, and fills Send', () => {
+describe('the artifact view and Send', () => {
+  it('shows the pending count on the card and its node, and fills Send', () => {
     const store = withWorkspace();
     useArtifacts().load([artifact([1])]);
     useAnswers().load([{ artifact: 'a1', version: 1, answers: [{ name: 'q', label: 'Q', value: 'x' }] }]);
     const app = shell(store);
-    expect(app.get('main .tabs .count').text()).toBe('1');
+    expect(app.get('.card .pending').text()).toBe('1');
+    expect(app.get('.node .head .pending').text()).toBe('1');
     expect(app.get('header .send').classes()).toContain('primary');
     expect(app.get('header .send .count').text()).toBe('1');
   });
@@ -225,7 +240,7 @@ describe('the stage and Send', () => {
     useAnswers().load([{ artifact: 'a1', version: 1, answers: [{ name: 'q', label: 'Q', value: 'x' }], sentAt: at }]);
     const app = shell(store);
     expect(app.get('header .send .count').text()).toBe('0');
-    expect(app.find('main .tabs .count').exists()).toBe(false);
+    expect(app.find('.card .pending').exists()).toBe(false);
   });
 
   it('marks older versions read-only with a Latest link', async () => {
@@ -233,8 +248,8 @@ describe('the stage and Send', () => {
     useArtifacts().load([artifact([1, 2])]);
     useArtifacts().open('a1', 1);
     const app = shell(store);
-    expect(app.get('main .old').text()).toContain('Read-only');
-    await app.get('main .old button').trigger('click');
+    expect(app.get('.view .old').text()).toContain('Read-only');
+    await app.get('.view .old button').trigger('click');
     expect(useArtifacts().isLatest).toBe(true);
   });
 
@@ -261,45 +276,46 @@ describe('the versions of an artifact', () => {
   const opened = async () => {
     const store = withWorkspace();
     useArtifacts().load([artifact([1, 2]), { ...artifact([1]), id: 'a2', title: 'Design' }]);
+    useArtifacts().open('a1');
     const app = mount(App, { attachTo: document.body, global: { plugins: [store] } });
     await flushPromises();
-    await app.get('main [data-version-trigger]').trigger('click');
+    await app.get('.view [data-version-trigger]').trigger('click');
     return app;
   };
   const list = (app: ReturnType<typeof shell>) => app.find('[role="dialog"][aria-label="Versions"]');
 
-  it('opens from the active tab, newest first with the note, and picks one', async () => {
+  it('opens from the version button, newest first with the note, and picks one', async () => {
     const app = await opened();
     const rows = list(app).findAll('button');
     expect(rows.map((row) => row.text())).toEqual([expect.stringContaining('note 2'), expect.stringContaining('note 1')]);
     await rows[1]!.trigger('click');
     expect(useArtifacts().viewing).toBe(1);
     expect(list(app).exists()).toBe(false);
-    expect(app.get('main .old').text()).toContain('Read-only');
+    expect(app.get('.view .old').text()).toContain('Read-only');
     app.unmount();
   });
 
-  it('closes on Esc, on a click outside, and on the tab again', async () => {
+  it('closes on Esc, on a click outside, and on the button again', async () => {
     const app = await opened();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await flushPromises();
     expect(list(app).exists()).toBe(false);
 
-    await app.get('main [data-version-trigger]').trigger('click');
+    await app.get('.view [data-version-trigger]').trigger('click');
     expect(list(app).exists()).toBe(true);
     document.body.click();
     await flushPromises();
     expect(list(app).exists()).toBe(false);
 
-    await app.get('main [data-version-trigger]').trigger('click');
-    await app.get('main [data-version-trigger]').trigger('click');
+    await app.get('.view [data-version-trigger]').trigger('click');
+    await app.get('.view [data-version-trigger]').trigger('click');
     expect(list(app).exists()).toBe(false);
     app.unmount();
   });
 
-  it('opens another artifact from its tab, without the list', async () => {
+  it('opens another artifact from its card, without the list', async () => {
     const app = await opened();
-    await app.findAll('main [role="tab"]')[1]!.trigger('click');
+    await app.findAll('.card')[1]!.trigger('click');
     expect(useArtifacts().currentId).toBe('a2');
     expect(list(app).exists()).toBe(false);
     app.unmount();
@@ -308,7 +324,7 @@ describe('the versions of an artifact', () => {
 
 const newAgent = { id: 'ag2', role: 'reviewer', name: 'Reviewer', status: 'running' };
 
-describe('agent tabs', () => {
+describe('agent nodes without an orchestrator', () => {
   const two = () => {
     const store = withWorkspace();
     useAgents().load([
@@ -318,7 +334,7 @@ describe('agent tabs', () => {
     return store;
   };
 
-  it('shows one tab per agent with its status, and each its own thread', async () => {
+  it('shows one node per agent with its status, and opens each to its own thread', async () => {
     const store = two();
     useThreads().load(
       [
@@ -328,9 +344,9 @@ describe('agent tabs', () => {
       [],
     );
     const app = shell(store);
-    const chat = app.get('section[aria-label="Chat"]');
-    const tabs = chat.findAll('[role="tab"]');
-    expect(tabs.map((t) => t.text())).toEqual(['Scoper', 'Reviewer']);
+    const chat = app.get('section[aria-label="Timeline"]');
+    expect(chat.findAll('.node .who').map((t) => t.text())).toEqual(['Scoper', 'Reviewer']);
+    const tabs = chat.findAll('.node button.head');
     expect(tabs[1]?.get('i').classes()).toContain('st-running');
     expect(chat.text()).toContain('for the scoper');
     expect(chat.text()).not.toContain('for the reviewer');
@@ -339,7 +355,7 @@ describe('agent tabs', () => {
     expect(chat.text()).not.toContain('for the scoper');
   });
 
-  it('sends to the agent whose tab is open', async () => {
+  it('sends to the agent whose node is open', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
     const store = two();
     const app = shell(store);
@@ -349,7 +365,7 @@ describe('agent tabs', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/ag/messages', expect.anything());
   });
 
-  it('closes an agent after confirming, and opens the next tab', async () => {
+  it('closes an agent after confirming, and opens the next one', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal('confirm', () => true);
     const store = two();
@@ -357,7 +373,7 @@ describe('agent tabs', () => {
     await app.get('button[aria-label="Close Scoper"]').trigger('click');
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/ag/close', expect.objectContaining({ method: 'POST' }));
-    expect(app.get('section[aria-label="Chat"]').findAll('[role="tab"]').map((t) => t.text())).toEqual(['Reviewer']);
+    expect(app.findAll('.node .who').map((t) => t.text())).toEqual(['Reviewer']);
     expect(useAgents().current?.id).toBe('ag2');
     expect(useAgents().nameOf('ag')).toBe('Scoper');
   });
@@ -366,16 +382,16 @@ describe('agent tabs', () => {
     const store = two();
     const app = shell(store);
     expect(app.find('.working').exists()).toBe(false);
-    await app.findAll('section[aria-label="Chat"] [role="tab"]')[1]?.trigger('click');
+    await app.findAll('.node button.head')[1]?.trigger('click');
     expect(app.find('.working').exists()).toBe(true);
   });
 });
 
 describe('Add agent', () => {
-  it('asks only what it should do, and opens the new tab', async () => {
+  it('asks only what it should do, and opens the new agent', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify(newAgent), { status: 201 }));
     const app = shell(withWorkspace());
-    await app.get('button[aria-label="Add agent"]').trigger('click');
+    await app.get('button.add').trigger('click');
     const dialog = app.get('form[aria-label="Add agent"]');
     expect(dialog.text()).toContain('What should it do?');
     expect(dialog.text()).not.toMatch(/role|scoper|reviewer/i);
@@ -386,12 +402,12 @@ describe('Add agent', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents', expect.objectContaining({ method: 'POST', body: '{"instruction":"Review it"}' }));
     expect(app.find('form[aria-label="Add agent"]').exists()).toBe(false);
     expect(useAgents().current?.id).toBe('ag2');
-    expect(app.findAll('[role="tab"]').map((t) => t.text())).toContain('Reviewer');
+    expect(app.findAll('.node .who').map((t) => t.text())).toContain('Reviewer');
   });
 
   it('keeps the dialog and shows a refusal', async () => {
     const app = shell(withWorkspace());
-    await app.get('button[aria-label="Add agent"]').trigger('click');
+    await app.get('button.add').trigger('click');
     await app.get('form[aria-label="Add agent"] textarea').setValue('Review it');
     await app.get('form[aria-label="Add agent"]').trigger('submit');
     await flushPromises();
@@ -412,7 +428,7 @@ describe('the focus chip', () => {
     return JSON.parse(call![1].body as string) as unknown;
   };
 
-  it('shows what is on the stage, and goes along with the message', async () => {
+  it('shows the open artifact, and goes along with the message', async () => {
     fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
     const app = shell(onStage());
     expect(app.get('.chip').text()).toContain('About: Scope · v2');
@@ -448,7 +464,7 @@ describe('the focus chip', () => {
     expect(app.get('.chip').text()).toContain('v1');
   });
 
-  it('is absent with nothing on the stage', () => {
+  it('is absent with nothing open', () => {
     expect(shell(withWorkspace()).find('.chip').exists()).toBe(false);
   });
 
@@ -460,7 +476,7 @@ describe('the focus chip', () => {
 });
 
 describe('Send with no answers', () => {
-  it('sends the note to the tab that is open', async () => {
+  it('sends the note to the agent that is open', async () => {
     fetchMock.mockImplementation(async () => new Response('{"recipients":["ag"]}', { status: 200 }));
     const app = shell(withWorkspace());
     await app.get('header .send').trigger('click');

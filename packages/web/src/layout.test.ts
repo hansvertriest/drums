@@ -1,11 +1,10 @@
-import type { DomainEvent, Post, WorkspaceState, WorkspaceSummary } from '@drums/protocol';
+import type { DomainEvent, WorkspaceState, WorkspaceSummary } from '@drums/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
 import { useAgents } from './stores/agents';
 import { useNews } from './stores/news';
-import { useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
 
 const at = '2026-01-01T10:00:00.000Z';
@@ -18,8 +17,6 @@ const state = (id: string): WorkspaceState => ({
   answers: [],
   tasks: [], held: [],
 });
-const note = (seq: number, kind: 'note' | 'message' = 'note'): Post =>
-  kind === 'note' ? { kind, seq, agent: 'ag', at, title: `p${seq}`, message: '' } : { kind, seq, agent: 'ag', at, text: 'mine' };
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -71,111 +68,6 @@ const withWorkspace = () => {
   return shell();
 };
 
-const press = (target: EventTarget, init: KeyboardEventInit = {}) => target.dispatchEvent(new KeyboardEvent('keydown', { key: '\\', bubbles: true, ...init }));
-
-describe('collapsing the rail', () => {
-  it('folds with the icon in the heading and comes back with the floating one', async () => {
-    const app = withWorkspace();
-    expect(app.find('.fab').exists()).toBe(false);
-    await app.get('[aria-label="Collapse chat"]').trigger('click');
-    expect(app.get('.body').classes()).toContain('collapsed');
-    await app.get('.fab').trigger('click');
-    expect(app.get('.body').classes()).not.toContain('collapsed');
-    expect(app.find('.fab').exists()).toBe(false);
-    app.unmount();
-  });
-
-  it('folds with \\ , and is remembered per browser', async () => {
-    const app = withWorkspace();
-    press(document.body);
-    await flushPromises();
-    expect(app.find('.fab').exists()).toBe(true);
-    expect(localStorage.getItem('drums.rail')).toBe('collapsed');
-    press(document.body);
-    await flushPromises();
-    expect(app.find('.fab').exists()).toBe(false);
-    expect(localStorage.getItem('drums.rail')).toBe('open');
-    app.unmount();
-    localStorage.setItem('drums.rail', 'collapsed');
-    setActivePinia(createPinia());
-    expect(useUi().railCollapsed).toBe(true);
-  });
-
-  it('never fires while typing, with a modifier, or with no workspace', async () => {
-    const app = withWorkspace();
-    const ui = useUi();
-    press(app.get('textarea').element);
-    await flushPromises();
-    expect(ui.railCollapsed).toBe(false);
-    const input = document.createElement('input');
-    const select = document.createElement('select');
-    const editable = document.createElement('div');
-    editable.contentEditable = 'true';
-    document.body.append(input, select, editable);
-    for (const target of [input, select]) press(target);
-    press(document.body, { metaKey: true });
-    press(document.body, { ctrlKey: true });
-    expect(ui.railCollapsed).toBe(false);
-    for (const element of [input, select, editable]) element.remove();
-    useWorkspaces().currentId = undefined;
-    press(document.body);
-    expect(ui.railCollapsed).toBe(false);
-    app.unmount();
-  });
-
-  it('keeps what is being typed while folded', async () => {
-    const app = withWorkspace();
-    await app.get('textarea').setValue('half a thought');
-    await app.get('[aria-label="Collapse chat"]').trigger('click');
-    await app.get('.fab').trigger('click');
-    expect((app.get('textarea').element as HTMLTextAreaElement).value).toBe('half a thought');
-    app.unmount();
-  });
-
-  it('gets a dot when an agent posts while folded, not for your own messages, and loses it on opening', async () => {
-    const workspaces = useWorkspaces();
-    await workspaces.refreshList();
-    await workspaces.open('w1');
-    const app = shell();
-    await flushPromises();
-    await app.get('[aria-label="Collapse chat"]').trigger('click');
-    expect(app.find('.fab .dot').exists()).toBe(false);
-
-    FakeEventSource.last.event({ type: 'post.created', workspace: 'w1', post: note(1, 'message') });
-    await flushPromises();
-    expect(app.find('.fab .dot').exists()).toBe(false);
-
-    FakeEventSource.last.event({ type: 'post.created', workspace: 'w1', post: note(2) });
-    await flushPromises();
-    expect(app.find('.fab .dot').exists()).toBe(true);
-
-    await app.get('.fab').trigger('click');
-    await app.get('[aria-label="Collapse chat"]').trigger('click');
-    expect(app.find('.fab .dot').exists()).toBe(false);
-
-    await app.get('.fab').trigger('click');
-    FakeEventSource.last.event({ type: 'post.created', workspace: 'w1', post: note(3) });
-    await flushPromises();
-    await app.get('[aria-label="Collapse chat"]').trigger('click');
-    expect(app.find('.fab .dot').exists()).toBe(false);
-    app.unmount();
-  });
-});
-
-describe('resizing the rail', () => {
-  it('widens with the keyboard within bounds, remembers it, and resets on double-click', async () => {
-    const app = withWorkspace();
-    const handle = app.get('[aria-label="Resize chat"]');
-    expect(app.get('.body').attributes('style')).toContain('--rail-width: 360px');
-    await handle.trigger('keydown', { key: 'ArrowRight' });
-    expect(app.get('.body').attributes('style')).toContain('--rail-width: 384px');
-    expect(localStorage.getItem('drums.rail-width')).toBe('384');
-    useUi().setRailWidth(10);
-    expect(useUi().railWidth).toBe(280);
-    await handle.trigger('dblclick');
-    expect(useUi().railWidth).toBe(360);
-  });
-});
 
 describe('phones', () => {
   it('opens the drawer from the menu button and closes it on picking a workspace', async () => {
@@ -195,42 +87,9 @@ describe('phones', () => {
     expect(app.get('aside').classes()).not.toContain('open');
     app.unmount();
   });
-
-  it('has two tabs that switch the body, and opening an artifact goes to the stage', async () => {
-    const app = withWorkspace();
-    const tabs = app.findAll('[aria-label="Chat or artifacts"] button');
-    expect(tabs.map((tab) => tab.text())).toEqual(['Chat', 'Artifacts']);
-    expect(app.get('.body').attributes('data-tab')).toBe('chat');
-    await tabs[1]!.trigger('click');
-    expect(app.get('.body').attributes('data-tab')).toBe('stage');
-    expect(tabs[1]!.attributes('aria-selected')).toBe('true');
-    app.unmount();
-  });
 });
 
-describe('the Chat tab on phones', () => {
-  it('gets a dot when an agent posts while Artifacts is open, and loses it on going back', async () => {
-    const workspaces = useWorkspaces();
-    await workspaces.refreshList();
-    await workspaces.open('w1');
-    const app = shell();
-    await flushPromises();
-    const tabs = () => app.findAll('[aria-label="Chat or artifacts"] button');
-    await tabs()[1]!.trigger('click');
-
-    FakeEventSource.last.event({ type: 'post.created', workspace: 'w1', post: note(1, 'message') });
-    await flushPromises();
-    expect(app.find('[aria-label="Chat or artifacts"] .dot').exists()).toBe(false);
-
-    FakeEventSource.last.event({ type: 'post.created', workspace: 'w1', post: note(2) });
-    await flushPromises();
-    expect(app.find('[aria-label="Chat or artifacts"] .dot').exists()).toBe(true);
-
-    await tabs()[0]!.trigger('click');
-    expect(app.find('[aria-label="Chat or artifacts"] .dot').exists()).toBe(false);
-    app.unmount();
-  });
-
+describe('the menu button on phones', () => {
   it('shows a dot on the logo for news in another workspace', async () => {
     list = [summary, { id: 'w2', goal: 'Other', status: 'review', lastPost: 3 }];
     const workspaces = useWorkspaces();

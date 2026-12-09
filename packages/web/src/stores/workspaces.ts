@@ -92,8 +92,6 @@ export const useWorkspaces = defineStore('workspaces', () => {
     tabsShownFor = undefined;
     currentId.value = id;
     news.update(workspaces.value, id);
-    ui.railNews = false;
-    ui.chatNews = false;
     ui.detailsOpen = false;
     for (const module of live) module.reset?.();
     // The settings page keeps its own address; a workspace opening behind it doesn't take that over.

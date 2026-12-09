@@ -19,6 +19,7 @@ describe('the artifacts store', () => {
   it('follows the latest version as it arrives', () => {
     const store = useArtifacts();
     store.addVersion(artifact('a1', [1]));
+    store.open('a1');
     expect(store.viewing).toBe(1);
     store.addVersion(artifact('a1', [1, 2]));
     expect(store.viewing).toBe(2);
@@ -37,6 +38,7 @@ describe('the artifacts store', () => {
   it('switches to a new artifact when asked to bring it forward', () => {
     const store = useArtifacts();
     store.load([artifact('a1', [1])]);
+    store.open('a1');
     store.addVersion(artifact('a2', [1]));
     expect(store.currentId).toBe('a2');
   });
@@ -44,6 +46,7 @@ describe('the artifacts store', () => {
   it('stays put when another agent posts elsewhere, but still lists it', () => {
     const store = useArtifacts();
     store.load([artifact('a1', [1])]);
+    store.open('a1');
     store.addVersion(artifact('a2', [1]), false);
     expect(store.currentId).toBe('a1');
     expect(store.artifacts.map((a) => a.id)).toEqual(['a1', 'a2']);
@@ -51,9 +54,22 @@ describe('the artifacts store', () => {
     expect(store.viewing).toBe(2);
   });
 
-  it('puts a first artifact on an empty stage whoever posted it', () => {
+  it('opens nothing by itself', () => {
     const store = useArtifacts();
-    store.addVersion(artifact('a1', [1]), false);
-    expect(store.currentId).toBe('a1');
+    store.load([artifact('a1', [1])]);
+    expect(store.currentId).toBeUndefined();
+    store.addVersion(artifact('a2', [1]));
+    expect(store.currentId).toBeUndefined();
+  });
+
+  it('closes, and closes what gets archived', () => {
+    const store = useArtifacts();
+    store.load([artifact('a1', [1])]);
+    store.open('a1');
+    store.close();
+    expect(store.currentId).toBeUndefined();
+    store.open('a1');
+    store.replace({ ...artifact('a1', [1]), archived: true });
+    expect(store.currentId).toBeUndefined();
   });
 });

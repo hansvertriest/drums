@@ -19,11 +19,20 @@ defineProps<{ status?: string }>();
   background: var(--accent);
   animation: pulse 1.2s ease-in-out infinite;
 }
-.st-input {
+.st-input,
+.st-waiting {
   background: var(--mod);
 }
-.st-review {
+.st-review,
+.st-done {
   background: var(--add);
+}
+.st-failed {
+  background: var(--del);
+}
+.st-queued {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--edge);
 }
 @keyframes pulse {
   50% {
