@@ -2,6 +2,7 @@ import type { Autonomy, Budget } from '@drums/protocol';
 import { describe, expect, it } from 'vitest';
 import type { FakeSession } from '../testing/fake-backend.js';
 import { createHarness, settle } from '../testing/harness.js';
+import { DESIGN_AFTER_PLAN, DESIGN_FIRST } from './guard-service.js';
 import { planText } from './task-messages.js';
 
 const setup = async (autonomy: Autonomy, budget?: Budget) => {
@@ -100,6 +101,62 @@ describe('a design (Q3)', () => {
     await endTurn();
     await answer((await rows()).at(-1)!.id, 'allow');
     expect((await delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('to write first refuses a Coder before the design exists, then until the build plan is approved', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Design', role: 'architect' }, { title: 'Build', role: 'coder' }] });
+    await endTurn();
+    const [first] = await rows();
+    await answer(first!.id, 'allow');
+    const refused = await delegate('coder', 'Build');
+    expect(refused).toEqual({ text: DESIGN_FIRST, isError: true });
+    expect((await delegate('architect', 'Design')).isError).toBeFalsy();
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+    writeDesign(harness, first!.at);
+    expect((await delegate('coder', 'Build')).text).toBe(DESIGN_AFTER_PLAN);
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows()).at(-1)!.id, 'allow');
+    expect((await delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('written after the plan refuses retrying a failed Coder task', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, backend, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    const [plan] = await rows();
+    await answer(plan!.id, 'allow');
+    await delegate('coder', 'Build');
+    await settle();
+    await endTurn(backend.last(), 'error');
+    expect((await services.tasks.get(ws, 't1')).status).toBe('failed');
+    writeDesign(harness, plan!.at);
+    expect(await session.tool('retry_task', { task: 't1' })).toEqual({ text: DESIGN_AFTER_PLAN, isError: true });
+    expect(await services.tasks.list(ws)).toHaveLength(1);
+  });
+
+  it('written while a Coder task is queued fails it when it would start', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, backend, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'One', role: 'coder' }, { title: 'Two', role: 'coder' }] });
+    await endTurn();
+    const [plan] = await rows();
+    await answer(plan!.id, 'allow');
+    await delegate('coder', 'One');
+    await delegate('coder', 'Two');
+    await settle();
+    expect((await services.tasks.list(ws)).map((t) => t.status)).toEqual(['running', 'queued']);
+    const first = backend.last();
+    writeDesign(harness, plan!.at);
+    await first.tool('report_back', { summary: 'Done.' });
+    await endTurn(first);
+    expect(await services.tasks.get(ws, 't2')).toMatchObject({ status: 'failed', failure: DESIGN_AFTER_PLAN });
+    await endTurn();
+    expect(session.received.join('\n')).toContain(DESIGN_AFTER_PLAN);
   });
 
   it('blocks nothing at autonomy 3', async () => {

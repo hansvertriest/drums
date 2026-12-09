@@ -17,6 +17,7 @@ const setup = async () => {
 const ALL: TaskStatus[] = ['queued', 'running', 'waiting', 'done', 'failed', 'cancelled'];
 const ALLOWED = new Set([
   'queued>running',
+  'queued>failed',
   'queued>cancelled',
   'running>waiting',
   'running>done',

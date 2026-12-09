@@ -28,6 +28,10 @@ export interface GuardDeps {
   designWrittenAt(workspace: WorkspaceId): Promise<Date | undefined>;
 }
 
+/** Why a build waits while the approved plan still has the design to write (Q3). */
+export const DESIGN_FIRST =
+  'The plan the user approved writes a design first, and there is no design yet. Wait for the Architect\'s task to finish, then call propose_plan with the build tasks and the design they follow, end your turn, and delegate the build once it is approved.';
+
 /** Why a build waits for the plan again after the design changed. */
 export const DESIGN_AFTER_PLAN =
   'The design was written after the plan the user approved was proposed, so they have not approved this design yet. Call propose_plan again, end your turn, and delegate the build once it is approved.';
@@ -74,6 +78,24 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries, s
   const approvedPlan = (found: Workspace, agent: AgentId): PermissionRequest | undefined =>
     found.permissions.filter((row) => row.agent === agent && row.gate?.kind === 'plan' && row.status === 'allowed').at(-1);
 
+  /**
+   * Q3: approving the plan approves the design. Why a build by `role` can't start under `by`'s approved plan now, if it can't:
+   * a plan with an Architect task waits for the design, and a design needs a plan proposed after its last write.
+   * Only in orchestrated workspaces at autonomy 1 and 2.
+   */
+  const designRefusal = async (found: Workspace, by: AgentId, role: RoleId): Promise<string | undefined> => {
+    if (found.mode !== 'orchestrated' || !roles.has(role) || !roles.get(role).needsRepo) return undefined;
+    if ((await settingsOf(found)).autonomy > 2) return undefined;
+    const plan = approvedPlan(found, by);
+    if (!plan) return undefined;
+    const written = await designWrittenAt(found.id);
+    if (!written) {
+      const steps = plan.gate?.kind === 'plan' ? (plan.gate.steps ?? []) : [];
+      return steps.some((step) => roles.has(step.role) && roles.get(step.role).writesDesigns) ? DESIGN_FIRST : undefined;
+    }
+    return Date.parse(plan.at) < written.getTime() ? DESIGN_AFTER_PLAN : undefined;
+  };
+
   return {
     /** The orchestrating agent of a workspace, if it has one. */
     orchestratorOf: async (workspace: WorkspaceId) => orchestratorOf(await load(workspace)),
@@ -98,15 +120,16 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries, s
       if (autonomy === 1 && found.heldForYou) throw new ConflictError(`${STOP_AFTER_RESULT} End your turn now.`);
       const plan = approvedPlan(found, by);
       if (autonomy <= 2 && !plan) throw new ConflictError('The user approves plans in this workspace: call propose_plan, end your turn, and delegate once it is approved.');
-      // Q3: approving the plan approves the design, so a build needs a plan proposed after the design was last written.
-      if (autonomy <= 2 && plan && roles.get(role).needsRepo) {
-        const written = await designWrittenAt(workspace);
-        if (written && Date.parse(plan.at) < written.getTime()) throw new ConflictError(DESIGN_AFTER_PLAN);
-      }
+      const refused = await designRefusal(found, by, role);
+      if (refused) throw new ConflictError(refused);
       return { gate: autonomy === 1 && roles.get(role).handoverNeedsOk === true, ...(plan ? { plan: plan.id } : {}) };
     },
-    /** Before a retry: a chain of retries stops at the limit, and the user is asked. */
-    async beforeRetry(workspace: WorkspaceId, by: AgentId, tasks: readonly Task[], failed: TaskId) {
+    /** Why a build by `role` delegated by `by` can't start now because of the design, if it can't (Q3). */
+    designRefusal: async (workspace: WorkspaceId, by: AgentId, role: RoleId) => designRefusal(await load(workspace), by, role),
+    /** Before a retry: a chain of retries stops at the limit, and the user is asked; a build waits for the design as a delegation does. */
+    async beforeRetry(workspace: WorkspaceId, by: AgentId, tasks: readonly Task[], failed: TaskId, role: RoleId) {
+      const refused = await designRefusal(await load(workspace), by, role);
+      if (refused) throw new ConflictError(refused);
       const depth = retryDepth(tasks, failed);
       if (depth < maxRetries) return;
       const message = `Task ${failed} failed after ${depth} ${depth === 1 ? 'retry' : 'retries'}. drums stops retrying it until you say how to go on.`;

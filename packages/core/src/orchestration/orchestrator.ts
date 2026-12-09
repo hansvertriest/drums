@@ -136,6 +136,9 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   };
 
   const start = async (workspace: WorkspaceId, task: Task) => {
+    // A build queued before the design changed waits for the plan that approves it, as a new delegation would (Q3).
+    const refused = await guards.designRefusal(workspace, task.by, task.role).catch(() => undefined);
+    if (refused) return tell(workspace, await tasks.fail(workspace, task.id, refused), 'failed', refused);
     try {
       const caller = await runner.find(workspace, task.by);
       const opening = { post: { kind: 'task' as const, task: task.id, event: 'received' as const, title: task.title, role: task.role, text: task.instruction }, text: taskOpening(task, caller?.name ?? 'the agent that delegated it') };
@@ -325,8 +328,10 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     async retry(workspace: WorkspaceId, by: AgentId, id: TaskId, instruction?: string): Promise<Task> {
       const failed = await own(workspace, by, id);
       if (failed.status !== 'failed') throw new ConflictError(`Task ${id} is ${failed.status}: only a failed task can be retried.`);
-      await guards.beforeRetry(workspace, by, await tasks.list(workspace), id);
-      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan: failed.plan, size: failed.size, kind: failed.kind });
+      await guards.beforeRetry(workspace, by, await tasks.list(workspace), id, failed.role);
+      // It falls under the plan approved now, which may be newer than the one the failed task ran under.
+      const plan = (await guards.approvedPlanOf(workspace, by)) ?? failed.plan;
+      const task = await tasks.create(workspace, { by, role: failed.role, title: failed.title, instruction: instruction ?? failed.instruction, parent: failed.parent, retryOf: failed.id, plan, size: failed.size, kind: failed.kind });
       await log(workspace, by, task, 'retried', instruction);
       return task;
     },
