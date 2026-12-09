@@ -26,7 +26,7 @@ export interface OverviewData {
   posts: FeedEntry[];
   /** On code: the branch and how far it got. */
   code?: { branch: string; repos: Array<{ name: string; base: string; files: number; additions: number; deletions: number; model?: CodeModel }> };
-  /** The reader's role rules, after the shared ones in "working in the model". */
+  /** The rules under "working in the model": the shared ones, then the reader's role rules. */
   modelRules?: readonly string[];
   /** For a reader that writes designs: where each repo's design goes. */
   designs?: Array<{ repo: string; path: string }>;
@@ -37,10 +37,10 @@ const clip = (text: string, length: number) => (text.length > length ? `${text.s
 const section = (title: string, lines: string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
 
 /**
- * Q8 and D3: a line per id of each repo that is model-aware or has a design, then the rules once, the
- * reader's role rules last. Nothing for a repo with neither.
+ * Q8 and D3: a line per id of each repo that is model-aware or has a design, then the rules once.
+ * Nothing for a repo with neither.
  */
-function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>, roleRules: readonly string[]): string[] {
+function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>, rules: readonly string[]): string[] {
   const aware = repos.flatMap(({ name, model }) => (model && (isModelAware(model) || model.design) ? [{ name, model }] : []));
   if (aware.length === 0) return [];
   return [
@@ -50,12 +50,12 @@ function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>
         ...(model.design ? [designCounts(model.design)] : []),
       ]),
     ),
-    ...section('working in the model', [...MODEL_RULES, ...roleRules]),
+    ...section('working in the model', rules),
   ];
 }
 
 /** Spec §4.2: pointers, not content. Agents fetch the detail with their tools. Everything here was typed by someone else. */
-export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code, modelRules = [], designs = [] }: OverviewData): string {
+export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code, modelRules = MODEL_RULES, designs = [] }: OverviewData): string {
   const nameOf = (id: AgentId) => escapeXml(agents.find((agent) => agent.id === id)?.name ?? id);
   const others = agents.filter((agent) => agent.id !== reader?.id && !agent.closed);
   return [
@@ -120,7 +120,8 @@ export async function workspaceOverview({ store, artifacts, posts, roles, code }
   return formatOverview({
     goal: workspace.goal,
     ...(self ? { reader: self, ...readerRoles } : {}),
-    ...(role?.modelRules ? { modelRules: role.modelRules } : {}),
+    // D3: builders get the shared rules and their own; an orchestrating role builds nothing, so only its own.
+    modelRules: role?.orchestrates ? (role.modelRules ?? []) : [...MODEL_RULES, ...(role?.modelRules ?? [])],
     designs,
     agents: workspace.agents,
     artifacts: artifactViews.filter((artifact) => !artifact.archived),

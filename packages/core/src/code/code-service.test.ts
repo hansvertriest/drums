@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
 import type { CodeModel } from '../ports/code-model.js';
+import { workspaceOverview } from '../overview/overview.js';
+import { createRoleRegistry } from '../roles/registry.js';
+import { MODEL_RULES } from './model.js';
 
 const repos = [
   { name: 'api', base: 'main' },
@@ -211,6 +214,17 @@ describe('the model', () => {
     expect(first).toMatch(/working in the model:/);
     expect(first).not.toMatch(/model of web/);
     expect(await harness.services.code.modelAware(ws)).toEqual(['api']);
+  });
+
+  it('gives the orchestrator its own model rules, not the ones for building', async () => {
+    const harness = createHarness();
+    const { workspace } = await harness.services.workspaces.create({ goal: 'Add paging', mode: 'orchestrated', repos: repos.slice(0, 1) });
+    harness.code.state.models.set(`/workspaces/${workspace.id}/api`, MODEL);
+    const { services, store } = harness;
+    const view = await workspaceOverview({ store, artifacts: services.artifacts, posts: services.posts, roles: createRoleRegistry(), code: () => services.code }, workspace.id, workspace.agents[0]!.id);
+    expect(view).toMatch(/- mechanic paging/);
+    expect(view).toContain('Locate the goal in the model before you plan');
+    expect(view).not.toContain(MODEL_RULES[1]);
   });
 
   it('leaves the overview alone when nothing is tagged', async () => {
