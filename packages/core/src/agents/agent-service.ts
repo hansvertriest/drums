@@ -200,6 +200,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   });
   const lazyCode: ToolServices['code'] = {
     impact: (...args) => deps.code().impact(...args),
+    models: (...args) => deps.code().models(...args),
   };
   const lazyProposals: ToolServices['proposals'] = {
     propose: (...args) => deps.proposals().propose(...args),

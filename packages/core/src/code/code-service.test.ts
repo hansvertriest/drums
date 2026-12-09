@@ -226,6 +226,27 @@ describe('the model', () => {
     expect(text).toMatch(/- mechanic `paging`: `src\/p\.ts#Pager\.page`/);
     expect(text).toMatch(/in no mechanism: 1 of them/);
   });
+
+  it('model_element gives one id in full, from any repo when none is named', async () => {
+    const { harness, ws } = await codeWorkspace();
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    const { text, isError } = await harness.backend.last().tool('model_element', { id: 'paging' });
+    expect(isError).toBeUndefined();
+    expect(text).toMatch(/^## mechanic `paging` in api/);
+    expect(text).toMatch(/- responsibility: Cut lists into pages\./);
+  });
+
+  it('model_element says when an id is unknown, and lists the known ids', async () => {
+    const { harness, ws } = await codeWorkspace();
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    const missing = await harness.backend.last().tool('model_element', { id: 'paeging' });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toBe('No mechanic or entity "paeging". The known ids:\n- api: paging\n- web: (no model)');
+    const elsewhere = await harness.backend.last().tool('model_element', { repo: 'web', id: 'paging' });
+    expect(elsewhere.text).toMatch(/^No mechanic or entity "paging" in web\./);
+    const noRepo = await harness.backend.last().tool('model_element', { repo: 'nope', id: 'paging' });
+    expect(noRepo).toEqual({ text: 'No repo nope. The repos are: api, web.', isError: true });
+  });
 });
 
 describe('the role', () => {

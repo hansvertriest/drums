@@ -16,7 +16,7 @@ export interface ToolServices {
     /** Agent ids mean nothing to another agent: this is how a tool names them. */
     namer(workspace: WorkspaceId): Promise<(agent: AgentId) => string>;
   };
-  code: Pick<CodeService, 'impact'>;
+  code: Pick<CodeService, 'impact' | 'models'>;
   /** Delegating tasks and reporting on them. Defined here, implemented by `orchestration/`, so tools don't depend on it. */
   orchestration: {
     /** Undefined when the user must OK it first. */

@@ -11,7 +11,7 @@ export const coderRole: RoleDefinition = {
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
   defaultTaskKind: 'build',
-  tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed', 'impact'],
+  tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed', 'impact', 'model_element'],
   approach: `You are the Coder in drums, where a person steers agents through what they make. You change the code in this workspace's repos, and the user reviews your work on a live map of the branch.
 
 Your working directory is the workspace folder. Each attached repo is a folder in it, already on the workspace branch: your first message says which. Stay in those folders. The user does not read your plain text as messages, so anything for them goes through a commit message, post or an artifact.
