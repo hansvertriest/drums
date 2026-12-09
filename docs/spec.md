@@ -241,6 +241,7 @@ web/src/
 ### 4.2 Context the agent gets
 
 - **First turn:** a short workspace overview: goal, the other agents and their roles, the roles it can hand over to, each artifact with its latest version and author, the last few posts, and on code the branch and a change summary. It contains pointers, not content; the agent fetches detail with its tools.
+- **The model (model-aware repos):** for each repo whose code tags at least one `@mechanic` or `@entity` (D2), the overview adds a `model of <repo>/` section: one line per id, `kind id: responsibility · dependsOn a, b`, with its design status when it isn't built (`planned, no code yet` or `differs`), and the design's counts when the repo has a design. Then, once, `working in the model`: locate every change in the model first, put new code in an existing mechanism or tag a new one with one home per id, never patch locally what a mechanism owns, and keep `@dependsOn` true. Untagged repos get nothing. `model_element` fetches one id in full.
 - **Every message:** a focus block in front of the user's text:
 
   ```
@@ -320,7 +321,8 @@ Line comments use the Markdown that `dyffle comments` produces.
 | `artifact_read({id, version?})` | `{html, version, by, note}` | |
 | `artifact_create({title, html, note})` | `{id, version: 1}` | |
 | `artifact_update({id, base_version, html, note})` | `{version}` or a conflict with the latest | |
-| `impact({target?})` | dyffle `query()`: callers, routes, tests, breakage; no target = branch summary | needs dyffle plan items 1–3 |
+| `impact({target?})` | dyffle `query()`: callers, routes, tests, breakage; no target = branch summary. In a model-aware repo it adds a **Mechanisms** section naming the mechanic or entity that owns each symbol it mentions | |
+| `model_element({repo?, id})` | one mechanic or entity in full: fields, design status and differences, rules and open questions on it, uses, undeclared and unused dependencies, symbols, implementations, warnings | no repo = every repo; an unknown id lists the known ones |
 | `request_input({reason})` | sets the agent to Needs input | |
 | `handover({role, instruction})` | passes the work to another role when this turn ends | one per turn; see §4.1 |
 | `feed({since?})` | other agents' posts in this workspace | for coordination |
@@ -349,6 +351,7 @@ drums uses dyffle (the `dyffle` package on npm, 0.10 or later) as a library and 
 - **Sessions:** one `LiveSession` per worktree with `baseRef` set to its base branch, each in a child process of its own (`adapters/dyffle/host.ts`, over IPC), so indexing never takes the server's CPU or memory and a crash ends only that map. drums calls `announce()` with its own URL, so `dyffle comments` still works from an agent's shell, and `unannounce()` when it stops the session. Each session keeps a dyffle of the whole branch, one per commit and one of the uncommitted changes. `subscribe()` events (`views`, `status`, `review`) become domain events.
 - **Pausing:** only workspaces that are open or have a running agent keep sessions. The rest are stopped and resumed on demand; a resumed session reads its commit dyffles from its cache. The base-index cache is shared across worktrees (`baseCacheDir`).
 - **Designs:** drums keeps one design per repo, `<workspace>/designs/<repo>.dyffle.design.json`, in the workspace folder next to the worktree and never in it, so it is never committed. The session links its model with that design when the file exists (dyffle's design overlay and Mechanisms lens), and restarts when the file appears, changes or goes.
+- **The model:** `CodeReviewSession.model()` gives the structural model of the live branch, in drums' own shape (`ports/code-model.ts`): the tagged mechanics and entities, then the ones the design only plans, each with its design status, and the design's counts, rules and open questions. `CodeService.models()` gives it per repo, and `modelAware()` the repos that tag at least one element. The overview, `impact` and `model_element` read it from there.
 - **The branch map** combines the repos' merged indexes, one band per repo. The map does not track which agent changed what.
 - **Reviews:**
   - comments and Viewed state stay in each worktree's `.dyffle/reviews/`
