@@ -206,6 +206,7 @@ describe('naming the agents for a new workspace', () => {
   it.each([
     ['an unknown role', { repos, agents: [{ role: 'scoper', instruction: 'x' }, { role: 'wizard', instruction: 'x' }] }, /Unknown role: wizard/],
     ['a role needing a repo without one', { agents: [{ role: 'coder', instruction: 'x' }] }, /coder needs a repo/],
+    ['a repo named designs', { repos: [...repos, { name: 'designs', base: 'main' }] }, /can't be named designs/],
   ])('refuses %s before anything exists', async (_name, request, message) => {
     const { services, picker, code, backend } = createHarness();
     await expect(services.workspaces.create({ goal: 'x', ...request })).rejects.toMatchObject({ name: 'InvalidError', message: expect.stringMatching(message) });

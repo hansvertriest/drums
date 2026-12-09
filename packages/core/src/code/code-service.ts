@@ -7,7 +7,7 @@ import type { Dependencies } from '../ports/dependencies.js';
 import type { DesignFiles } from '../ports/design-files.js';
 import type { Projects } from '../ports/projects.js';
 import type { WorkspaceStore } from '../ports/store.js';
-import { findRepo } from './code-sessions.js';
+import { DESIGNS_FOLDER, findRepo } from './code-sessions.js';
 import { EMPTY_MODEL, isModelAware, ownersMarkdown } from './model.js';
 import type { KeptSessions } from './session-keeper.js';
 
@@ -147,6 +147,7 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       const known = projects.list();
       const names = new Set(requested.map((repo) => repo.name));
       if (names.size !== requested.length) throw new InvalidError('A repo can only be attached once.');
+      if (names.has(DESIGNS_FOLDER)) throw new InvalidError(`A repo can't be named ${DESIGNS_FOLDER}: the workspace keeps its designs in that folder.`);
       const wanted = requested.map(({ name, base }) => {
         const project = known.find((candidate) => candidate.name === name);
         if (!project) throw new InvalidError(`There is no project called ${name}.`);
