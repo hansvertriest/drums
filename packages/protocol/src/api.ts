@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ImageType, MAX_IMAGE_BASE64, MAX_IMAGES } from './image.js';
 import { AnswerSet, Answers, Artifact, ArtifactVersion } from './artifact.js';
 import { Focus } from './focus.js';
+import { HeldMessage } from './held.js';
 import { AgentId, ArtifactKindId, BranchName, RepoName, RoleId, ToolId, VersionNumber } from './ids.js';
 import { PermissionDecision } from './permission.js';
 import { Post, Step } from './post.js';
@@ -60,6 +61,8 @@ export const WorkspaceState = z.object({
   answers: z.array(AnswerSet),
   /** Oldest first. Empty unless the workspace is orchestrated. */
   tasks: z.array(Task),
+  /** Messages and Send groups waiting for their agent's turn to end, oldest first. */
+  held: z.array(HeldMessage),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -97,8 +100,18 @@ export const SendFeedbackRequest = z.object({
   overall: z.string().trim().max(100_000).optional(),
   /** Who gets the note when there are no answers to go with: the tab the user has open. */
   to: AgentId.optional(),
+  /** A group's default recipient (latest editor, or the Coder for code comments) mapped to the open agent it goes to instead. */
+  recipients: z.record(AgentId, AgentId).optional(),
 });
 export type SendFeedbackRequest = z.infer<typeof SendFeedbackRequest>;
+
+/** What `POST /api/workspaces/:ws/send` did: every recipient, and those of them whose group is held because they run. */
+export const SendFeedbackResponse = z.object({ recipients: z.array(AgentId), held: z.array(AgentId) });
+export type SendFeedbackResponse = z.infer<typeof SendFeedbackResponse>;
+
+/** `POST /api/workspaces/:ws/agents/:a/messages` answers 202 with this: `held` while the agent runs. */
+export const SendMessageResponse = z.object({ held: z.boolean() });
+export type SendMessageResponse = z.infer<typeof SendMessageResponse>;
 
 /** `GET /api/projects`: the repos a new workspace can attach, by name. No folder paths. */
 export const ProjectList = z.array(

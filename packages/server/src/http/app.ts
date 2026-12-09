@@ -8,6 +8,7 @@ import { answerRoutes } from './routes/answers.js';
 import { artifactRoutes } from './routes/artifacts.js';
 import { feedbackRoutes } from './routes/feedback.js';
 import { healthRoutes } from './routes/health.js';
+import { heldRoutes } from './routes/held.js';
 import { imageRoutes } from './routes/images.js';
 import { mapRoutes } from './routes/map.js';
 import { mapViewerRoutes } from './routes/map-viewer.js';
@@ -33,6 +34,7 @@ const routeGroups: readonly RouteGroup[] = [
   artifactRoutes,
   answerRoutes,
   feedbackRoutes,
+  heldRoutes,
   permissionRoutes,
   projectRoutes,
   mapRoutes,

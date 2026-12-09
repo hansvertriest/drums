@@ -105,14 +105,80 @@ describe('Send', () => {
     expect(await services.feedback.latestAnswers(ws)).toEqual([]);
   });
 
-  it('is refused while the recipient runs, and delivers nothing', async () => {
-    const { services, session, ws, agent } = await setup();
+  it('is held while the recipient runs, and goes when its turn ends', async () => {
+    const { services, session, ws, agent, seen } = await setup();
     await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
     await services.agents.send(ws, agent, 'one more thing');
     const received = session.received.length;
-    await expect(services.feedback.send(ws)).rejects.toThrow('is working');
+    expect(await services.feedback.send(ws, { overall: 'n' })).toEqual({ recipients: [agent], held: [agent] });
     expect(session.received).toHaveLength(received);
     expect((await services.feedback.latestAnswers(ws))[0]?.sentAt).toBeUndefined();
+    expect((await services.workspaces.state(ws)).held).toMatchObject([{ agent, kind: 'feedback', text: 'n', items: [{ artifact: 'a1', version: 1 }] }]);
+    expect(seen.filter((e) => e.type === 'held.changed').at(-1)).toMatchObject({ held: [{ agent, kind: 'feedback' }] });
+    // Held, it is on its way: a second Send has nothing to take.
+    await expect(services.feedback.send(ws)).rejects.toThrow('Nothing to send');
+
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(session.received.at(-1)).toContain('<drums-feedback artifact="a1"');
+    expect((await services.feedback.latestAnswers(ws))[0]?.sentAt).toBeDefined();
+    expect((await services.posts.list(ws)).at(-1)).toMatchObject({ kind: 'feedback', overall: 'n' });
+    expect((await services.workspaces.state(ws)).held).toEqual([]);
+  });
+
+  it('merges what was held for one agent into one message, in order', async () => {
+    const { services, session, ws, agent } = await setup();
+    await services.agents.send(ws, agent, 'first');
+    await services.agents.send(ws, agent, 'second');
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.feedback.send(ws);
+    const received = session.received.length;
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(session.received).toHaveLength(received + 1);
+    expect(session.received.at(-1)).toMatch(/^second\n\n<drums-feedback artifact="a1"/);
+    expect((await services.posts.list(ws)).slice(-2)).toMatchObject([{ kind: 'message', text: 'second' }, { kind: 'feedback' }]);
+  });
+
+  it('can cancel a held group: it never goes, and its answers are pending again', async () => {
+    const { services, session, ws, agent } = await setup();
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.agents.send(ws, agent, 'busy');
+    await services.feedback.send(ws);
+    const [held] = (await services.workspaces.state(ws)).held;
+    await services.agents.cancelHeld(ws, held!.id);
+    await expect(services.agents.cancelHeld(ws, held!.id)).rejects.toThrow('Nothing held');
+    const received = session.received.length;
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(session.received).toHaveLength(received);
+    expect((await services.feedback.send(ws)).recipients).toEqual([agent]);
+  });
+
+  it('stop and send now: stops the agent, then delivers what was held', async () => {
+    const { services, session, ws, agent, store } = await setup();
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.agents.send(ws, agent, 'busy');
+    await services.feedback.send(ws);
+    await services.agents.sendNow(ws, agent);
+    expect(session.interrupted).toBe(1);
+    session.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
+    await settle();
+    expect(session.received.at(-1)).toContain('<drums-feedback artifact="a1"');
+    expect((await store.getWorkspace(ws))!.agents[0]!.status).toBe('running');
+  });
+
+  it('does not carry held answers to a version posted meanwhile', async () => {
+    const { services, session, ws, agent } = await setup();
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.agents.send(ws, agent, 'busy');
+    await services.feedback.send(ws);
+    await services.artifacts.update(ws, agent, { id: 'a1', baseVersion: 1, content: '<p>b</p>', note: 'n' });
+    expect(await services.feedback.latestAnswers(ws)).toEqual([]);
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(session.received.at(-1)).toContain('version="1"');
+    expect(await services.feedback.answersFor(ws, 'a1', 1)).toEqual([answer]);
   });
 
   it('keeps answers pending when the agent could not be reached', async () => {
@@ -182,18 +248,42 @@ describe('Send with several agents', () => {
     expect(scoper.received).toHaveLength(received);
   });
 
-  it('delivers nothing to anyone if one recipient runs, and names it', async () => {
-    const { services, ws, designer, scoper, designerSession } = await withTwoAuthors();
+  it('delivers to the free recipients at once, and holds the group of the one that runs', async () => {
+    const { services, ws, agent, designer, scoper, designerSession } = await withTwoAuthors();
     await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
     await services.feedback.saveAnswers(ws, 'a2', 1, [answer]);
     await services.agents.send(ws, designer, 'one more thing');
-    const before = [scoper.received.length, designerSession.received.length];
-    await expect(services.feedback.send(ws, { overall: 'n' })).rejects.toThrow('Designer is working');
-    expect([scoper.received.length, designerSession.received.length]).toEqual(before);
-    expect((await services.feedback.latestAnswers(ws)).every((set) => set.sentAt === undefined)).toBe(true);
+    const before = designerSession.received.length;
+    expect(await services.feedback.send(ws, { overall: 'n' })).toEqual({ recipients: [agent, designer], held: [designer] });
+    expect(scoper.received.at(-1)).toContain('artifact="a1"');
+    expect(designerSession.received).toHaveLength(before);
+    expect((await services.feedback.latestAnswers(ws)).map((set) => set.sentAt !== undefined)).toEqual([true, false]);
 
     await finish(designerSession);
-    expect((await services.feedback.send(ws, { overall: 'n' })).recipients).toHaveLength(2);
+    expect(designerSession.received.at(-1)).toContain('artifact="a2"');
+    expect((await services.feedback.latestAnswers(ws)).every((set) => set.sentAt !== undefined)).toBe(true);
+  });
+
+  it('sends a group to the recipient the user picked instead, merged with its own', async () => {
+    const { services, ws, agent, designer, scoper, designerSession } = await withTwoAuthors();
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.feedback.saveAnswers(ws, 'a2', 1, [{ name: 'layout', label: 'Layout', value: 'wide' }]);
+    const before = scoper.received.length;
+    expect(await services.feedback.send(ws, { overall: 'n', recipients: { [agent]: designer } })).toEqual({ recipients: [designer], held: [] });
+    expect(scoper.received).toHaveLength(before);
+    expect(designerSession.received.at(-1)).toContain('artifact="a1"');
+    expect(designerSession.received.at(-1)).toContain('artifact="a2"');
+    expect(designerSession.received.at(-1)).toContain('<overall>n</overall>');
+  });
+
+  it('refuses a picked recipient that is closed, and sends nothing', async () => {
+    const { services, ws, agent, designer, scoper } = await withTwoAuthors();
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
+    await services.agents.close(ws, designer);
+    const before = scoper.received.length;
+    await expect(services.feedback.send(ws, { recipients: { [agent]: designer } })).rejects.toThrow();
+    expect(scoper.received).toHaveLength(before);
+    expect((await services.feedback.latestAnswers(ws)).every((set) => set.sentAt === undefined)).toBe(true);
   });
 
   it('is not refused by an agent that gets nothing', async () => {
@@ -238,17 +328,17 @@ describe('Send at the same time as other things', () => {
     expect((await services.posts.list(ws)).filter((p) => p.kind === 'feedback')).toHaveLength(1);
   });
 
-  it('never half-delivers when a message to one recipient races it', async () => {
+  it('loses nothing when a message to one recipient races it: whichever comes second is held', async () => {
     const { services, ws, designer, scoper, designerSession } = await withTwoAuthors();
     await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
     await services.feedback.saveAnswers(ws, 'a2', 1, [answer]);
-    const before = scoper.received.length;
-    const [send, message] = await Promise.allSettled([services.feedback.send(ws), services.agents.send(ws, designer, 'racing')]);
-    expect(message.status).toBe('fulfilled');
-    expect(send.status).toBe('rejected');
-    expect(scoper.received).toHaveLength(before);
-    expect(designerSession.received.at(-1)).toBe('racing');
-    expect((await services.feedback.latestAnswers(ws)).every((set) => set.sentAt === undefined)).toBe(true);
+    await Promise.all([services.feedback.send(ws), services.agents.send(ws, designer, 'racing')]);
+    expect(scoper.received.at(-1)).toContain('artifact="a1"');
+    await finish(designerSession);
+    const got = designerSession.received.join('\n');
+    expect(got).toContain('racing');
+    expect(got).toContain('artifact="a2"');
+    expect((await services.feedback.latestAnswers(ws)).every((set) => set.sentAt !== undefined)).toBe(true);
   });
 
   it('does not carry answers over to a version that races the Send', async () => {
@@ -343,12 +433,14 @@ describe('code comments', () => {
     expect(coder.received.at(-1)).toContain('<overall>Keep it small</overall>');
   });
 
-  it('are refused while the recipient runs, and stay pending', async () => {
-    const { harness, ws, end, pend } = await codeSetup();
+  it('are held while the recipient runs, and go when its turn ends', async () => {
+    const { harness, ws, coder, end, pend } = await codeSetup();
     pend();
-    await expect(harness.services.feedback.send(ws)).rejects.toThrow(/working/);
+    expect((await harness.services.feedback.send(ws)).held).toHaveLength(1);
+    expect((await harness.services.workspaces.state(ws)).held).toMatchObject([{ kind: 'feedback', repos: ['api'] }]);
+    await expect(harness.services.feedback.send(ws)).rejects.toThrow(/Nothing to send/);
     await end();
-    await expect(harness.services.feedback.send(ws)).resolves.toBeDefined();
+    expect(coder.received.at(-1)).toContain('<drums-feedback repo="api">');
   });
 
   it('can not end their block early', async () => {

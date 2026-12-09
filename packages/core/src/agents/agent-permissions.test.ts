@@ -57,17 +57,19 @@ describe('permission requests', () => {
     await expect(harness.services.agents.answerPermission(ws, agent, 'p1', 'allow')).rejects.toThrow(/Nothing is waiting/);
   });
 
-  it('refuses messages while it waits, and Stop still works', async () => {
+  it('holds messages while it waits, and Stop still works', async () => {
     const { harness, ws, agent, session, status, state } = await setup();
     session.emit(call);
     await settle();
-    await expect(harness.services.agents.send(ws, agent, 'hello')).rejects.toThrow(/working/);
+    expect(await harness.services.agents.send(ws, agent, 'hello')).toEqual({ held: true });
     await harness.services.agents.stop(ws, agent);
     expect(session.interrupted).toBe(1);
     session.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
     await settle();
-    expect(await status()).toBe('idle');
     expect((await state()).workspace.permissions[0]!.status).toBe('expired');
+    // The turn is over, so what was held goes.
+    expect(session.received.at(-1)).toBe('hello');
+    expect(await status()).toBe('running');
   });
 
   it('expires when the backend stops waiting', async () => {
@@ -88,7 +90,7 @@ describe('permission requests', () => {
     await settle();
     expect(await status()).toBe('idle');
     expect((await state()).workspace.permissions[0]!.status).toBe('expired');
-    await expect(harness.services.agents.send(ws, agent, 'carry on')).resolves.toBeUndefined();
+    await expect(harness.services.agents.send(ws, agent, 'carry on')).resolves.toEqual({ held: false });
   });
 
   it('after a restart an unanswerable request does not leave the agent in Needs input', async () => {

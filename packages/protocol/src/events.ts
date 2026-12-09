@@ -5,6 +5,7 @@ import { AgentId, ArtifactId, RepoName, VersionNumber, WorkspaceId } from './ids
 import { PermissionRequest } from './permission.js';
 import { Post, Step } from './post.js';
 import { Decision } from './decision.js';
+import { HeldMessage } from './held.js';
 import { Task } from './task.js';
 import { TurnRecord } from './usage.js';
 
@@ -98,6 +99,14 @@ export const AnswersChangedEvent = z.object({
 });
 export type AnswersChangedEvent = z.infer<typeof AnswersChangedEvent>;
 
+/** The held messages of the workspace changed: one was held, delivered or cancelled. Carries all of them. */
+export const HeldChangedEvent = z.object({
+  type: z.literal('held.changed'),
+  workspace: WorkspaceId,
+  held: z.array(HeldMessage),
+});
+export type HeldChangedEvent = z.infer<typeof HeldChangedEvent>;
+
 /** A permission request appeared, or its answer changed. */
 export const PermissionChangedEvent = z.object({
   type: z.literal('permission.changed'),
@@ -129,6 +138,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   ArtifactVersionEvent,
   ArtifactArchivedEvent,
   AnswersChangedEvent,
+  HeldChangedEvent,
   PermissionChangedEvent,
   MapChangedEvent,
 ]);

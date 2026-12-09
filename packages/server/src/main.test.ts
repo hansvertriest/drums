@@ -174,7 +174,7 @@ describe('the API from request to agent and back', () => {
     const saved = await send('PUT', `/api/workspaces/${ws}/artifacts/a1/answers`, { version: 1, answers });
     expect(saved.status).toBe(200);
     const sent = await send('POST', `/api/workspaces/${ws}/send`, { overall: 'Small' });
-    expect(await sent.json()).toEqual({ recipients: [agent] });
+    expect(await sent.json()).toEqual({ recipients: [agent], held: [] });
     expect(session.received.at(-1)).toContain('<answer name="q" label="Q">Stripe</answer>');
     expect(session.received.at(-1)).toContain('<overall>Small</overall>');
 
@@ -189,14 +189,27 @@ describe('the API from request to agent and back', () => {
     expect(v1.answers).toEqual(answers);
   });
 
-  it('refuses Send and messages while the agent runs', async () => {
+  it('holds Send and messages while the agent runs, cancels one, and sends the rest on stop and send now', async () => {
     const { ws, agent, session } = await createWorkspace();
     await tool(session, 'artifact_create', { title: 'S', html: '<p>x</p>', note: 'n' });
     await send('PUT', `/api/workspaces/${ws}/artifacts/a1/answers`, { version: 1, answers });
     const sent = await send('POST', `/api/workspaces/${ws}/send`, {});
-    expect(sent.status).toBe(409);
-    expect(await sent.json()).toMatchObject({ error: expect.stringContaining('working') });
-    expect((await send('POST', `/api/workspaces/${ws}/agents/${agent}/messages`, { text: 'hi' })).status).toBe(409);
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toEqual({ recipients: [agent], held: [agent] });
+    const message = await send('POST', `/api/workspaces/${ws}/agents/${agent}/messages`, { text: 'hi' });
+    expect(message.status).toBe(202);
+    expect(await message.json()).toEqual({ held: true });
+    const { held } = WorkspaceState.parse(await (await get(`/api/workspaces/${ws}`)).json());
+    expect(held).toMatchObject([{ agent, kind: 'feedback' }, { agent, kind: 'message', text: 'hi' }]);
+
+    expect((await get(`/api/workspaces/${ws}/held/${held[1]!.id}`, { method: 'DELETE' })).status).toBe(204);
+    expect((await get(`/api/workspaces/${ws}/held/${held[1]!.id}`, { method: 'DELETE' })).status).toBe(404);
+    expect((await get(`/api/workspaces/${ws}/agents/${agent}/send-now`, { method: 'POST' })).status).toBe(204);
+    session.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
+    await settle();
+    expect(session.received.at(-1)).toContain('<drums-feedback artifact="a1"');
+    expect(session.received.join('\n')).not.toContain('hi');
+    expect(WorkspaceState.parse(await (await get(`/api/workspaces/${ws}`)).json()).held).toEqual([]);
   });
 
   it('refuses a message body over the limit by its length, without reading it', async () => {

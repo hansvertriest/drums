@@ -37,11 +37,14 @@ describe('changes left uncommitted', () => {
     await endTurn(session);
     expect(session.received.at(-1)).toMatch(NUDGE);
     expect(await status()).toBe('running');
-    await expect(services.agents.send(ws, (await load()).agents[0]!.id, 'hello')).rejects.toThrow(/is working/);
+    // The nudge is part of the turn: a message waits for it.
+    expect(await services.agents.send(ws, (await load()).agents[0]!.id, 'hello')).toEqual({ held: true });
 
     commit();
     await endTurn(session);
     expect(session.received.filter((text) => NUDGE.test(text))).toHaveLength(1);
+    expect(session.received.at(-1)).toBe('hello');
+    await endTurn(session);
     expect(await status()).toBe('review');
   });
 

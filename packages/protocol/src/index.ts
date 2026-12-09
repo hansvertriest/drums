@@ -6,6 +6,7 @@ export * from './bridge.js';
 export * from './decision.js';
 export * from './events.js';
 export * from './focus.js';
+export * from './held.js';
 export * from './ids.js';
 export * from './image.js';
 export * from './metrics.js';

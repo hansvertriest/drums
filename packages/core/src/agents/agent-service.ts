@@ -1,4 +1,4 @@
-import type { Agent, AgentId, Focus, NudgeCounts, PermissionDecision, PermissionRequest, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
+import type { Agent, AgentId, Focus, HeldMessage, NudgeCounts, PermissionDecision, PermissionRequest, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import type { EventBus } from '../events/event-bus.js';
@@ -23,6 +23,7 @@ import { uniqueAgentName } from './agent-name.js';
 import { createAgentPermissions } from './agent-permissions.js';
 import { createAgentRecords, refuseIfArchived } from './agent-records.js';
 import { createAgentSessions } from './agent-sessions.js';
+import { createHeldMessages, type Outgoing } from './held-messages.js';
 import { createEndOfTurn } from './turn-checks/end-of-turn.js';
 import type { TurnCheckRegistry } from './turn-checks/registry.js';
 import type { TurnCheckServices } from './turn-checks/turn-check.js';
@@ -45,8 +46,24 @@ export interface AgentService {
   reportError(workspace: WorkspaceId, agent: AgentId, text: string): Promise<void>;
   /** Add agent: drums picks the role from the instruction. */
   add(workspace: WorkspaceId, instruction: string): Promise<Agent>;
-  /** A message from the composer: it shows in the thread and goes to the agent. Refused while the agent runs. */
-  send(workspace: WorkspaceId, agent: AgentId, text: string, focus?: Focus, images?: PastedImage[], about?: TaskId): Promise<void>;
+  /**
+   * A message from the composer: it shows in the thread and goes to the agent. While the agent runs it is
+   * held, and goes when the turn ends (spec §5.2). A finished agent resumes its session with it.
+   */
+  send(workspace: WorkspaceId, agent: AgentId, text: string, focus?: Focus, images?: PastedImage[], about?: TaskId): Promise<{ held: boolean }>;
+  /** Refuses unless every one of these agents is open, so a Send that names them can go all or none. */
+  checkOpen(workspace: WorkspaceId, agents: AgentId[]): Promise<void>;
+  /**
+   * Gives the agent this message now if it is free, or holds it until its turn ends. Whatever was held for it
+   * goes along first, in one message. `failed`: its session could not take it (an error step says why).
+   */
+  dispatch(workspace: WorkspaceId, agent: AgentId, outgoing: Outgoing): Promise<'sent' | 'held' | 'failed'>;
+  /** What waits for an agent's turn to end, oldest first. */
+  held(workspace: WorkspaceId): HeldMessage[];
+  /** Drops a held message or Send group: it never goes. */
+  cancelHeld(workspace: WorkspaceId, id: string): Promise<void>;
+  /** Stop and send now: stops the agent, and what was held for it goes as soon as the turn is over. */
+  sendNow(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** Holds these agents for a `deliver`, all or none: refused if any of them runs, so nothing is half sent. */
   reserve(workspace: WorkspaceId, agents: AgentId[]): Promise<void>;
   release(agents: AgentId[]): void;
@@ -130,6 +147,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const { store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts } = deps;
   const records = createAgentRecords({ store, events, clock });
   const claims = createAgentClaims();
+  const holds = createHeldMessages({ events, clock });
   const permissions = createAgentPermissions({ store, events, clock });
   const endOfTurn = createEndOfTurn({ checks: turnChecks, store, clock, roles, posts, records, services: () => ({ code: deps.code(), tasks: deps.orchestration() }) });
   const sessions = createAgentSessions({
@@ -141,6 +159,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     endOfTurn,
     overview: (workspace, agent) => freshStart(workspace, agent),
     handOver: (workspace, sender, request) => handover.whenTurnEnded(workspace, sender, request),
+    turnOver: (workspace, agent) => flushHeld(workspace, agent),
     async options(workspace, agent) {
       const role = roles.get(agent.role);
       // In an orchestrated workspace an agent started for a task reports back instead of handing over.
@@ -209,6 +228,27 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     return { agent, delivered: await sessions.deliver(workspace, id, message) };
   };
 
+  /** Before, the message, after: all in order, as one message. False if the session could not take it. */
+  const deliverAll = async (workspace: WorkspaceId, id: AgentId, outgoing: Outgoing[]) => {
+    await claims.whilePreparing(id, async () => {
+      for (const out of outgoing) await out.before?.();
+    });
+    if (!(await sessions.deliver(workspace, id, outgoing.map((out) => out.text).join('\n\n')))) return false;
+    for (const out of outgoing) await out.after?.();
+    return true;
+  };
+
+  /** The agent's turn is over: what was held for it goes, unless something claimed it first. Never rejects. */
+  async function flushHeld(workspace: WorkspaceId, id: AgentId) {
+    if (claims.has(id) || !holds.has(workspace, id)) return;
+    claims.add(id);
+    try {
+      await deliverAll(workspace, id, holds.take(workspace, id));
+    } catch (error) {
+      await records.addError(workspace, id, `Could not deliver what was held: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   const handover = createAgentHandover({ store, ids, roles, posts, records, claims, permissions, startAgent, deliver: sessions.deliver });
 
   const service: AgentService = {
@@ -226,19 +266,43 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       return service.start(workspace, pick.role, pick.instruction);
     },
     async send(workspace, id, text, focus, images = [], about) {
-      const agent = await records.findOpen(workspace, id);
-      claims.claim(agent);
-      const message = await claims.whilePreparing(id, async () => {
-        await handover.reset(workspace);
-        await deps.orchestration().userSpoke(workspace);
-        const task = about ? await store.getTask(workspace, about) : undefined;
-        if (about && !task) throw new NotFoundError(`No task ${about}.`);
-        const block = focusBlock(focus, focus && (await artifacts.get(workspace, focus.artifact)), await service.namer(workspace), task);
-        const saved = await savePastedImages(store, ids, workspace, images);
-        await posts.add(workspace, id, { kind: 'message', text, ...(focus ? { focus } : {}), ...(about ? { about } : {}), ...(saved.length > 0 ? { images: saved.map(({ name }) => name) } : {}) });
-        return `${block ? `${block}\n` : ''}${text}${imagesBlock(saved)}`;
+      await records.findOpen(workspace, id);
+      await handover.reset(workspace);
+      await deps.orchestration().userSpoke(workspace);
+      const task = about ? await store.getTask(workspace, about) : undefined;
+      if (about && !task) throw new NotFoundError(`No task ${about}.`);
+      const block = focusBlock(focus, focus && (await artifacts.get(workspace, focus.artifact)), await service.namer(workspace), task);
+      const saved = await savePastedImages(store, ids, workspace, images);
+      const result = await service.dispatch(workspace, id, {
+        text: `${block ? `${block}\n` : ''}${text}${imagesBlock(saved)}`,
+        shown: { kind: 'message', text },
+        // In the thread when it goes, so a held message shows where the agent read it.
+        before: async () =>
+          void (await posts.add(workspace, id, { kind: 'message', text, ...(focus ? { focus } : {}), ...(about ? { about } : {}), ...(saved.length > 0 ? { images: saved.map(({ name }) => name) } : {}) })),
       });
-      await sessions.deliver(workspace, id, message);
+      return { held: result === 'held' };
+    },
+    async checkOpen(workspace, wanted) {
+      await Promise.all(wanted.map((id) => records.findOpen(workspace, id)));
+    },
+    async dispatch(workspace, id, outgoing) {
+      await records.findOpen(workspace, id);
+      // Synchronous from the check to the hold or the claim: a turn that ends in between would leave it held forever.
+      if (claims.has(id)) {
+        holds.add(workspace, id, outgoing);
+        return 'held';
+      }
+      claims.add(id);
+      return (await deliverAll(workspace, id, [...holds.take(workspace, id), outgoing])) ? 'sent' : 'failed';
+    },
+    held: (workspace) => holds.list(workspace),
+    async cancelHeld(workspace, id) {
+      holds.cancel(workspace, id);
+    },
+    async sendNow(workspace, id) {
+      await records.findOpen(workspace, id);
+      if (claims.has(id)) return sessions.stop(workspace, id);
+      await flushHeld(workspace, id);
     },
     async reserve(workspace, wanted) {
       claims.claimAll(await Promise.all(wanted.map((id) => records.findOpen(workspace, id))));
@@ -251,6 +315,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     async close(workspace, id) {
       await records.findOpen(workspace, id);
       sessions.close(id);
+      holds.drop(workspace, id);
       await permissions.expireAll(workspace, id);
       await records.patch(workspace, id, { closed: true, status: 'idle' });
       events.emit({ type: 'agent.closed', workspace, agent: id });
@@ -277,6 +342,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await records.patch(workspace, id, { sessionId: undefined });
     },
     async pause(workspace) {
+      holds.drop(workspace);
       for (const agent of (await store.getWorkspace(workspace))?.agents ?? []) {
         sessions.close(agent.id);
         const expired = await permissions.expireAll(workspace, agent.id);

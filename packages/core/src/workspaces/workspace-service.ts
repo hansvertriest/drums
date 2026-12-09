@@ -94,7 +94,7 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       feedback.latestAnswers(id),
       tasks.list(id),
     ]);
-    return { workspace, posts: threadPosts, steps, artifacts: artifactViews, answers, tasks: taskList };
+    return { workspace, posts: threadPosts, steps, artifacts: artifactViews, answers, tasks: taskList, held: agents.held(id) };
   };
 
   return {

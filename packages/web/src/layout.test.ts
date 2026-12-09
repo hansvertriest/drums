@@ -16,7 +16,7 @@ const state = (id: string): WorkspaceState => ({
   steps: [],
   artifacts: [],
   answers: [],
-  tasks: [],
+  tasks: [], held: [],
 });
 const note = (seq: number, kind: 'note' | 'message' = 'note'): Post =>
   kind === 'note' ? { kind, seq, agent: 'ag', at, title: `p${seq}`, message: '' } : { kind, seq, agent: 'ag', at, text: 'mine' };

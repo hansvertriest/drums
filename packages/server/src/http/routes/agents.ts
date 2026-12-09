@@ -16,6 +16,11 @@ export const agentRoutes: RouteGroup = {
         await services.agents.stop(workspaceParam(c), agentParam(c));
         return c.body(null, 204);
       })
+      // Stop and send now: what was held for the agent goes as soon as its turn is over.
+      .post('/:a/send-now', async (c) => {
+        await services.agents.sendNow(workspaceParam(c), agentParam(c));
+        return c.body(null, 204);
+      })
       .post('/:a/close', async (c) => {
         await services.agents.close(workspaceParam(c), agentParam(c));
         return c.body(null, 204);

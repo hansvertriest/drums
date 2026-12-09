@@ -111,11 +111,13 @@ describe('messages', () => {
     await expect(services.posts.image(ws, 'nope.png')).rejects.toThrow('No image');
   });
 
-  it('refuses a message while the agent runs, without a thread entry', async () => {
-    const { services, ws, agent } = await setup();
+  it('holds a message while the agent runs, with no thread entry until it goes', async () => {
+    const { services, ws, agent, session } = await setup();
     const before = (await services.posts.list(ws)).length;
-    await expect(services.agents.send(ws, agent, 'hurry')).rejects.toThrow('is working');
+    expect(await services.agents.send(ws, agent, 'hurry')).toEqual({ held: true });
     expect(await services.posts.list(ws)).toHaveLength(before);
+    expect(session.received.at(-1)).not.toBe('hurry');
+    expect((await services.workspaces.state(ws)).held).toMatchObject([{ agent, kind: 'message', text: 'hurry' }]);
   });
 
   it('resumes the stored session after the old one died', async () => {
@@ -128,6 +130,26 @@ describe('messages', () => {
     expect(backend.last()).not.toBe(session);
     expect(backend.last().resumedFrom).toBe('s-1');
     expect(backend.last().received).toEqual(['again']);
+    expect((await status()).status).toBe('running');
+  });
+
+  it('resumes a finished or stopped agent in the same session, with its context, and it runs again', async () => {
+    const { backend, session, services, ws, agent, status } = await setup();
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect((await status()).status).toBe('review');
+    expect(await services.agents.send(ws, agent, 'one more')).toEqual({ held: false });
+    expect(backend.last()).toBe(session);
+    expect(session.received.at(-1)).toBe('one more');
+    expect((await status()).status).toBe('running');
+
+    await services.agents.stop(ws, agent);
+    session.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
+    await settle();
+    expect((await status()).status).toBe('idle');
+    await services.agents.send(ws, agent, 'carry on');
+    expect(backend.last()).toBe(session);
+    expect(session.received.at(-1)).toBe('carry on');
     expect((await status()).status).toBe('running');
   });
 
@@ -286,13 +308,17 @@ review this`);
 });
 
 describe('at the same time', () => {
-  it('takes one of two simultaneous messages, and shows only that one', async () => {
+  it('delivers one of two simultaneous messages and holds the other, so the agent gets them in turn', async () => {
     const { services, ws, agent, session } = await withArtifact();
     const before = (await services.posts.list(ws)).length;
-    const sent = await Promise.allSettled([services.agents.send(ws, agent, 'one'), services.agents.send(ws, agent, 'two')]);
-    expect(sent.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const sent = await Promise.all([services.agents.send(ws, agent, 'one'), services.agents.send(ws, agent, 'two')]);
+    expect(sent.map((s) => s.held).sort()).toEqual([false, true]);
     expect(await services.posts.list(ws)).toHaveLength(before + 1);
     expect(session.received.filter((m) => m === 'one' || m === 'two')).toHaveLength(1);
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(session.received.filter((m) => m === 'one' || m === 'two')).toHaveLength(2);
+    expect(await services.posts.list(ws)).toHaveLength(before + 2);
   });
 
   it('keeps every status when agents change at once', async () => {

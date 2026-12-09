@@ -92,7 +92,7 @@ describe('focus over HTTP', () => {
 });
 
 describe('Send over HTTP', () => {
-  it('routes to the authors, and answers 409 naming the one that runs', async () => {
+  it('routes to the authors, and holds the group of the one that runs', async () => {
     const { ws, agents, sessions } = await workspaceWithTeam('Goal', ['Design the screen']);
     const [scoper, designer] = sessions as [Session, Session];
     await tool(scoper, 'artifact_create', { title: 'Scope', html: '<p>a</p>', note: 'n' });
@@ -105,25 +105,24 @@ describe('Send over HTTP', () => {
 
     await send('POST', `/api/workspaces/${ws}/agents/${agents[1]!.id}/messages`, { text: 'busy' });
     const before = scoper.received.length;
-    const refused = await send('POST', `/api/workspaces/${ws}/send`, { overall: 'n' });
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: 'Designer is working. Wait for it to finish, or stop it.' });
-    expect(scoper.received).toHaveLength(before);
-
-    await endTurns(ws, [designer]);
     const sent = await send('POST', `/api/workspaces/${ws}/send`, { overall: 'n' });
-    expect(await sent.json()).toEqual({ recipients: agents.map((a) => a.id) });
+    expect(await sent.json()).toEqual({ recipients: agents.map((a) => a.id), held: [agents[1]!.id] });
+    expect(scoper.received).toHaveLength(before + 1);
     expect(scoper.received.at(-1)).toContain('artifact="a1"');
     expect(scoper.received.at(-1)).toContain('<overall>n</overall>');
+
+    await endTurns(ws, [designer]);
     expect(designer.received.at(-1)).toContain('artifact="a2"');
     expect(designer.received.at(-1)).not.toContain('<overall>');
+
+    expect((await send('POST', `/api/workspaces/${ws}/send`, { recipients: { x: 'bad id!' } })).status).toBe(400);
   });
 
   it('sends a lone note to the agent named, and refuses a stranger', async () => {
     const { ws, agents, sessions } = await workspaceWithTeam('Goal', ['Design the screen']);
     await endTurns(ws, sessions);
     expect((await send('POST', `/api/workspaces/${ws}/send`, { overall: 'n', to: 'stranger' })).status).toBe(404);
-    expect(await (await send('POST', `/api/workspaces/${ws}/send`, { overall: 'n', to: agents[1]!.id })).json()).toEqual({ recipients: [agents[1]!.id] });
+    expect(await (await send('POST', `/api/workspaces/${ws}/send`, { overall: 'n', to: agents[1]!.id })).json()).toEqual({ recipients: [agents[1]!.id], held: [] });
     expect(sessions[1]?.received.at(-1)).toContain('<overall>n</overall>');
   });
 });

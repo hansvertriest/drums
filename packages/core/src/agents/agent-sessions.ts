@@ -40,12 +40,14 @@ export interface AgentSessionsDeps {
   overview(workspace: WorkspaceId, agent: AgentId): Promise<string>;
   /** The turn ended cleanly with a handover recorded. Never rejects. */
   handOver(workspace: WorkspaceId, sender: AgentId, request: HandoverRequest): Promise<void>;
+  /** The agent's turn is over, however it ended: what was held for it can go. A no-op while it is still claimed. Never rejects. */
+  turnOver(workspace: WorkspaceId, agent: AgentId): Promise<void>;
 }
 
 export type AgentSessions = ReturnType<typeof createAgentSessions>;
 
 /** Running sessions: opening them, following their events, and what those do to the agent's status. */
-export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, handOver }: AgentSessionsDeps) {
+export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, handOver, turnOver }: AgentSessionsDeps) {
   const live = new Map<AgentId, Live>();
   /** Agents whose next message opens a new session on purpose: it goes after the overview, as after a failed resume. */
   const fresh = new Set<AgentId>();
@@ -156,7 +158,8 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       await permissions.settle(workspace, event.id, 'expired');
       return backToWork(workspace, agent);
     }
-    return whenEnded(workspace, agent, state, event);
+    await whenEnded(workspace, agent, state, event);
+    return turnOver(workspace, agent);
   };
 
   /** Runs for the life of a session. If it dies mid-turn the agent goes idle and the next message resumes it. */
@@ -178,6 +181,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     if (!claims.release(agent) && !failure && expired === 0) return;
     await records.addError(workspace, agent, failure ?? 'The session ended unexpectedly.');
     await records.setStatus(workspace, agent, 'idle');
+    await turnOver(workspace, agent);
   };
 
   const open = async (workspace: WorkspaceId, agent: Agent) => {
@@ -236,6 +240,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       claims.release(id);
       await records.addError(workspace, id, error instanceof Error ? error.message : String(error));
       await records.setStatus(workspace, id, 'idle');
+      await turnOver(workspace, id);
       return false;
     }
   }
