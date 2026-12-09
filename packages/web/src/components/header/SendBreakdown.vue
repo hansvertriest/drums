@@ -29,6 +29,8 @@ const { groups } = useSendGroups(recipients);
 
 const agentOf = (id: AgentId) => agents.open.find((agent) => agent.id === id);
 const isRunning = (id: AgentId) => agentOf(id)?.status === 'running';
+/** After a plain Stop the agent is idle and its held messages stay held: Send now sends them. */
+const sendNowLabel = (id: AgentId) => (isRunning(id) ? 'Stop and send now' : 'Send now');
 const heldFor = (id: AgentId) => agents.held.filter((message) => message.agent === id);
 const deliveryText = (id: AgentId) => {
   const agent = agentOf(id);
@@ -93,7 +95,7 @@ const cancel = (id: string) => {
       <div class="to">
         <input type="checkbox" :checked="!skipped.has(group.key)" :aria-label="`Include ${agents.nameOf(group.to)}`" @change="toggle(group.key)" />
         <RecipientMenu :to="group.to" :picked="group.changed" prefix="→" @pick="pick(group.key, $event)" />
-        <span v-if="isRunning(group.to)" class="tag">Held</span>
+        <span v-if="isRunning(group.to) || heldFor(group.to).length > 0" class="tag">Held</span>
         <small>{{ deliveryText(group.to) }}</small>
       </div>
       <p v-if="group.changed" class="changed">
@@ -109,12 +111,12 @@ const cancel = (id: string) => {
       <div v-for="repo in group.repos" :key="repo.name" class="answer">
         <span>{{ repo.name }}</span><b>{{ repo.comments }} line comment{{ repo.comments === 1 ? '' : 's' }}</b>
       </div>
-      <div v-if="isRunning(group.to) && heldFor(group.to).length > 0" class="held">
+      <div v-if="heldFor(group.to).length > 0" class="held">
         <div v-for="message in heldFor(group.to)" :key="message.id" class="held-line">
           <HeldRow :message="message" />
           <button type="button" class="link" :aria-label="`Cancel held message ${message.id}`" @click="cancel(message.id)">Cancel</button>
         </div>
-        <div class="acts small"><button type="button" class="link" @click="sendNow(group.to)">Stop and send now</button></div>
+        <div class="acts small"><button type="button" class="link" @click="sendNow(group.to)">{{ sendNowLabel(group.to) }}</button></div>
       </div>
     </section>
     <section v-for="id in heldOnly" :key="`held-${id}`" class="group" :data-held="id">
@@ -123,7 +125,7 @@ const cancel = (id: string) => {
         <HeldRow :message="message" />
         <button type="button" class="link" :aria-label="`Cancel held message ${message.id}`" @click="cancel(message.id)">Cancel</button>
       </div>
-      <div class="acts small"><button type="button" class="link" @click="sendNow(id)">Stop and send now</button></div>
+      <div class="acts small"><button type="button" class="link" @click="sendNow(id)">{{ sendNowLabel(id) }}</button></div>
     </section>
     <p v-if="groups.length === 0" class="hint">Nothing new to send. A note goes to {{ recipient.agent?.name }}.</p>
     <textarea v-model="overall" aria-label="Overall note" placeholder="Anything else…" />

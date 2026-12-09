@@ -35,10 +35,15 @@ export interface FeedbackService {
   codeRecipient(workspace: WorkspaceId): Promise<AgentId | undefined>;
   /** Unsent answers follow the artifact to its new version; the bridge drops those whose control is gone. */
   carryOver(workspace: WorkspaceId, artifact: ArtifactId, previous: VersionNumber, next: VersionNumber): Promise<void>;
+  /**
+   * After a restart the held Send groups are gone, and with them answers left on a version that is no longer
+   * the latest: those follow the artifact to its latest version, pending again.
+   */
+  recover(): Promise<void>;
 }
 
 export interface FeedbackServiceDeps {
-  store: ArtifactStore & Pick<WorkspaceStore, 'getWorkspace'>;
+  store: ArtifactStore & Pick<WorkspaceStore, 'getWorkspace' | 'listWorkspaces'>;
   events: EventBus;
   clock: Clock;
   artifacts: ArtifactService;
@@ -92,6 +97,21 @@ export function createFeedbackService(deps: FeedbackServiceDeps): FeedbackServic
       }),
     );
     return sets.filter((set) => set !== undefined);
+  };
+
+  /**
+   * Answers that missed `carryOver` because they were held follow the artifact to its latest version: merged under
+   * what was answered there since, and left alone if that went already. Run in `artifacts.exclusive`.
+   */
+  const carryToLatest = async (workspace: WorkspaceId, artifact: ArtifactId, version: VersionNumber) => {
+    const latest = (await artifacts.get(workspace, artifact)).versions.at(-1)?.version;
+    const set = await store.getAnswers(workspace, artifact, version);
+    if (latest === undefined || latest === version || !isPending(set)) return;
+    const there = await store.getAnswers(workspace, artifact, latest);
+    if (there?.sentAt) return;
+    const newer = new Set((there?.answers ?? []).map((answer) => answer.name));
+    const answers = [...set.answers.filter((answer) => !newer.has(answer.name)), ...(there?.answers ?? [])];
+    await save(workspace, { artifact, version: latest, answers });
   };
 
   /** Pending groups per recipient, in artifact order. */
@@ -190,6 +210,13 @@ export function createFeedbackService(deps: FeedbackServiceDeps): FeedbackServic
               ...(code.length > 0 ? { repos: code.map(({ repo }) => repo) } : {}),
             },
             after: () => delivered(workspace, agent, items, note, code),
+            // Not awaited: it may be released inside this `exclusive`, when its delivery fails.
+            released: async () =>
+              void artifacts
+                .exclusive(workspace, async () => {
+                  for (const { artifact, version } of items) await carryToLatest(workspace, artifact, version);
+                })
+                .catch(() => undefined),
           });
           if (result === 'failed') throw new ConflictError('The agent could not be reached.');
           if (result === 'held') heldFor.push(agent);
@@ -199,6 +226,20 @@ export function createFeedbackService(deps: FeedbackServiceDeps): FeedbackServic
     async carryOver(workspace, artifact, previous, next) {
       const set = await store.getAnswers(workspace, artifact, previous);
       if (isPending(set) && !heldParts(deps.agents().held(workspace)).versions.has(`${artifact}@${previous}`)) await save(workspace, { ...set, version: next });
+    },
+    async recover() {
+      for (const { id: workspace } of await store.listWorkspaces()) {
+        await artifacts.exclusive(workspace, async () => {
+          for (const artifact of await artifacts.list(workspace)) {
+            // The newest version with answers: an older one than the latest only if they missed `carryOver`.
+            for (const { version } of [...artifact.versions].reverse()) {
+              if (!(await store.getAnswers(workspace, artifact.id, version))) continue;
+              await carryToLatest(workspace, artifact.id, version);
+              break;
+            }
+          }
+        });
+      }
     },
   };
 }

@@ -16,6 +16,8 @@ interface Live {
   wantsInput: boolean;
   /** Asked for this turn, and acted on only when the turn really ends. Here and not on `turn`, because a nudge replaces that. */
   handover?: HandoverRequest | undefined;
+  /** The turn that just ended was ended by Stop. */
+  stopped: boolean;
   /** The end-of-turn checks or a handover are running: no turn is in progress to interrupt. */
   settling: boolean;
   /** A stored session that hasn't yet shown it could resume. */
@@ -40,8 +42,11 @@ export interface AgentSessionsDeps {
   overview(workspace: WorkspaceId, agent: AgentId): Promise<string>;
   /** The turn ended cleanly with a handover recorded. Never rejects. */
   handOver(workspace: WorkspaceId, sender: AgentId, request: HandoverRequest): Promise<void>;
-  /** The agent's turn is over, however it ended: what was held for it can go. A no-op while it is still claimed. Never rejects. */
-  turnOver(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /**
+   * The agent's turn is over, however it ended: what was held for it can go. A no-op while it is still claimed.
+   * `stopped`: the user's Stop ended it. Never rejects.
+   */
+  turnOver(workspace: WorkspaceId, agent: AgentId, stopped?: boolean): Promise<void>;
 }
 
 export type AgentSessions = ReturnType<typeof createAgentSessions>;
@@ -110,6 +115,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   };
 
   const whenEnded = async (workspace: WorkspaceId, agent: AgentId, state: Live, event: Extract<AgentEvent, { type: 'turn.ended' }>) => {
+    state.stopped = false;
     await recordTurn(workspace, agent, state, event);
     if (state.unproven && event.outcome === 'error' && !state.stopping) return startOver(workspace, agent, state);
     state.unproven = false;
@@ -117,6 +123,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     // Stop, a failed turn and a turn that ends by asking the user all run no checks.
     if (event.outcome === 'success' && !state.stopping && !state.wantsInput && (await nudged(workspace, agent, state))) return undefined;
     const { stopping, wantsInput, handover } = state;
+    state.stopped = stopping;
     state.stopping = false;
     state.wantsInput = false;
     state.handover = undefined;
@@ -159,7 +166,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       return backToWork(workspace, agent);
     }
     await whenEnded(workspace, agent, state, event);
-    return turnOver(workspace, agent);
+    return turnOver(workspace, agent, state.stopped);
   };
 
   /** Runs for the life of a session. If it dies mid-turn the agent goes idle and the next message resumes it. */
@@ -189,7 +196,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     if (existing) return existing;
     const sessionOptions = await options(workspace, agent);
     const session = agent.sessionId ? await backend.resume(agent.sessionId, sessionOptions) : await backend.start(sessionOptions);
-    const state: Live = { session, stopping: false, wantsInput: false, settling: false, unproven: !!agent.sessionId, abandoned: false, turn: newTurn() };
+    const state: Live = { session, stopping: false, stopped: false, wantsInput: false, settling: false, unproven: !!agent.sessionId, abandoned: false, turn: newTurn() };
     live.set(agent.id, state);
     void consume(workspace, agent.id, state);
     return state;

@@ -146,12 +146,17 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     const task = await tasks.get(workspace, found.task);
     if (task.status !== 'running') return false;
     const k = key(workspace, agent);
+    // A message the user sent while it ran goes first, in this session: the task settles when that turn is over (spec §5.2).
+    if ((status === 'review' || lastOutcome.get(k) === 'ceiling') && runner.busy(workspace, agent)) return false;
+    // The wrap-up waited in the inbox for a turn that claimed the agent first: it goes now, and settles the task after.
+    if (wrapping.has(k) && inbox.pendingFor(workspace, agent).includes(WRAP_UP)) return false;
     if (status === 'review') {
       if ((await tasks.list(workspace)).some((other) => other.parent === task.id && !isFinal(other.status))) return false;
       const result = reports.get(k) ?? `${lastText.get(k) ?? 'It said nothing.'}\n\n(no report)`;
       const partial = wrapping.delete(k);
       forget(k);
       const done = await tasks.finish(workspace, task.id, result, partial);
+      inbox.forget(workspace, agent);
       await runner.close(workspace, agent);
       await tell(workspace, done, 'done', result);
       return true;
@@ -161,13 +166,15 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       if (!wrapping.has(k)) {
         wrapping.add(k);
         await runner.limitCalls(workspace, agent, WRAP_UP_CALLS);
-        await runner.deliver(workspace, agent, WRAP_UP);
+        // Something claimed it meanwhile: the wrap-up follows that turn.
+        if ((await runner.deliver(workspace, agent, WRAP_UP)) === 'busy') await inbox.add(workspace, agent, WRAP_UP);
         return true;
       }
       wrapping.delete(k);
       const result = reports.get(k) ?? `${lastText.get(k) ?? 'It said nothing.'}\n\n(stopped at its size)`;
       forget(k);
       const done = await tasks.finish(workspace, task.id, result, true);
+      inbox.forget(workspace, agent);
       await runner.close(workspace, agent);
       await tell(workspace, done, 'done', result);
       return true;

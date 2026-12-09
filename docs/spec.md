@@ -293,7 +293,7 @@ Use the current default Claude model (`claude-opus-5-5`) unless configured other
 That is each group's default. The user can change a group's recipient to any open agent in the Send breakdown; it then shows "Changed from Coder (latest editor) · Reset". `SendFeedbackRequest` gets an optional `recipients`: the default recipient's id mapped to the chosen one. Without it, Send routes as above.
 
 What happens depends on the recipient's status, for Send and for a composer message alike:
-- **Running:** the message is **held** and delivered when the turn ends, shown as "Held" in the thread. Several held messages to one agent go out together, in order, as one message. **Stop and send now** stops the agent and sends at once. Send is no longer refused.
+- **Running:** the message is **held** and delivered when the turn ends, shown as "Held" in the thread. Several held messages to one agent go out together, in order, as one message. **Stop and send now** stops the agent and sends at once; a plain **Stop** keeps them held (with **Send now** and **Cancel**), while a failed or normal turn end sends them. A task agent's task stays open until what was held for it went. Held messages live in memory: a restart loses them, and a held Send's answers are then pending again on the latest version. Send is no longer refused.
 - **Waiting on you** (`input`): it picks the message up at once.
 - **Finished** (`review` or `idle`): the message resumes the same session on its task, with its context, and its node goes back to running. New work goes through the Orchestrator, or **+ New agent** without one.
 

@@ -62,8 +62,10 @@ export interface AgentService {
   held(workspace: WorkspaceId): HeldMessage[];
   /** Drops a held message or Send group: it never goes. */
   cancelHeld(workspace: WorkspaceId, id: string): Promise<void>;
-  /** Stop and send now: stops the agent, and what was held for it goes as soon as the turn is over. */
+  /** Stop and send now: stops the agent, and what was held for it goes as soon as the turn is over. Plain Stop keeps it held. */
   sendNow(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /** It runs, or something is held for it: closing it now would lose that. */
+  busy(workspace: WorkspaceId, agent: AgentId): boolean;
   /** Holds these agents for a `deliver`, all or none: refused if any of them runs, so nothing is half sent. */
   reserve(workspace: WorkspaceId, agents: AgentId[]): Promise<void>;
   release(agents: AgentId[]): void;
@@ -73,7 +75,10 @@ export interface AgentService {
    */
   deliver(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean>;
   stop(workspace: WorkspaceId, agent: AgentId): Promise<void>;
-  /** Ends the agent's session, whatever it was doing, and takes it out of the workspace. What it posted stays. */
+  /**
+   * Ends the agent's session, whatever it was doing, and takes it out of the workspace. What it posted stays.
+   * What was held for it never goes: an error step names it, and held answers are pending again.
+   */
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** An allow/deny row the agent waits on beyond its turn; the agent needs the user until it is answered. */
   addGate(workspace: WorkspaceId, agent: AgentId, row: Pick<PermissionRequest, 'title' | 'detail' | 'gate'>): Promise<void>;
@@ -86,7 +91,7 @@ export interface AgentService {
   limitCalls(workspace: WorkspaceId, agent: AgentId, calls: number): Promise<void>;
   /** Ends the agent's session between turns. Its next message opens a fresh one, after the overview and its briefing. */
   restartSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
-  /** Ends every session in the workspace, as for archiving. The agents resume with their next message. */
+  /** Ends every session in the workspace, as for archiving. The agents resume with their next message; what was held stays held. */
   pause(workspace: WorkspaceId): Promise<void>;
   requestInput(workspace: WorkspaceId, agent: AgentId, reason: string): Promise<void>;
   /** Records a handover, to fire when the agent's turn really ends. A refusal says why, so the agent can correct it. */
@@ -143,6 +148,16 @@ export interface AgentServiceDeps {
   firstRole: RoleId;
 }
 
+/** How held messages are named in an error step: a message by its start, a Send group by what it carries. */
+const heldNames = (held: Outgoing[]) =>
+  held
+    .map(({ shown }) => {
+      if (shown.kind === 'message') return `"${(shown.text ?? '').length > 60 ? `${shown.text!.slice(0, 59)}…` : shown.text}"`;
+      const carries = [...(shown.items ?? []).map(({ artifact, version }) => `${artifact} v${version}`), ...(shown.repos ?? [])];
+      return carries.length > 0 ? `the Send for ${carries.join(', ')}` : 'a Send note';
+    })
+    .join(', ');
+
 export function createAgentService(deps: AgentServiceDeps): AgentService {
   const { store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts } = deps;
   const records = createAgentRecords({ store, events, clock });
@@ -159,7 +174,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     endOfTurn,
     overview: (workspace, agent) => freshStart(workspace, agent),
     handOver: (workspace, sender, request) => handover.whenTurnEnded(workspace, sender, request),
-    turnOver: (workspace, agent) => flushHeld(workspace, agent),
+    turnOver: (workspace, agent, stopped) => flushHeld(workspace, agent, stopped),
     async options(workspace, agent) {
       const role = roles.get(agent.role);
       // In an orchestrated workspace an agent started for a task reports back instead of handing over.
@@ -228,19 +243,51 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     return { agent, delivered: await sessions.deliver(workspace, id, message) };
   };
 
-  /** Before, the message, after: all in order, as one message. False if the session could not take it. */
-  const deliverAll = async (workspace: WorkspaceId, id: AgentId, outgoing: Outgoing[]) => {
-    await claims.whilePreparing(id, async () => {
-      for (const out of outgoing) await out.before?.();
-    });
-    if (!(await sessions.deliver(workspace, id, outgoing.map((out) => out.text).join('\n\n')))) return false;
+  /** What was held for an agent and won't go: messages are held again, without a second thread entry; Send groups are released. */
+  const giveBack = async (workspace: WorkspaceId, id: AgentId, held: Outgoing[], inThread: boolean) => {
+    if (held.length === 0) return;
+    const messages = held.filter((out) => out.shown.kind === 'message');
+    for (const out of messages) holds.add(workspace, id, inThread ? { ...out, before: undefined } : out);
+    const groups = held.filter((out) => out.shown.kind !== 'message');
+    for (const out of groups) await out.released?.();
+    const again = messages.length > 0 ? ` ${heldNames(messages)} ${messages.length === 1 ? 'is' : 'are'} held again: Send now or Cancel.` : '';
+    const pending = groups.length > 0 ? ` The answers of ${heldNames(groups)} are pending again.` : '';
+    await records.addError(workspace, id, `What was held did not go.${again}${pending}`);
+  };
+
+  /**
+   * Before, the message, after: all in order, as one message. False if the session could not take it; what was
+   * held then is given back. `extra` is the new message that goes with what was held.
+   */
+  const deliverAll = async (workspace: WorkspaceId, id: AgentId, held: Outgoing[], extra?: Outgoing) => {
+    const outgoing = extra ? [...held, extra] : held;
+    try {
+      await claims.whilePreparing(id, async () => {
+        for (const out of outgoing) await out.before?.();
+      });
+    } catch (error) {
+      await giveBack(workspace, id, held, false).catch(() => undefined);
+      throw error;
+    }
+    if (!(await sessions.deliver(workspace, id, outgoing.map((out) => out.text).join('\n\n')))) {
+      await giveBack(workspace, id, held, true);
+      return false;
+    }
     for (const out of outgoing) await out.after?.();
     return true;
   };
 
-  /** The agent's turn is over: what was held for it goes, unless something claimed it first. Never rejects. */
-  async function flushHeld(workspace: WorkspaceId, id: AgentId) {
-    if (claims.has(id) || !holds.has(workspace, id)) return;
+  /** Agents whose Stop came from Stop and send now: their held messages go when that turn is over. */
+  const sendAfterStop = new Set<AgentId>();
+
+  /**
+   * The agent's turn is over: what was held for it goes, unless something claimed it first, or the user stopped
+   * it with a plain Stop: then it stays held (spec §5.2). Never rejects.
+   */
+  async function flushHeld(workspace: WorkspaceId, id: AgentId, stopped = false) {
+    if (claims.has(id)) return;
+    const asked = sendAfterStop.delete(id);
+    if ((stopped && !asked) || !holds.has(workspace, id)) return;
     claims.add(id);
     try {
       await deliverAll(workspace, id, holds.take(workspace, id));
@@ -293,17 +340,19 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         return 'held';
       }
       claims.add(id);
-      return (await deliverAll(workspace, id, [...holds.take(workspace, id), outgoing])) ? 'sent' : 'failed';
+      return (await deliverAll(workspace, id, holds.take(workspace, id), outgoing)) ? 'sent' : 'failed';
     },
     held: (workspace) => holds.list(workspace),
     async cancelHeld(workspace, id) {
-      holds.cancel(workspace, id);
+      await holds.cancel(workspace, id).released?.();
     },
     async sendNow(workspace, id) {
       await records.findOpen(workspace, id);
-      if (claims.has(id)) return sessions.stop(workspace, id);
-      await flushHeld(workspace, id);
+      if (!claims.has(id)) return flushHeld(workspace, id);
+      sendAfterStop.add(id);
+      await sessions.stop(workspace, id);
     },
+    busy: (workspace, id) => claims.has(id) || holds.has(workspace, id),
     async reserve(workspace, wanted) {
       claims.claimAll(await Promise.all(wanted.map((id) => records.findOpen(workspace, id))));
     },
@@ -315,7 +364,13 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     async close(workspace, id) {
       await records.findOpen(workspace, id);
       sessions.close(id);
-      holds.drop(workspace, id);
+      sendAfterStop.delete(id);
+      const dropped = holds.drop(workspace, id);
+      if (dropped.length > 0) {
+        for (const out of dropped) await out.released?.();
+        const groups = dropped.some((out) => out.shown.kind !== 'message') ? ' Held answers are pending again.' : '';
+        await records.addError(workspace, id, `Closed with ${heldNames(dropped)} still held, so ${dropped.length === 1 ? 'it' : 'they'} never went.${groups}`);
+      }
       await permissions.expireAll(workspace, id);
       await records.patch(workspace, id, { closed: true, status: 'idle' });
       events.emit({ type: 'agent.closed', workspace, agent: id });
@@ -342,7 +397,6 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await records.patch(workspace, id, { sessionId: undefined });
     },
     async pause(workspace) {
-      holds.drop(workspace);
       for (const agent of (await store.getWorkspace(workspace))?.agents ?? []) {
         sessions.close(agent.id);
         const expired = await permissions.expireAll(workspace, agent.id);

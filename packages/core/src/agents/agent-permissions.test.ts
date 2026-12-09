@@ -67,7 +67,11 @@ describe('permission requests', () => {
     session.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
     await settle();
     expect((await state()).workspace.permissions[0]!.status).toBe('expired');
-    // The turn is over, so what was held goes.
+    // Stop means stop: what was held stays held until Send now.
+    expect(session.received.at(-1)).not.toBe('hello');
+    expect(await status()).toBe('idle');
+    expect((await state()).held).toMatchObject([{ agent, text: 'hello' }]);
+    await harness.services.agents.sendNow(ws, agent);
     expect(session.received.at(-1)).toBe('hello');
     expect(await status()).toBe('running');
   });

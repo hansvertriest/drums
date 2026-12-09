@@ -12,7 +12,7 @@ const text = computed(() => {
 </script>
 
 <template>
-  <div class="held">
+  <div class="held" title="Held until its agent's turn ends, or until you press Send now. Lost if drums restarts.">
     <span class="tag">Held</span><span class="what">{{ text }}</span>
   </div>
 </template>

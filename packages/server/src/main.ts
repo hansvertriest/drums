@@ -80,6 +80,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     ...(config.orchestration.ceilings ? { ceilings: config.orchestration.ceilings } : {}),
   });
   await services.agents.recover();
+  await services.feedback.recover();
   await services.orchestrator.recover();
 
   const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services }, { webRoot, host, allowedHosts: config.allowedHosts });

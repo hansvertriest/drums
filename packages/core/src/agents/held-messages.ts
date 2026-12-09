@@ -13,6 +13,8 @@ export interface Outgoing {
   before?(): Promise<void>;
   /** Once the agent took it, such as marking answers sent. */
   after?(): Promise<void>;
+  /** It won't go after all (cancelled, dropped, or its delivery failed), such as making its answers pending again. Never rejects. */
+  released?(): Promise<void>;
 }
 
 interface Entry {
@@ -53,16 +55,20 @@ export function createHeldMessages({ events, clock }: { events: EventBus; clock:
       keep(workspace, entries.filter((entry) => entry.held.agent !== agent));
       return taken.map((entry) => entry.outgoing);
     },
-    cancel(workspace: WorkspaceId, id: string) {
+    /** No longer held: what it was, to release. */
+    cancel(workspace: WorkspaceId, id: string): Outgoing {
       const entries = byWorkspace.get(workspace) ?? [];
-      if (!entries.some((entry) => entry.held.id === id)) throw new NotFoundError(`Nothing held as ${id}: it may have gone out already.`);
-      keep(workspace, entries.filter((entry) => entry.held.id !== id));
+      const found = entries.find((entry) => entry.held.id === id);
+      if (!found) throw new NotFoundError(`Nothing held as ${id}: it may have gone out already.`);
+      keep(workspace, entries.filter((entry) => entry !== found));
+      return found.outgoing;
     },
-    /** For a closed agent or a paused workspace. */
-    drop(workspace: WorkspaceId, agent?: AgentId) {
+    /** For a closed agent: what was held for it, no longer held, to report and release. */
+    drop(workspace: WorkspaceId, agent: AgentId): Outgoing[] {
       const entries = byWorkspace.get(workspace) ?? [];
-      const left = agent === undefined ? [] : entries.filter((entry) => entry.held.agent !== agent);
-      if (left.length !== entries.length) keep(workspace, left);
+      const dropped = entries.filter((entry) => entry.held.agent === agent);
+      if (dropped.length > 0) keep(workspace, entries.filter((entry) => entry.held.agent !== agent));
+      return dropped.map((entry) => entry.outgoing);
     },
   };
 }

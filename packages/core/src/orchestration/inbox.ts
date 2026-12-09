@@ -32,6 +32,8 @@ export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>
     },
     /** The agent stopped: what waited for it goes now. */
     flush,
+    /** The agent is closed: nothing waits for it any more. */
+    forget: (workspace: WorkspaceId, agent: AgentId) => void pending.delete(key(workspace, agent)),
     pendingFor: (workspace: WorkspaceId, agent: AgentId) => [...(pending.get(key(workspace, agent))?.updates ?? [])],
     /** The hold is lifted: everything that waited in this workspace goes. */
     async flushWorkspace(workspace: WorkspaceId) {

@@ -12,6 +12,8 @@ export interface AgentRunner {
   deliver(workspace: WorkspaceId, agent: AgentId, text: string): Promise<Delivery>;
   find(workspace: WorkspaceId, agent: AgentId): Promise<Agent | undefined>;
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /** It runs, or something is held for it: closing it now would lose that. */
+  busy(workspace: WorkspaceId, agent: AgentId): boolean;
   reportError(workspace: WorkspaceId, agent: AgentId, text: string): Promise<void>;
   /** Ends the agent's session; its next message opens a fresh one, with the overview and its briefing. */
   resetSession(workspace: WorkspaceId, agent: AgentId): Promise<void>;
@@ -38,6 +40,7 @@ export function createAgentRunner(agents: AgentService, store: Pick<WorkspaceSto
     },
     find: async (workspace, agent) => (await store.getWorkspace(workspace))?.agents.find((a) => a.id === agent),
     close: (workspace, agent) => agents.close(workspace, agent),
+    busy: (workspace, agent) => agents.busy(workspace, agent),
     reportError: (workspace, agent, text) => agents.reportError(workspace, agent, text),
     resetSession: (workspace, agent) => agents.restartSession(workspace, agent),
     limitCalls: (workspace, agent, calls) => agents.limitCalls(workspace, agent, calls),
