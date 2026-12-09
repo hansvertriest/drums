@@ -20,21 +20,24 @@ export function useHistoryBack(): void {
   const depth = computed(() => sheet.layers.length + (node.orchestrator.value && tasks.selectedId !== undefined ? 1 : 0));
   /** Entries this page pushed for the current workspace. */
   let pushed = 0;
-  let workspace = workspaces.currentId;
   /** A `history.go` of our own is on its way: its popstate is no step. */
   let ignoring = false;
   /** Stepping back for a popstate: its entry is already gone. */
   let popping = false;
 
+  // Another workspace, the first one included, starts afresh: the sheet and the task it resets
+  // when its state arrives are no step back. Read here, not at setup, when none is loaded yet.
+  watch(
+    () => workspaces.currentId,
+    () => {
+      pushed = 0;
+    },
+    { flush: 'sync' },
+  );
+
   watch(
     depth,
     (now, before) => {
-      // Another workspace resets the sheet and the task: that is no step back.
-      if (workspaces.currentId !== workspace) {
-        workspace = workspaces.currentId;
-        pushed = 0;
-        return;
-      }
       if (popping) return;
       if (now > before) {
         for (let step = before; step < now; step++) history.pushState({ drums: step + 1 }, '');
