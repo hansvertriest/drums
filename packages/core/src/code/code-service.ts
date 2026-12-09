@@ -1,7 +1,7 @@
 import type { MapState, ProjectList, Workspace, WorkspaceId, WorkspaceRepo } from '@drums/protocol';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { BranchChanges, Git } from '../ports/git.js';
-import type { CodeModel } from '../ports/code-model.js';
+import type { CodeModel, ModelCheck } from '../ports/code-model.js';
 import type { CodeReview, ImpactResult, MapSource, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
 import type { Projects } from '../ports/projects.js';
@@ -34,6 +34,8 @@ export interface CodeService {
   models(workspace: WorkspaceId): Promise<Array<{ repo: string; model: CodeModel }>>;
   /** The repos whose code tags at least one mechanic or entity (D2): the work there is model-aware. */
   modelAware(workspace: WorkspaceId): Promise<string[]>;
+  /** `dyffle model check` per repo whose check found something; a repo whose session can't run is left out. */
+  modelChecks(workspace: WorkspaceId): Promise<Array<{ repo: string; check: ModelCheck }>>;
   /** Whether any repo's worktree has uncommitted changes. Needs no running session. */
   uncommitted(workspace: WorkspaceId): Promise<boolean>;
   mapState(workspace: WorkspaceId): Promise<MapState>;
@@ -179,6 +181,19 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       return { found: true, text: hits.map(({ repo, markdown }) => `# ${repo}\n\n${markdown}`).join('\n\n') };
     },
     models,
+    async modelChecks(id) {
+      const { repos } = await load(id);
+      const checks = await Promise.all(
+        repos.map(async (repo) => ({
+          repo: repo.name,
+          check: await sessions
+            .session(id, repo)
+            .then((session) => session.modelCheck())
+            .catch(() => undefined),
+        })),
+      );
+      return checks.flatMap(({ repo, check }) => (check && check.problems.length > 0 ? [{ repo, check }] : []));
+    },
     async modelAware(id) {
       return (await models(id)).filter(({ model }) => isModelAware(model)).map(({ repo }) => repo);
     },

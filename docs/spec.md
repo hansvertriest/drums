@@ -259,9 +259,10 @@ Prompts are followed most of the time, not always, so the app checks when a turn
 
 - **Uncommitted changes:** for a role that works on repos, if any worktree has uncommitted changes, the agent gets one short system message telling it to commit. drums never commits for it.
 - **An artifact file written without `artifact_update`:** the same nudge.
+- **Errors in the model check (Q6):** for a role that works on repos, drums runs dyffle's `modelCheck(model, design)` on each repo through the `CodeReview` port (`modelCheck()`). Errors (`conflict`: two homes for one id, or one id as both kinds; `several-ids`: two ids on one declaration) nudge the agent with the problem lines, at most ten. Warnings never nudge: `unknown-id` and `planned-dependency` are fine while the missing piece lands later. It doesn't block, and drums never changes tags itself.
 - **Counting:** each nudge is counted per role. Frequent nudges mean the role prompt or the tool description needs fixing.
 
-Implement these as one `TurnCheck` registry in `core/agents`, so new checks are one file each.
+Implement these as one `TurnCheck` registry in `core/agents`, so new checks are one file each. A check's `detect` may return lines that go under its nudge, to say what exactly.
 
 ### 4.4 Picking roles
 
