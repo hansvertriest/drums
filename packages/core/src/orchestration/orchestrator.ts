@@ -16,7 +16,7 @@ import type { Timers } from '../ports/timers.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
-import { gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskUpdate, WRAP_UP } from './task-messages.js';
+import { designLines, gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskUpdate, WRAP_UP, type DesignPending } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -61,6 +61,20 @@ export interface OrchestratorDeps {
   taskUsage(workspace: WorkspaceId): Promise<TaskUsage[]>;
   /** The context size, in tokens, past which an orchestrating agent's session starts fresh after its turn. */
   rolloverTokens: number;
+  /** The design files drums keeps for the workspace's repos (spec §7). */
+  designs: {
+    /** Each repo with a design file, by its ids not built yet. */
+    pending(workspace: WorkspaceId): Promise<DesignPending[]>;
+    /** Removes them all (Q11). */
+    remove(workspace: WorkspaceId): Promise<void>;
+  };
+}
+
+/** What finish_job answers: the retrospective data, and what the design still planned or differed in when it was removed. */
+export interface FinishedJob {
+  retrospective: Retrospective;
+  /** Repos whose removed design had ids still planned or differing. */
+  unbuilt: DesignPending[];
 }
 
 /** About how big the context was in a turn: the tokens each model call read, on average over its calls. */
@@ -73,7 +87,7 @@ export type Orchestrator = ReturnType<typeof createOrchestrator>;
  * question. Tasks queue for a free slot. It drives agents only through `AgentRunner`, and learns what they
  * do only from events.
  */
-export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, strategyOf, retrospective, markFinished, rolloverTokens }: OrchestratorDeps) {
+export function createOrchestrator({ tasks, runner, posts, roles, events, decisions, guards, timers, clock, workspaceIds, maxParallel, ceilings, taskUsage, strategyOf, retrospective, markFinished, rolloverTokens, designs }: OrchestratorDeps) {
   const limitPause = createLimitPause({
     tasks,
     runner,
@@ -264,7 +278,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     async proposePlan(workspace: WorkspaceId, by: AgentId, steps: ReadonlyArray<{ title: string; role: RoleId }>): Promise<void> {
       const unknown = steps.find((step) => !roles.has(step.role) || roles.get(step.role).orchestrates);
       if (unknown) throw new InvalidError(`Unknown role: ${unknown.role}.`);
-      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name), gate: { kind: 'plan', steps: steps.map(({ title, role }) => ({ title, role })) } });
+      const design = await designs.pending(workspace).catch(() => []);
+      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name, design), gate: { kind: 'plan', steps: steps.map(({ title, role }) => ({ title, role })) } });
     },
     /** The user answered a gate row: the agent hears it, and an approved delegation is queued. */
     async gateAnswered(workspace: WorkspaceId, row: PermissionRequest, decision: PermissionDecision): Promise<void> {
@@ -353,13 +368,19 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const strategy = found && orchestrates(found.role) ? await strategyOf(workspace) : undefined;
       return strategy ? strategyBlock(strategy, await guards.settings(workspace)) : '';
     },
-    /** The orchestrator says the job is done. Refused while any task is open; on success, the retrospective data to write up. */
-    async finishJob(workspace: WorkspaceId, by: AgentId, summary: string): Promise<Retrospective> {
+    /**
+     * The orchestrator says the job is done. Refused while any task is open. The design files go (Q11): the tags
+     * are the model from then on. What was still planned or differs doesn't stop it (D6), but the note says so.
+     */
+    async finishJob(workspace: WorkspaceId, by: AgentId, summary: string): Promise<FinishedJob> {
       const open = (await tasks.list(workspace)).filter((task) => !isFinal(task.status));
       if (open.length > 0) throw new ConflictError(`Tasks are still open (${open.map((task) => `${task.id} ${task.status}`).join(', ')}). Finish or cancel them first.`);
-      await posts.add(workspace, by, { kind: 'note', title: 'Job finished', message: summary });
+      const unbuilt = (await designs.pending(workspace).catch(() => [])).filter(({ planned, differs }) => planned.length + differs.length > 0);
+      await designs.remove(workspace);
+      const left = unbuilt.length > 0 ? `\n\nStill planned or differing when the design was removed:\n${designLines(unbuilt).join('\n')}` : '';
+      await posts.add(workspace, by, { kind: 'note', title: 'Job finished', message: `${summary}${left}` });
       await markFinished(workspace);
-      return retrospective(workspace);
+      return { retrospective: await retrospective(workspace), unbuilt };
     },
     /** The user asked for a retrospective, finished or not: the orchestrator gets the data and writes it up. */
     async requestRetrospective(workspace: WorkspaceId): Promise<void> {

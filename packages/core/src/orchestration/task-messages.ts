@@ -29,9 +29,25 @@ export const taskAnswer = (task: Task, from: string, text: string) =>
 ${text}
 </drums-task-answer>`;
 
-/** A plan as the user reads it in its row. */
-export const planText = (steps: ReadonlyArray<{ title: string; role: RoleId }>, nameOf: (role: RoleId) => string) =>
-  steps.map((step, i) => `${i + 1}. ${step.title} (${nameOf(step.role)})`).join('\n');
+/** A repo's design, by the ids its code doesn't match yet. */
+export interface DesignPending {
+  repo: string;
+  planned: string[];
+  differs: string[];
+}
+
+/** One line per repo: `api: planned a, b; differs c`, or that all of it is built. */
+export const designLines = (designs: readonly DesignPending[]) =>
+  designs.map(({ repo, planned, differs }) => {
+    const parts = [...(planned.length > 0 ? [`planned ${planned.join(', ')}`] : []), ...(differs.length > 0 ? [`differs ${differs.join(', ')}`] : [])];
+    return `- ${repo}: ${parts.length > 0 ? parts.join('; ') : 'all built'}`;
+  });
+
+/** A plan as the user reads it in its row. With a design, it names it (Q3): approving the plan approves the design. */
+export const planText = (steps: ReadonlyArray<{ title: string; role: RoleId }>, nameOf: (role: RoleId) => string, designs: readonly DesignPending[] = []) => {
+  const plan = steps.map((step, i) => `${i + 1}. ${step.title} (${nameOf(step.role)})`).join('\n');
+  return designs.length > 0 ? `${plan}\n\nDesign (approving this plan approves it):\n${designLines(designs).join('\n')}` : plan;
+};
 
 /** What the agent hears when the user answered one of its gates. */
 export function gateAnswer(row: PermissionRequest, decision: PermissionDecision, task?: Task): string {

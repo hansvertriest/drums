@@ -3,6 +3,7 @@ import type { TurnCheckRegistry } from './agents/turn-checks/registry.js';
 import { createArtifactService, type ArtifactService } from './artifacts/artifact-service.js';
 import type { ArtifactKindRegistry } from './artifacts/registry.js';
 import { createCodeService, type CodeService } from './code/code-service.js';
+import { EMPTY_MODEL, unbuiltIds } from './code/model.js';
 import { createCodeSessions } from './code/code-sessions.js';
 import { createSessionKeeper } from './code/session-keeper.js';
 import type { EventBus } from './events/event-bus.js';
@@ -134,7 +135,13 @@ export function createServices(deps: ServiceDeps): Services {
     const version = await strategies.version(pinned.id, pinned.version).catch(() => undefined);
     return version && { id: pinned.id, version: version.version, name: version.name, playbook: version.playbook, settings: version.settings };
   };
-  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES, strategyOf, maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL });
+  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES, strategyOf,
+    maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL,
+    designWrittenAt: async (workspace) => {
+      const times = (await code.designs(workspace)).map(({ writtenAt }) => writtenAt.getTime());
+      return times.length > 0 ? new Date(Math.max(...times)) : undefined;
+    },
+  });
   const orchestrator = createOrchestrator({
     tasks,
     runner,
@@ -153,6 +160,15 @@ export function createServices(deps: ServiceDeps): Services {
     retrospective: (workspace) => tracking.retrospective(workspace),
     markFinished: async (workspace) => void (await store.updateWorkspace(workspace, (w) => ({ ...w, finishedAt: clock.now().toISOString() }))),
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
+    designs: {
+      async pending(workspace) {
+        const kept = await code.designs(workspace);
+        if (kept.length === 0) return [];
+        const models = await code.models(workspace);
+        return kept.map(({ repo }) => ({ repo, ...unbuiltIds(models.find((entry) => entry.repo === repo)?.model ?? EMPTY_MODEL) }));
+      },
+      remove: async (workspace) => void (await code.removeDesigns(workspace)),
+    },
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
   const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions, designFiles: deps.designFiles });

@@ -22,7 +22,8 @@ export interface ToolServices {
     /** Undefined when the user must OK it first. */
     delegate(workspace: WorkspaceId, by: AgentId, request: { role: RoleId; title: string; instruction: string; size?: 'S' | 'M' | 'L' | undefined; kind?: TaskKind | undefined }): Promise<Task | undefined>;
     proposePlan(workspace: WorkspaceId, by: AgentId, steps: ReadonlyArray<{ title: string; role: RoleId }>): Promise<void>;
-    finishJob(workspace: WorkspaceId, by: AgentId, summary: string): Promise<Retrospective>;
+    /** `unbuilt`: per repo, the design ids still planned or differing when its design file was removed. */
+    finishJob(workspace: WorkspaceId, by: AgentId, summary: string): Promise<{ retrospective: Retrospective; unbuilt: Array<{ repo: string; planned: string[]; differs: string[] }> }>;
     report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void>;
     answer(workspace: WorkspaceId, by: AgentId, task: TaskId, text: string): Promise<Task>;
     retry(workspace: WorkspaceId, by: AgentId, task: TaskId, instruction?: string): Promise<Task>;

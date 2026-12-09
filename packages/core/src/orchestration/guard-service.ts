@@ -24,7 +24,13 @@ export interface GuardDeps {
   strategyOf(workspace: WorkspaceId): Promise<PinnedStrategy | undefined>;
   /** Config: how many tasks run at once when the strategy doesn't say. */
   maxParallel: number;
+  /** When a repo's design file was last written, the latest over the workspace's repos; undefined without one (Q3). */
+  designWrittenAt(workspace: WorkspaceId): Promise<Date | undefined>;
 }
+
+/** Why a build waits for the plan again after the design changed. */
+export const DESIGN_AFTER_PLAN =
+  'The design was written after the plan the user approved was proposed, so they have not approved this design yet. Call propose_plan again, end your turn, and delegate the build once it is approved.';
 
 export type Guards = ReturnType<typeof createGuards>;
 
@@ -32,7 +38,7 @@ export type Guards = ReturnType<typeof createGuards>;
  * What keeps a hands-off workspace safe: the budget, the retry limit, and the approvals the autonomy level asks for.
  * Pure checks live in `guards.ts`; this applies them to a workspace and tells the orchestrator's agent when one stops it.
  */
-export function createGuards({ workspaces, runner, roles, metrics, maxRetries, strategyOf, maxParallel }: GuardDeps) {
+export function createGuards({ workspaces, runner, roles, metrics, maxRetries, strategyOf, maxParallel, designWrittenAt }: GuardDeps) {
   /** Budget stops the user was told about, by workspace and lift, so they hear it once. */
   const told = new Set<string>();
 
@@ -92,6 +98,11 @@ export function createGuards({ workspaces, runner, roles, metrics, maxRetries, s
       if (autonomy === 1 && found.heldForYou) throw new ConflictError(`${STOP_AFTER_RESULT} End your turn now.`);
       const plan = approvedPlan(found, by);
       if (autonomy <= 2 && !plan) throw new ConflictError('The user approves plans in this workspace: call propose_plan, end your turn, and delegate once it is approved.');
+      // Q3: approving the plan approves the design, so a build needs a plan proposed after the design was last written.
+      if (autonomy <= 2 && plan && roles.get(role).needsRepo) {
+        const written = await designWrittenAt(workspace);
+        if (written && Date.parse(plan.at) < written.getTime()) throw new ConflictError(DESIGN_AFTER_PLAN);
+      }
       return { gate: autonomy === 1 && roles.get(role).handoverNeedsOk === true, ...(plan ? { plan: plan.id } : {}) };
     },
     /** Before a retry: a chain of retries stops at the limit, and the user is asked. */
