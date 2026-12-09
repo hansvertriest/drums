@@ -29,4 +29,8 @@ export interface RoleDefinition {
   orchestrates?: boolean;
   /** What a task delegated to this role is, unless the orchestrator says otherwise. */
   defaultTaskKind?: TaskKind;
+  /** Writes dyffle designs: its overview lists each repo's design path (spec §7). */
+  writesDesigns?: boolean;
+  /** Its own rules for a model-aware repo, after the shared ones in the overview's "working in the model" (D3). */
+  modelRules?: readonly string[];
 }

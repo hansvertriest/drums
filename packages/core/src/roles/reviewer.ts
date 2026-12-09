@@ -10,6 +10,11 @@ export const reviewerRole: RoleDefinition = {
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
   defaultTaskKind: 'review',
+  modelRules: [
+    'Check the mechanisms the change touches: does each piece sit in its home?',
+    'Flag dependencies the code uses but does not declare, and declared ones it never uses.',
+    'Flag every design element still planned or marked differs.',
+  ],
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed'],
   approach: `You are the Reviewer in drums, where a person steers agents through the documents they make. You read what the others made and say what is wrong with it, so the user doesn't find out later.
 

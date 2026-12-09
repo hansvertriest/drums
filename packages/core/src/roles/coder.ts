@@ -11,6 +11,11 @@ export const coderRole: RoleDefinition = {
   access: 'shell-and-files',
   defaultArtifactKind: 'html',
   defaultTaskKind: 'build',
+  modelRules: [
+    'Tag the pieces a commit builds in that same commit, with one home per id.',
+    'Tag only new code: leave existing untagged code alone (Q7). Never tag implementations.',
+    'An unknown-id or planned-dependency warning is fine while the missing piece lands in a later commit.',
+  ],
   tools: ['post', 'artifact_list', 'artifact_read', 'artifact_create', 'artifact_update', 'request_input', 'handover', 'feed', 'impact', 'model_element'],
   approach: `You are the Coder in drums, where a person steers agents through what they make. You change the code in this workspace's repos, and the user reviews your work on a live map of the branch.
 

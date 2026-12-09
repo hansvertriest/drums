@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
+import type { CodeModel } from '../ports/code-model.js';
 
 const repos = [
   { name: 'api', base: 'main' },
@@ -214,7 +215,7 @@ describe('the model', () => {
 
   it('leaves the overview alone when nothing is tagged', async () => {
     const { harness } = await codeWorkspace();
-    expect(harness.backend.last().received[0]).not.toMatch(/model/);
+    expect(harness.backend.last().received[0]).not.toMatch(/model of|working in the model/);
   });
 
   it('names the mechanism that owns each symbol impact mentions', async () => {
@@ -246,6 +247,48 @@ describe('the model', () => {
     expect(elsewhere.text).toMatch(/^No mechanic or entity "paging" in web\./);
     const noRepo = await harness.backend.last().tool('model_element', { repo: 'nope', id: 'paging' });
     expect(noRepo).toEqual({ text: 'No repo nope. The repos are: api, web.', isError: true });
+  });
+});
+
+const PLANNED_ONLY = {
+  mechanisms: [{ ...MODEL.mechanisms[0]!, symbols: [], files: [], uses: [], design: { status: 'planned' as const } }],
+  entities: [],
+  warnings: [],
+  design: { counts: { planned: 1, built: 0, differs: 0, untracked: 0 }, rules: [], openQuestions: [] },
+};
+
+async function agentOf(role: string, models: Record<string, CodeModel> = {}) {
+  const harness = createHarness();
+  const { ws } = await codeWorkspace(harness);
+  for (const [repo, model] of Object.entries(models)) harness.code.state.models.set(`/workspaces/${ws}/${repo}`, model);
+  harness.picker.answer = async () => [{ role, instruction: 'Go' }];
+  await harness.services.agents.add(ws, 'go');
+  return { ws, first: harness.backend.last().received[0]! };
+}
+
+describe('role rules in the model', () => {
+  it("adds the reader's role rules after the shared ones", async () => {
+    const coder = await agentOf('coder', { api: MODEL });
+    expect(coder.first).toMatch(/no more, no less\.\n {4}- Tag the pieces a commit builds/);
+    expect(coder.first).toMatch(/Never tag implementations/);
+    const reviewer = await agentOf('reviewer', { api: MODEL });
+    expect(reviewer.first).toMatch(/Flag every design element still planned or marked differs/);
+    expect(reviewer.first).not.toMatch(/Tag the pieces/);
+  });
+
+  it('gives them for a repo that only has a design, and not without a model or design', async () => {
+    expect((await agentOf('coder', { api: PLANNED_ONLY })).first).toMatch(/model of api\/[\s\S]*design: 1 planned[\s\S]*Tag the pieces a commit builds/);
+    expect((await agentOf('coder')).first).not.toMatch(/Tag the pieces/);
+  });
+});
+
+describe('the designs section', () => {
+  it("lists each repo's design path for a role that writes designs, and for no other", async () => {
+    const { ws, first } = await agentOf('architect');
+    expect(first).toMatch(/designs \(write each repo's dyffle\.design\.json here, never in a worktree\):/);
+    expect(first).toContain(`- api/: /workspaces/${ws}/designs/api.dyffle.design.json`);
+    expect(first).toContain(`- web/: /workspaces/${ws}/designs/web.dyffle.design.json`);
+    expect((await agentOf('coder')).first).not.toMatch(/designs \(/);
   });
 });
 

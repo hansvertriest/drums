@@ -34,6 +34,8 @@ export interface CodeService {
   models(workspace: WorkspaceId): Promise<Array<{ repo: string; model: CodeModel }>>;
   /** The repos whose code tags at least one mechanic or entity (D2): the work there is model-aware. */
   modelAware(workspace: WorkspaceId): Promise<string[]>;
+  /** Where the repo's design file goes: in the workspace folder, never in the worktree (spec §7). */
+  design(workspace: WorkspaceId, repo: string): string;
   /** `dyffle model check` per repo whose check found something; a repo whose session can't run is left out. */
   modelChecks(workspace: WorkspaceId): Promise<Array<{ repo: string; check: ModelCheck }>>;
   /** Whether any repo's worktree has uncommitted changes. Needs no running session. */
@@ -181,6 +183,7 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       return { found: true, text: hits.map(({ repo, markdown }) => `# ${repo}\n\n${markdown}`).join('\n\n') };
     },
     models,
+    design: (id, repo) => sessions.design(id, repo),
     async modelChecks(id) {
       const { repos } = await load(id);
       const checks = await Promise.all(

@@ -26,15 +26,22 @@ export interface OverviewData {
   posts: FeedEntry[];
   /** On code: the branch and how far it got. */
   code?: { branch: string; repos: Array<{ name: string; base: string; files: number; additions: number; deletions: number; model?: CodeModel }> };
+  /** The reader's role rules, after the shared ones in "working in the model". */
+  modelRules?: readonly string[];
+  /** For a reader that writes designs: where each repo's design goes. */
+  designs?: Array<{ repo: string; path: string }>;
 }
 
 const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
 const section = (title: string, lines: string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
 
-/** Q8 and D3: a line per id of each model-aware repo, then the rules once. Nothing for untagged repos. */
-function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>): string[] {
-  const aware = repos.flatMap(({ name, model }) => (model && isModelAware(model) ? [{ name, model }] : []));
+/**
+ * Q8 and D3: a line per id of each repo that is model-aware or has a design, then the rules once, the
+ * reader's role rules last. Nothing for a repo with neither.
+ */
+function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>, roleRules: readonly string[]): string[] {
+  const aware = repos.flatMap(({ name, model }) => (model && (isModelAware(model) || model.design) ? [{ name, model }] : []));
   if (aware.length === 0) return [];
   return [
     ...aware.flatMap(({ name, model }) =>
@@ -43,12 +50,12 @@ function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>
         ...(model.design ? [designCounts(model.design)] : []),
       ]),
     ),
-    ...section('working in the model', MODEL_RULES),
+    ...section('working in the model', [...MODEL_RULES, ...roleRules]),
   ];
 }
 
 /** Spec §4.2: pointers, not content. Agents fetch the detail with their tools. Everything here was typed by someone else. */
-export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code }: OverviewData): string {
+export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code, modelRules = [], designs = [] }: OverviewData): string {
   const nameOf = (id: AgentId) => escapeXml(agents.find((agent) => agent.id === id)?.name ?? id);
   const others = agents.filter((agent) => agent.id !== reader?.id && !agent.closed);
   return [
@@ -62,7 +69,11 @@ export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'h
         ({ name, base, files, additions, deletions }) => `${escapeXml(name)}/, from ${escapeXml(base)}: ${files} files changed, +${additions} -${deletions}`,
       ),
     ),
-    ...modelSections(code?.repos ?? []),
+    ...modelSections(code?.repos ?? [], modelRules),
+    ...section(
+      'designs (write each repo\'s dyffle.design.json here, never in a worktree)',
+      designs.map(({ repo, path }) => `${escapeXml(repo)}/: ${escapeXml(path)}`),
+    ),
     ...section('other agents', others.map((agent) => `${escapeXml(agent.name)} (${escapeXml(agent.role)}), ${agent.status}`)),
     ...section(rolesFor === 'delegate' ? 'roles you can delegate to' : 'roles you can hand over to', roles.map(({ id, summary }) => `${escapeXml(id)}: ${escapeXml(summary)}`)),
     ...section(
@@ -88,7 +99,7 @@ export interface OverviewDeps {
   artifacts: ArtifactService;
   posts: PostService;
   roles: Pick<RoleRegistry, 'list' | 'get'>;
-  code(): Pick<CodeService, 'mapState' | 'models'>;
+  code(): Pick<CodeService, 'mapState' | 'models' | 'design'>;
 }
 
 /** The overview as it stands now, for the agent `reader`, or for the role picker if there is no agent yet. */
@@ -104,9 +115,13 @@ export async function workspaceOverview({ store, artifacts, posts, roles, code }
   const orchestrated = workspace.mode === 'orchestrated';
   const delegates = orchestrated && self !== undefined && roles.get(self.role).orchestrates === true;
   const readerRoles = orchestrated && !delegates ? {} : { roles: usable, rolesFor: delegates ? ('delegate' as const) : ('handover' as const) };
+  const role = self ? roles.get(self.role) : undefined;
+  const designs = role?.writesDesigns && map ? map.repos.map(({ name }) => ({ repo: name, path: code().design(id, name) })) : [];
   return formatOverview({
     goal: workspace.goal,
     ...(self ? { reader: self, ...readerRoles } : {}),
+    ...(role?.modelRules ? { modelRules: role.modelRules } : {}),
+    designs,
     agents: workspace.agents,
     artifacts: artifactViews.filter((artifact) => !artifact.archived),
     posts: feed.posts.slice(-RECENT_POSTS),

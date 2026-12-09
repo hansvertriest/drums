@@ -348,4 +348,14 @@ describe('isWorkspaceEdit', () => {
       rmSync(outside, { recursive: true, force: true });
     }
   });
+
+  it("lets the Architect write a design in the workspace's designs folder, without asking", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'drums-edit-')));
+    try {
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') })).toBe(true);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: 'designs/api.dyffle.design.json' })).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

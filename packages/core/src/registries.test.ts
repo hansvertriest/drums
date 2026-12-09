@@ -29,10 +29,13 @@ describe('built-in registries', () => {
   /** The roles that work side by side in a peer workspace, and are delegated to in an orchestrated one. */
   const peers = () => createRoleRegistry().list().filter((role) => !role.orchestrates);
 
-  it('hold the roles, all with a shell, and only the one that needs a repo asks for impact', () => {
+  it('hold the roles, all with a shell; only the Coder needs a repo, and only it and the Architect read the model', () => {
     const registry = createRoleRegistry();
-    expect(registry.list().map((role) => role.id)).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer', 'orchestrator']);
-    const [coders, others] = [peers().filter((role) => role.needsRepo), peers().filter((role) => !role.needsRepo)];
+    expect(registry.list().map((role) => role.id)).toEqual(['scoper', 'researcher', 'designer', 'architect', 'coder', 'reviewer', 'orchestrator']);
+    const [coders, others] = [peers().filter((role) => role.needsRepo), peers().filter((role) => !role.needsRepo && !role.writesDesigns)];
+    const architects = peers().filter((role) => role.writesDesigns);
+    expect(architects.map((role) => role.id)).toEqual(['architect']);
+    expect(architects[0]!.tools).toEqual(expect.arrayContaining(['impact', 'model_element']));
     expect(coders.map((role) => role.id)).toEqual(['coder']);
     expect(registry.list().every((role) => role.access === 'shell-and-files')).toBe(true);
     expect(coders[0]!.tools).toEqual(expect.arrayContaining(['impact']));
