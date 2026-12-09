@@ -183,7 +183,12 @@ const onAnswers = (next: Answer[]) => {
   font-size: 12.5px;
 }
 .version {
+  /* On a phone the bar can't hold title, version and actions at full width: the version line gives way first. */
+  flex: 0 1 auto;
+  min-width: 52px;
+  overflow: hidden;
   font-family: var(--mono);
+  text-overflow: ellipsis;
 }
 .version:hover,
 .action:hover {
@@ -191,6 +196,7 @@ const onAnswers = (next: Answer[]) => {
   color: var(--ink);
 }
 .actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;

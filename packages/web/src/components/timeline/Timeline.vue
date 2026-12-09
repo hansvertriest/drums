@@ -138,6 +138,8 @@ watch(size, () => {
 .spine,
 .nodes {
   display: grid;
+  /* One track that may shrink below its content: an auto track grows to the widest log line and cuts it off on phones. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   max-width: 860px;
   margin: 0 auto;
