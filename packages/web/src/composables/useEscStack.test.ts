@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
 import RecipientMenu from '../components/shared/RecipientMenu.vue';
 import { useArtifacts } from '../stores/artifacts';
+import { useAgents } from '../stores/agents';
 import { useMap } from '../stores/map';
+import { useOrchestration } from '../stores/orchestration';
+import { useTasks } from '../stores/tasks';
 import { useSheet } from '../stores/sheet';
 import { isTyping, useEscStack } from './useEscStack';
 
@@ -127,6 +130,26 @@ describe('useEscStack', () => {
 
     press('Escape', document.body);
     expect(sheet.isOpen).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('closes an open task node after the sheet, as its last step', () => {
+    useOrchestration().load('w1', { mode: 'orchestrated' });
+    useAgents().load([
+      { id: 'o', role: 'orchestrator', name: 'Orchestrator', status: 'idle' },
+      { id: 'd', role: 'designer', name: 'Designer', status: 'running', task: 't1' },
+    ]);
+    const tasks = useTasks();
+    tasks.load([{ id: 't1', by: 'o', title: 'Design', role: 'designer', instruction: 'x', status: 'running', agent: 'd', createdAt: '2026-01-01T10:00:00.000Z' }]);
+    tasks.selectedId = 't1';
+    const wrapper = mount(Host, { attachTo: document.body });
+    sheet.openArtifact('a1');
+    press('Escape');
+    expect(sheet.isOpen).toBe(false);
+    expect(tasks.selectedId).toBe('t1');
+    expect(press('Escape').defaultPrevented).toBe(true);
+    expect(tasks.selectedId).toBeUndefined();
+    expect(press('Escape').defaultPrevented).toBe(false);
     wrapper.unmount();
   });
 
