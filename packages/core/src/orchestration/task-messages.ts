@@ -32,24 +32,35 @@ ${text}
 /** A repo's design, by the ids its code doesn't match yet. */
 export interface DesignPending {
   repo: string;
+  /** The design file, so the user can read what they approve. */
+  path: string;
   planned: string[];
   differs: string[];
   /** Why the design file can't be read, or dyffle can't start with it: then `planned` and `differs` are of the previous design, if any. */
   error?: string;
 }
 
-/** One line per repo: `api: planned a, b; differs c`, that all of it is built, or that its design can't be read. */
-export const designLines = (designs: readonly DesignPending[]) =>
-  designs.map(({ repo, planned, differs, error }) => {
-    if (error !== undefined) return `- ${repo}: design unreadable: ${error}`;
+/**
+ * One line per repo: `api: planned a, b; differs c`, that all of it is built, or that its design can't be read.
+ * `withPath` adds where the design file is, for a design the user still has to read.
+ */
+export const designLines = (designs: readonly DesignPending[], withPath = false) =>
+  designs.map(({ repo, path, planned, differs, error }) => {
+    const where = withPath ? ` (${path})` : '';
+    if (error !== undefined) return `- ${repo}: design unreadable: ${error}${where}`;
     const parts = [...(planned.length > 0 ? [`planned ${planned.join(', ')}`] : []), ...(differs.length > 0 ? [`differs ${differs.join(', ')}`] : [])];
-    return `- ${repo}: ${parts.length > 0 ? parts.join('; ') : 'all built'}`;
+    return `- ${repo}: ${parts.length > 0 ? parts.join('; ') : 'all built'}${where}`;
   });
 
-/** A plan as the user reads it in its row. With a design, it names it (Q3): approving the plan approves the design. */
-export const planText = (steps: ReadonlyArray<{ title: string; role: RoleId }>, nameOf: (role: RoleId) => string, designs: readonly DesignPending[] = []) => {
+/**
+ * A plan as the user reads it in its row. With a design, it names it (Q3): approving the plan approves the design.
+ * Each design's file, and the Architect's question artifact by title if there is one, so the user can read what they approve.
+ */
+export const planText = (steps: ReadonlyArray<{ title: string; role: RoleId }>, nameOf: (role: RoleId) => string, designs: readonly DesignPending[] = [], questions?: string) => {
   const plan = steps.map((step, i) => `${i + 1}. ${step.title} (${nameOf(step.role)})`).join('\n');
-  return designs.length > 0 ? `${plan}\n\nDesign (approving this plan approves it):\n${designLines(designs).join('\n')}` : plan;
+  if (designs.length === 0) return plan;
+  const asked = questions ? `\nThe Architect's questions: the artifact "${questions}".` : '';
+  return `${plan}\n\nDesign (approving this plan approves it):\n${designLines(designs, true).join('\n')}${asked}`;
 };
 
 /** What the agent hears when the user answered one of its gates. */

@@ -172,7 +172,26 @@ describe('a design (Q3)', () => {
     writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
     await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
     await endTurn();
-    expect((await rows())[0]!.detail).toBe('1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging');
+    expect((await rows())[0]!.detail).toBe(`1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging (/workspaces/${ws}/designs/api.dyffle.design.json)`);
+  });
+
+  it("is named in the plan row with its path and the Architect's question artifact", async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, backend, code, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Design', role: 'architect' }] });
+    await endTurn();
+    await answer((await rows())[0]!.id, 'allow');
+    await delegate('architect', 'Design');
+    await settle();
+    const architect = backend.last();
+    await architect.tool('artifact_create', { title: 'Paging: open questions', html: '<p>?</p>', note: 'first' });
+    code.state.models.set(`/workspaces/${ws}/api`, PLANNED_MODEL);
+    writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    expect((await rows()).at(-1)!.detail).toBe(
+      `1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging (/workspaces/${ws}/designs/api.dyffle.design.json)\nThe Architect's questions: the artifact "Paging: open questions".`,
+    );
   });
 
   it('that does not read refuses the plan, rather than look all built', async () => {
@@ -187,8 +206,8 @@ describe('a design (Q3)', () => {
   });
 
   it('that does not read is named so in the plan text', () => {
-    expect(planText([{ title: 'Build', role: 'coder' }], () => 'Coder', [{ repo: 'api', planned: [], differs: [], error: 'bad JSON' }])).toBe(
-      '1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: design unreadable: bad JSON',
+    expect(planText([{ title: 'Build', role: 'coder' }], () => 'Coder', [{ repo: 'api', path: '/w/designs/api.dyffle.design.json', planned: [], differs: [], error: 'bad JSON' }])).toBe(
+      '1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: design unreadable: bad JSON (/w/designs/api.dyffle.design.json)',
     );
   });
 });

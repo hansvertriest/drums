@@ -65,6 +65,8 @@ export interface OrchestratorDeps {
   designs: {
     /** Each repo with a design file, by its ids not built yet. */
     pending(workspace: WorkspaceId): Promise<DesignPending[]>;
+    /** The title of the question artifact the latest design-writing agent posted, if any. */
+    questions(workspace: WorkspaceId): Promise<string | undefined>;
     /** Removes them all (Q11). */
     remove(workspace: WorkspaceId): Promise<void>;
   };
@@ -74,7 +76,7 @@ export interface OrchestratorDeps {
 export interface FinishedJob {
   retrospective: Retrospective;
   /** Repos whose removed design had ids still planned or differing. */
-  unbuilt: DesignPending[];
+  unbuilt: Array<Omit<DesignPending, 'path'>>;
 }
 
 /** About how big the context was in a turn: the tokens each model call read, on average over its calls. */
@@ -282,7 +284,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const unknown = steps.find((step) => !roles.has(step.role) || roles.get(step.role).orchestrates);
       if (unknown) throw new InvalidError(`Unknown role: ${unknown.role}.`);
       const design = await designs.pending(workspace).catch(() => []);
-      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name, design), gate: { kind: 'plan', steps: steps.map(({ title, role }) => ({ title, role })) } });
+      const questions = design.length > 0 ? await designs.questions(workspace).catch(() => undefined) : undefined;
+      await runner.addGate(workspace, by, { title: 'Approve the plan', detail: planText(steps, (role) => roles.get(role).name, design, questions), gate: { kind: 'plan', steps: steps.map(({ title, role }) => ({ title, role })) } });
     },
     /** The user answered a gate row: the agent hears it, and an approved delegation is queued. */
     async gateAnswered(workspace: WorkspaceId, row: PermissionRequest, decision: PermissionDecision): Promise<void> {
@@ -385,7 +388,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const left = unbuilt.length > 0 ? `\n\nStill planned or differing when the design was removed:\n${designLines(unbuilt).join('\n')}` : '';
       await posts.add(workspace, by, { kind: 'note', title: 'Job finished', message: `${summary}${left}` });
       await markFinished(workspace);
-      return { retrospective: await retrospective(workspace), unbuilt };
+      // The files are gone, so their paths are left out.
+      return { retrospective: await retrospective(workspace), unbuilt: unbuilt.map(({ repo, planned, differs, error }) => ({ repo, planned, differs, ...(error !== undefined ? { error } : {}) })) };
     },
     /** The user asked for a retrospective, finished or not: the orchestrator gets the data and writes it up. */
     async requestRetrospective(workspace: WorkspaceId): Promise<void> {

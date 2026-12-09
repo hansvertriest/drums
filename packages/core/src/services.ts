@@ -165,10 +165,17 @@ export function createServices(deps: ServiceDeps): Services {
         const kept = await code.designs(workspace);
         if (kept.length === 0) return [];
         const models = await code.models(workspace);
-        return kept.map(({ repo }) => {
+        return kept.map(({ repo, path }) => {
           const model = models.find((entry) => entry.repo === repo)?.model ?? EMPTY_MODEL;
-          return { repo, ...unbuiltIds(model), ...(model.designError !== undefined ? { error: model.designError } : {}) };
+          return { repo, path, ...unbuiltIds(model), ...(model.designError !== undefined ? { error: model.designError } : {}) };
         });
+      },
+      async questions(workspace) {
+        const found = await store.getWorkspace(workspace);
+        const writers = new Set((found?.agents ?? []).filter((agent) => roles.has(agent.role) && roles.get(agent.role).writesDesigns).map((agent) => agent.id));
+        if (writers.size === 0) return undefined;
+        const asked = (await artifacts.list(workspace)).filter((artifact) => !artifact.archived && writers.has(artifact.versions[0]?.by ?? ''));
+        return asked.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.title;
       },
       remove: async (workspace) => void (await code.removeDesigns(workspace)),
     },
