@@ -3,7 +3,7 @@
 Run several Claude Code agents in parallel, steer them through living artifacts, and review their code on a live dyffle map.
 
 - [`docs/spec.md`](docs/spec.md): what drums is and how to build it. Read it fully before writing code; modularity is the first requirement.
-- [`docs/mockup.html`](docs/mockup.html): the clickable mockup of the interface. Open it in a browser. It still says "dyffle conduct" and "acme"; both mean drums now.
+- [`docs/mockup.html`](docs/mockup.html): the first clickable mockup, superseded by Mockup B ("Orchestration timeline"). [`docs/spec.md`](docs/spec.md) §2 describes the interface.
 - dyffle-side changes drums depends on: [`../dyff/docs/plans/drums-support.md`](../dyff/docs/plans/drums-support.md).
 
 ## Running it

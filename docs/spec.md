@@ -4,7 +4,7 @@
 
 drums is a local web app for running several Claude Code agents in parallel. Each workspace has its own agents, and each agent has a role. You steer them through what they make: living HTML artifacts with their own controls, and, for code, a live dyffle map of the branch.
 
-`docs/mockup.html` is a clickable mockup of the agreed interface. Open it in a browser. It still says "dyffle conduct" and "acme"; both mean drums now. It is the reference for **what the UI does**, not for how to build it: its code is one file and must not be copied as a structure.
+The interface is described in §2. Its reference design is Mockup B, "Orchestration timeline", an artifact in the workspace that planned it; the older `docs/mockup.html` is superseded.
 
 This document is for the agents building drums. Read it fully before writing code. **Modularity is the first requirement.** drums is a base that will be extended with new roles, tools, artifact kinds and agent backends, so every one of those must be addable without editing the core.
 
@@ -22,7 +22,7 @@ This document is for the agents building drums. Read it fully before writing cod
 | **Post** | An entry in an agent's thread: a new artifact version, a note (a post without an artifact), or a handover. Workspaces from before dyffle 0.8 also have code checkpoints. |
 | **Commit** | How a Coder hands code over for review: a git commit in a repo's worktree. The branch map shows a dyffle per commit, next to the whole branch and the uncommitted changes. (Before dyffle 0.8 this was a *checkpoint*: a dyffle post with a change.) |
 | **Answer** | A value the user set in an artifact's controls. Unsent answers are pending. |
-| **Feedback** | What **Send** delivers to an agent: the answers for artifacts it authored, line comments on code, and an overall note. |
+| **Feedback** | What **Send** delivers to an agent: the answers for artifacts it edited last, line comments on code, and an overall note, unless the user picks another recipient (§5.2). |
 | **Focus** | What the user is looking at when they send a message: artifact and version, map file, selected diff lines. Sent along with every message so "review this" is unambiguous. |
 
 Agent statuses: `running`, `input` (needs you), `review` (ready for review), `idle`. A workspace shows the state that most needs you: `input`, then `review`, then `running`, then `idle`.
@@ -31,24 +31,34 @@ Agent statuses: `running`, `input` (needs you), `review` (ready for review), `id
 
 ## 2. What the user sees
 
-The mockup is the source of truth. The decisions behind it:
+The interface follows **Mockup B, "Orchestration timeline"** (v3): the artifact `a5` in the workspace that planned the overhaul, with its decisions summed up in "Compare: UX overhaul directions" (`a7`). Its decisions: the timeline of tasks and agents is home, artifacts sit on the node of their latest editor, the branch map is a side sheet one key away, one "Needs you" inbox, Send shows what goes out and to whom, and one layout serves workspaces with and without an orchestrator. The old `docs/mockup.html` is superseded. This section is the source of truth; the mockup shows it, and its code is not a structure to copy.
 
 - **Minimal.** Short labels, no explanatory text in the chrome, no type or kind pickers.
-- **Header:** full width, 60px. The logo sits in a 60px cell on the left, above the task strip, so the header line and the strip's edge meet in one corner. Then the workspace title, a short subline (agent count, branch and repos when present), the workspace status, and **Send** (it fills in and shows a count when something is pending).
+- **Header:** full width, 60px. The logo sits in a 60px cell on the left, above the workspace strip, so the header line and the strip's edge meet in one corner. Then the workspace title and a short subline (agent count, branch and repos when present), and on the right:
+  - **Needs you:** one inbox with a count: plan gates (approve in place), questions from tasks on `input`, permission rows, and answers or line comments not sent yet. An item opens its node and artifact and flashes the node; Esc comes back.
+  - **Send:** fills in and shows a count when something is pending. It opens a breakdown grouped by recipient (§5.2): each artifact and answer, the line comments, a checkbox and a recipient chip per group, and the overall note.
+  - **Autonomy pill** (orchestrated only): the level; its popover has the three levels, the budget meter and the strategy.
+  - **Metrics chip:** one "◔ 4/6 · $3.18" chip; the detail is in its popover.
+  - **Branch map pill** (code): `+/−` of the branch. It opens the map in the sheet.
+  - Below about 900px of header width the pills drop to icons and the subline hides.
 - **Workspace strip:** a 60px column of icons (initials plus a status dot, and a blue dot for news since you looked). Hovering opens it over the page, without moving anything, to show each workspace's title, status, the role that posted last, and `+/−` line counts for code. **New workspace** is at the bottom.
-- **Chat rail:**
-  - **Tabs:** one per agent, each with a status dot, plus `+` to add an agent. There is **no merged "All" feed**. Messages go to the agent whose tab is open.
-  - **Composer:** a "working" line with **Stop** while that agent runs.
-  - **Steps toggle:** shows the agent's raw tool steps.
-  - **Collapse:** a « button or `\` collapses the rail into a floating message button at the bottom left. The button gets a dot when an agent posts while it's collapsed.
-- **Artifact stage:**
-  - **Tabs:** one per artifact, with an amber count of pending answers.
-  - **Version picker:** shows author and time for each version. The change note sits next to it, and a **Changes** switch highlights what changed.
-  - **Older versions** are read-only, with a "Latest" link.
-  - **Branch map** (code): the dyffle map with a repo filter, the whole branch versus each commit versus the uncommitted changes, a diff sheet with line comments and a **Viewed** switch.
+- **Timeline (home):** one column of nodes, oldest first. There are no agent tabs, no artifact tabs and no stage.
+  - **Orchestrator node:** pinned to the top while you scroll. It holds the plan (with a badge while it waits for your OK), the decision log and later the retrospective. The Orchestrator's messages sit on the spine between the task nodes and carry no artifacts; a gate stays on its message and in Needs you.
+  - **Task nodes:** role, title, status, size and cost (dropped below 560px of width). Clicking one expands it to its thread (posts, steps toggle, permission rows) and its artifact cards, and makes its agent the composer's recipient.
+  - **Artifacts by latest editor:** a card sits on the node of the agent that posted its latest version, with "v4 by Designer · created by Scoper". The node it left keeps a dashed line, "↗ Scope: Checkout v2 moved to Designer · t3". Once that task is done its moved lines fold into "↗ 1 moved", which expands. Cards show the amber count of pending answers.
+  - **Folding:** at 20 tasks or more, the done tasks, and the Orchestrator messages before the first open task, fold into one "17 done" row at the top. Running, waiting and queued tasks never fold.
+  - **Breadcrumb:** "Orchestrator › Designer · t3" while a node is open; ✕ goes back to the Orchestrator.
+- **Composer:** at the bottom of the timeline. It starts with a recipient chip, "To: Orchestrator ▾", which defaults to the Orchestrator or to the agent of the node or artifact you have open; a chip you picked yourself is blue and resets when you open something else. The picker lists every agent with role, task and status, and says what sending does (§5.2): held while it runs, resumes it when finished, picked up at once when it waits on you. For a fresh agent you ask the Orchestrator; without one the list ends with **+ New agent**. A "working" line with **Stop** shows while the recipient runs.
+- **Side sheet:** on the right, 50% wide; the timeline keeps about 620px at 1280. It holds one of:
+  - **An artifact:** the version picker (author and time of every version), the change note, a **Changes** switch, the controls and "Review in Send". Older versions are read-only, with a "Latest" link.
+  - **The branch map** (code): the dyffle map with a repo filter, the whole branch versus each commit versus the uncommitted changes, a diff sheet with line comments and a **Viewed** switch. The header pill, the ⎇ chip on code tasks and `m` open it. It is easy to reach, not the default view.
+  - **All artifacts** (▤): every artifact, grouped by latest editor with the same moved lines.
+  - **⤢** expands the sheet; the timeline shrinks to a rail of status dots that stay clickable.
+  - **Esc** closes the top layer and goes back one step, from any focus: a menu or popover, then the artifact you came from, then the timeline at the same scroll position. `m` toggles the map from anywhere but a text field.
+- **Without an orchestrator:** the agents are the top-level nodes, with no spine and no autonomy pill. Each opens to its thread, with your messages, and its artifacts. **+ Add agent** ends the list.
 - **New workspace:** goal, optional repos, and a branch field once a repo is picked. **Never ask which agents to start**; drums decides from the goal. No folder paths shown.
 - **Add agent:** only "What should it do?". drums picks the role.
-- **Phones:** the strip becomes a drawer, and the rail and stage become two tabs.
+- **Phones (390px):** the timeline is home. The header has ☰ (the workspace strip as a drawer), ⎇, Needs you with its count, Send, and ⋯ (autonomy, metrics, map, all artifacts). A task opens full-screen with its thread and artifacts and ←; the composer stays below and goes to that agent. An artifact opens full-screen; ← goes back to the task. The branch map is a bottom sheet at 60% that ⤢ makes full-screen. Needs you, Send and the recipient picker are bottom sheets.
 
 ---
 
@@ -91,7 +101,7 @@ drums/
     cli/           `drums` (start and open the browser), `drums post` / `drums artifact` fallbacks
   docs/
     spec.md        this file
-    mockup.html    the clickable mockup
+    mockup.html    the first clickable mockup, superseded (§2)
 ```
 
 ### 3.3 `protocol`
@@ -181,18 +191,23 @@ Vue 3, Vite and TypeScript, with Pinia.
 ```
 web/src/
   api/          typed client for the HTTP API, plus the live-update subscription
-  stores/       one Pinia store per concept: workspaces, agents, threads, artifacts, answers, map, ui
+  stores/       one Pinia store per concept: workspaces, agents, threads, artifacts, answers, map, ui (open node, sheet, Esc stack)
   components/
-    layout/     AppHeader, WorkspaceStrip, ChatRail, ArtifactStage, ChatFab
-    chat/       AgentTabs, Thread, PostCard, Composer, FocusChip, StepsToggle
-    artifacts/  ArtifactTabs, VersionPicker, renderers/ (one per artifact kind: HtmlArtifact, BranchMap)
-    map/        MapFrame, DiffSheet
-    dialogs/    NewWorkspace, AddAgent, SendPopover
+    layout/         AppHeader, WorkspaceHeading, WorkspaceStrip, SideSheet, PhoneTopBar, ConnectionLost, EmptyState
+    header/         NeedsYouInbox, SendButton, AutonomyPill (AutonomyControl in a popover), MetricsChip (MetricsPopover), MapPill
+    timeline/       Timeline, OrchestratorNode, TaskNode (with a body: Thread and ArtifactCards), AgentNode, ArtifactCard, MovedLine, DoneFold, Breadcrumb, LogLine
+    chat/           Thread, PostCard, PermissionRow, Composer, RecipientPicker, FocusChip, StepsToggle
+    artifacts/      ArtifactView, AllArtifacts, VersionPicker, VersionMenu, ChangesSwitch, renderers/ (one per artifact kind: HtmlArtifact, BranchMap)
+    map/            MapFrame, DiffSheet
+    dialogs/        NewWorkspace, AddAgent, SendBreakdown (with a RecipientPicker per group)
+    metrics/ settings/ shared/   as they are; ResponsivePanel serves the bottom sheets on phones
   renderers.ts  artifact kind → renderer component registry (mirrors core's kinds)
 ```
 
 - **HTML artifacts** render in a sandboxed iframe that may run scripts but nothing else. `artifact-kit`'s bridge script inside it reports control values over `postMessage`. Never inject artifact HTML into the app's own page.
 - **The branch map**, at first: the dyffle viewer in an iframe, served by the drums server from the session's data.
+- **The timeline** replaces `TaskTree`, `TaskTimeline`, `OrchestratorRail`, `TimelineLane` and `TreeSummary`. In a workspace without an orchestrator its nodes come from the agents. Grouping by latest editor needs no new data: a version's author is an agent, and an agent has its task.
+- **Gone:** `ChatRail`, `ChatFab`, `ArtifactStage`, `StageBar`, `AgentTabs`, `ArtifactTabs`, `PhoneTabs`, and `WorkspaceDetails`' autonomy section.
 - **Styling:** plain CSS with the dyffle viewer's color tokens, which live in `artifact-kit` so the app and the artifacts share them, including dark mode.
 
 ---
@@ -209,7 +224,7 @@ web/src/
 - **Status:** `running` while a turn is in progress, `review` when it ends normally, `input` after `request_input` or while a permission prompt waits, `idle` after Stop.
 - **Handover:** an agent calls `handover` when its part is done, and drums continues with that role's newest open agent, or starts one if it has none. It is recorded when the tool is called and fires only when the turn really ends: after the end-of-turn checks and any nudge they cause, with outcome success and no Stop or `request_input`. Anything else drops it. A role with `handoverNeedsOk` (the Coder) gets an allow/deny row in the sender's thread first. A receiver that is running or waiting on you refuses it, as does a fourth handover in a row (a message or Send resets the count), and a refusal shows in the sender's thread with the sender on `input`. After a handover that fired the sender goes `idle`, not `review`, since `review` would claim the workspace is ready while the next agent works. The receiver gets the instruction in a `<drums-handover from="…">` block.
 - **Stop** interrupts the session.
-- **Close** ends the session for good and takes the agent's tab away. What it posted stays, and its name still shows on it.
+- **Close** ends the session for good and takes the agent out of the recipient picker. What it posted stays, and its name still shows on it.
 - **Access:** `shell-and-files`, which every role has, is the user's own Claude Code setup: shell, files, web, MCP servers, skills, plugins, hooks and CLAUDE.md. Only `AskUserQuestion` and plan mode stay off, since `request_input` does that job. Sessions run in `auto`: a classifier approves or denies each call, and what it can't decide sets the agent to `input` with an allow/deny row in its thread. Without `auto` on the account or model, everything that needs approval gets a row. The working directory is not a security boundary. `tools-only` remains for a role that should have nothing but its tools. Changing code stays the Coder's job, by its prompt.
 - **Tool steps** stream as events and fill the Steps view.
 
@@ -263,11 +278,18 @@ Use the current default Claude model (`claude-opus-5-5`) unless configured other
 ### 5.2 Send
 
 **Send** groups pending input by recipient:
-- answers go to the agent that posted the artifact's **latest** version
+- answers go to the agent that posted the artifact's **latest** version (its latest editor)
 - code line comments go to the Coder: the first open agent whose role works on repos
 - the overall note goes along with the first group
 
-If a recipient is running, Send is refused with a message instead of interrupting it. Each recipient gets one message:
+That is each group's default. The user can change a group's recipient to any open agent in the Send breakdown; it then shows "Changed from Coder (latest editor) · Reset". `SendFeedbackRequest` gets an optional `recipients`: the default recipient's id mapped to the chosen one. Without it, Send routes as above.
+
+What happens depends on the recipient's status, for Send and for a composer message alike:
+- **Running:** the message is **held** and delivered when the turn ends, shown as "Held" in the thread. Several held messages to one agent go out together, in order, as one message. **Stop and send now** stops the agent and sends at once. Send is no longer refused.
+- **Waiting on you** (`input`): it picks the message up at once.
+- **Finished** (`review` or `idle`): the message resumes the same session on its task, with its context, and its node goes back to running. New work goes through the Orchestrator, or **+ New agent** without one.
+
+Each recipient gets one message:
 
 ```
 <drums-feedback artifact="a1" title="Scope: Checkout v2" version="2">
@@ -420,6 +442,15 @@ Each milestone ends in something usable. Don't start the next before the current
 3. **M2, several agents.** Agent tabs, add agent, status aggregation, the focus block and chip, the first-turn overview, routing Send to authors, `artifact_update` conflicts, `feed`.
 4. **M3, code.** Repos and worktrees, the dyffle sessions, the branch map in an iframe, `checkpoint`, line comments and Viewed, PRs. `impact` once dyffle items 1–3 land.
 5. **M4, autonomy.** The role picker, end-of-turn checks, pausing idle dyffle sessions, the collapsible rail and phone layout, resume after restart.
+
+M5 to M25 (orchestration, metrics, strategies, retrospectives) are in the git log.
+
+6. **M26–M30, UX overhaul (Mockup B, §2).**
+   - **M26, core Send.** Hold messages and Send to a running agent and deliver them when the turn ends, with stop and send now; resume a finished agent; `recipients` on `SendFeedbackRequest`.
+   - **M27, web timeline home.** One `Timeline` for orchestrated and peer workspaces: the pinned Orchestrator node, task nodes with their thread and artifact cards by latest editor, moved lines, done tasks folded at 20+, the breadcrumb. Agent tabs, artifact tabs and the stage go.
+   - **M28, side sheet.** Artifacts, the branch map and all artifacts in one right sheet that expands, with the Esc stack and `m`.
+   - **M29, header and recipient picker.** Needs you, the Send breakdown with a recipient per group, the autonomy pill, the metrics chip, the map pill, and the composer's recipient picker.
+   - **M30, phone.** Timeline-first, full-screen task and artifact views, bottom sheets, the strip as a drawer.
 
 ---
 
