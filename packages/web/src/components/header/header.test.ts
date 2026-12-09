@@ -66,7 +66,7 @@ describe('the Send breakdown', () => {
       { id: 'h2', agent: 'o', at, kind: 'message', text: 'Plan the next round.' },
     ]);
     await app.get('header .send').trigger('click');
-    for (const [selector, text] of [['[data-group="r"]', 'Also check the phone layout.'], ['[data-held="o"]', 'Plan the next round.']]) {
+    for (const [selector, text] of [['[data-group="r"]', 'Also check the phone layout.'], ['[data-held="o"]', 'Plan the next round.']] as const) {
       const group = app.get(selector);
       expect(group.findAll('.tag').map((tag) => tag.text())).toEqual(['Held']);
       expect(group.get('.held-line .held').classes()).toContain('compact');
