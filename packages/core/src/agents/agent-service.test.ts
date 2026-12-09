@@ -120,6 +120,33 @@ describe('messages', () => {
     expect((await services.workspaces.state(ws)).held).toMatchObject([{ agent, kind: 'message', text: 'hurry' }]);
   });
 
+  it('holds a message again when its delivery fails, with an error step and no second thread entry', async () => {
+    const { services, ws, agent, session } = await setup();
+    await services.agents.send(ws, agent, 'hurry');
+    session.send = () => Promise.reject(new Error('gone'));
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    const state = await services.workspaces.state(ws);
+    expect(state.held).toMatchObject([{ agent, kind: 'message', text: 'hurry' }]);
+    expect(state.steps.at(-1)).toMatchObject({ kind: 'error', text: expect.stringContaining('"hurry" is held again') });
+    const posted = async () => (await services.posts.list(ws)).filter((post) => post.kind === 'message' && post.text === 'hurry');
+    expect(await posted()).toHaveLength(1);
+
+    session.send = async (message) => void session.received.push(message);
+    await services.agents.sendNow(ws, agent);
+    await settle();
+    expect(session.received.at(-1)).toBe('hurry');
+    expect((await services.workspaces.state(ws)).held).toEqual([]);
+    expect(await posted()).toHaveLength(1);
+  });
+
+  it('keeps held messages through a pause', async () => {
+    const { services, ws, agent } = await setup();
+    await services.agents.send(ws, agent, 'hurry');
+    await services.agents.pause(ws);
+    expect((await services.workspaces.state(ws)).held).toMatchObject([{ agent, kind: 'message', text: 'hurry' }]);
+  });
+
   it('resumes the stored session after the old one died', async () => {
     const { backend, session, services, ws, agent, status } = await setup();
     session.emit({ type: 'session', sessionId: 's-1' });

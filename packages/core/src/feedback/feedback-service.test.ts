@@ -155,6 +155,34 @@ describe('Send', () => {
     expect((await services.feedback.send(ws)).recipients).toEqual([agent]);
   });
 
+  it('cancelling a held group after a new version carries its answers there, under what was answered there since', async () => {
+    const { services, session, ws, agent } = await setup();
+    const other = { name: 'q-scope', label: 'Scope', value: 'Small' };
+    await services.feedback.saveAnswers(ws, 'a1', 1, [answer, other]);
+    await services.agents.send(ws, agent, 'busy');
+    await services.feedback.send(ws);
+    await services.artifacts.update(ws, agent, { id: 'a1', baseVersion: 1, content: '<p>b</p>', note: 'n' });
+    const newer = { ...answer, value: 'Adyen' };
+    await services.feedback.saveAnswers(ws, 'a1', 2, [newer]);
+    const [held] = (await services.workspaces.state(ws)).held;
+    await services.agents.cancelHeld(ws, held!.id);
+    await settle();
+    expect(await services.feedback.latestAnswers(ws)).toEqual([{ artifact: 'a1', version: 2, answers: [other, newer] }]);
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(session.received.at(-1)).not.toContain('<drums-feedback');
+  });
+
+  it('recover carries answers orphaned on an older version to the latest, pending again', async () => {
+    const { services, store, ws, agent } = await setup();
+    await services.artifacts.update(ws, agent, { id: 'a1', baseVersion: 1, content: '<p>b</p>', note: 'n' });
+    // As a restart leaves them: answers held on v1 when v2 came, and the held group gone with the process.
+    await store.saveAnswers(ws, { artifact: 'a1', version: 1, answers: [answer] });
+    expect(await services.feedback.latestAnswers(ws)).toEqual([]);
+    await services.feedback.recover();
+    expect(await services.feedback.latestAnswers(ws)).toEqual([{ artifact: 'a1', version: 2, answers: [answer] }]);
+  });
+
   it('stop and send now: stops the agent, then delivers what was held', async () => {
     const { services, session, ws, agent, store } = await setup();
     await services.feedback.saveAnswers(ws, 'a1', 1, [answer]);
