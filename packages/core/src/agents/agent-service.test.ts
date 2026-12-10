@@ -460,6 +460,16 @@ describe('reopening', () => {
     expect((await record()).closed).toBe(true);
   });
 
+  it('has no report_back or handover, and a report from it is refused: its task is over', async () => {
+    const { services, ws, reviewer, session, ask } = await finished();
+    expect(session.options.tools.map((t) => t.id)).toContain('handover');
+    const resumed = await ask();
+    const ids = resumed.options.tools.map((t) => t.id);
+    expect(ids).not.toContain('report_back');
+    expect(ids).not.toContain('handover');
+    await expect(services.orchestrator.report(ws, reviewer, 'Again.')).rejects.toThrow('Your task is over: answer the user directly.');
+  });
+
   it('stays open while it waits on the user: after request_input, or with a row only the user answers', async () => {
     const { reviewer, record, ask } = await finished();
     const resumed = await ask();

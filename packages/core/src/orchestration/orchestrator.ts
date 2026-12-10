@@ -220,10 +220,16 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     }
   };
 
-  /** Task agents and the orchestrator wait out the limit and carry on; an agent in a peer workspace waits for you. */
+  /**
+   * Task agents and the orchestrator wait out the limit and carry on; an agent in a peer workspace waits for you.
+   * So does a reopened agent, whose task is over: it closes when its turn ends, and nothing may wait to resume it.
+   */
   const pausesOnLimit = async (workspace: WorkspaceId, agent: AgentId) => {
     const found = await runner.find(workspace, agent);
-    return found !== undefined && (found.task !== undefined || orchestrates(found.role));
+    if (!found || found.reopened) return false;
+    if (orchestrates(found.role)) return true;
+    if (found.task === undefined) return false;
+    return !isFinal((await tasks.get(workspace, found.task)).status);
   };
 
   /** The names of the agents working on these tasks, as the agents know each other. */
@@ -302,6 +308,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     async report(workspace: WorkspaceId, agent: AgentId, summary: string): Promise<void> {
       const found = await runner.find(workspace, agent);
       if (!found?.task) throw new ConflictError('You are not working on a delegated task, so there is nothing to report back on.');
+      if (found.reopened || isFinal((await tasks.get(workspace, found.task)).status)) throw new ConflictError('Your task is over: answer the user directly.');
       reports.set(key(workspace, agent), summary);
     },
     /**

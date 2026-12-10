@@ -100,6 +100,37 @@ describe('the usage limit', () => {
     expect((await store.getWorkspace(ws))!.agents[0]!.status).toBe('idle');
   });
 
+  it('leaves a reopened agent closed and holds nothing: its task is over', async () => {
+    const { delegate, limit, endTurn, services, ws, wallClock, backend, store } = await setup();
+    const { session, agent } = await delegate('Review');
+    await services.orchestrator.report(ws, agent, 'Fine.');
+    await endTurn(session);
+    await services.agents.reopen(ws, agent);
+    await services.agents.send(ws, agent, 'Why?');
+    await limit(backend.last());
+    expect(wallClock.pending()).toEqual([]);
+    expect((await store.getWorkspace(ws))!.agents.find((a) => a.id === agent)!.closed).toBe(true);
+    expect((await services.tasks.get(ws, 't1')).status).toBe('done');
+    await services.orchestrator.delegate(ws, (await services.tasks.get(ws, 't1')).by, { role: 'researcher', title: 'Next', instruction: 'Next' });
+    await settle();
+    expect((await services.tasks.get(ws, 't2')).status).toBe('running');
+  });
+
+  it('drops a paused agent that was closed meanwhile, instead of retrying it forever', async () => {
+    const { delegate, limit, services, ws, wallClock, store } = await setup();
+    const { session, agent } = await delegate('Review');
+    await limit(session);
+    await store.updateWorkspace(ws, (w) => ({ ...w, agents: w.agents.map((a) => (a.id === agent ? { ...a, closed: true } : a)) }));
+    await services.orchestrator.delegate(ws, (await services.tasks.get(ws, 't1')).by, { role: 'researcher', title: 'Next', instruction: 'Next' });
+    await settle();
+    expect((await services.tasks.get(ws, 't2')).status).toBe('queued');
+    wallClock.advanceTo(AFTER);
+    await settle();
+    expect(session.received.at(-1)).not.toBe(CARRY_ON);
+    expect(wallClock.pending()).toEqual([]);
+    expect((await services.tasks.get(ws, 't2')).status).toBe('running');
+  });
+
   it('rebuilds the resumes after a restart', async () => {
     const { delegate, limit, services, wallClock } = await setup();
     const { session } = await delegate('Review');

@@ -202,7 +202,9 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const role = roles.get(agent.role);
       // In an orchestrated workspace an agent started for a task reports back instead of handing over.
       const orchestrated = agent.task !== undefined && (await store.getWorkspace(workspace))?.mode === 'orchestrated';
-      const toolIds = orchestrated ? [...role.tools.filter((id) => id !== 'handover'), 'report_back'] : role.tools;
+      // A reopened agent's task is over: it neither reports back nor hands over, it answers the user.
+      const withoutHandover = role.tools.filter((id) => id !== 'handover');
+      const toolIds = agent.reopened ? withoutHandover : orchestrated ? [...withoutHandover, 'report_back'] : role.tools;
       const version = agent.promptVersion ?? 0;
       const { prompt, missing } = await rolePrompts.resolve(role.id, version, [await deps.orchestration().strategyPrompt(workspace, agent.id)]);
       if (missing) await records.addError(workspace, agent.id, `Version ${version} of the ${role.name} approach is gone, so this agent runs with the built-in one.`);
