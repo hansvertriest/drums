@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Agent, Task } from '@drums/protocol';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useOpenNode } from '../../composables/useOpenNode';
 import { formatUsd } from '../../format';
 import type { NodeArtifacts as Artifacts } from '../../orchestration/timeline';
@@ -53,6 +53,25 @@ const pending = computed(() => props.artifacts?.cards.reduce((total, card) => to
 /** A code task: its agent made a checkpoint of the branch. */
 const code = computed(() => agentId.value !== undefined && threads.posts.some((post) => post.agent === agentId.value && post.kind === 'checkpoint'));
 
+/** The task's agent, as the store has it: closed when the task is over, open again once reopened. */
+const taskAgent = computed(() => (props.task?.agent ? agents.agents.find((agent) => agent.id === props.task!.agent) : undefined));
+const finished = computed(() => props.task?.status === 'done' || props.task?.status === 'failed');
+/** A finished task's agent can be opened again to ask it follow-up questions (spec §4.1). */
+const canReopen = computed(() => finished.value && taskAgent.value?.closed === true);
+const reopened = computed(() => finished.value && taskAgent.value?.reopened === true && !taskAgent.value.closed);
+const reopening = ref(false);
+const reopen = () => {
+  const id = taskAgent.value?.id;
+  if (!id || reopening.value) return;
+  reopening.value = true;
+  void workspaces
+    .reopenAgent(id)
+    .catch(ui.report)
+    .finally(() => {
+      reopening.value = false;
+    });
+};
+
 const close = () => {
   const agent = props.agent;
   if (!agent || !window.confirm(`Close ${agent.name}? Its session stops. What it posted and its artifacts stay.`)) return;
@@ -69,6 +88,7 @@ const close = () => {
         <span v-if="task" class="title" :class="{ cancelled: task.status === 'cancelled' }">{{ task.title }}</span>
         <span class="meta">
           <span class="status">{{ statusText }}</span>
+          <span v-if="reopened" class="reopened" title="Open again for follow-up questions: it closes when its turn ends">reopened</span>
           <span v-if="task?.size" class="pill wide-only">{{ task.size }}</span>
           <span v-if="spent?.calls" class="cost wide-only">{{ formatUsd(spent.costUsd) }} · {{ spent.calls }} calls</span>
           <span v-if="cardCount" class="pill" :title="`${cardCount} artifacts`">▤ {{ cardCount }}</span>
@@ -76,6 +96,16 @@ const close = () => {
         </span>
       </button>
       <button v-if="code && sheet.branchMap" type="button" class="pill code" title="Branch map" aria-label="Branch map" @click="sheet.openMap()">⎇</button>
+      <button
+        v-if="open && canReopen"
+        type="button"
+        class="pill reopen"
+        :disabled="reopening"
+        :title="`Open ${name} again to ask follow-up questions, with its full context`"
+        @click="reopen"
+      >
+        Reopen
+      </button>
       <button v-if="open && agent && !task" type="button" class="close" :aria-label="`Close ${agent.name}`" title="Close agent" @click="close">×</button>
     </header>
     <div v-if="open" class="body">
@@ -154,6 +184,16 @@ header {
 }
 .code {
   padding: 1px 6px;
+}
+.reopen {
+  padding: 1px 7px;
+  color: var(--accent);
+}
+.reopen:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.reopened {
+  font-style: italic;
 }
 .pending {
   min-width: 16px;
