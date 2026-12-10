@@ -36,14 +36,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function orchestrated(extra: { tasks?: Task[] } = {}) {
+function orchestrated(extra: { tasks?: Task[]; agents?: Agent[] } = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const workspaces = useWorkspaces();
   workspaces.workspaces = [{ id: 'w1', goal: 'Checkout', status: 'running' }];
   workspaces.currentId = 'w1';
   useOrchestration().load('w1', { mode: 'orchestrated' });
-  useAgents().load(agents);
+  useAgents().load(extra.agents ?? agents);
   useTasks().load(extra.tasks ?? tasks);
   useArtifacts().load([artifact('a1', 'Plan', ['o']), artifact('a2', 'Scope', ['s', 'd']), artifact('a3', 'Notes', ['s'])]);
   useThreads().load(
@@ -131,6 +131,29 @@ describe('the timeline with an orchestrator', () => {
     await app.get('.crumbs .back').trigger('click');
     expect(app.find('.crumbs').exists()).toBe(false);
     expect(app.get('.composer .recipient-chip').text()).toBe('To: Orchestrator ▾');
+  });
+
+  it('offers Reopen on a finished task whose agent is closed, and then sends to that agent', async () => {
+    const reviewer: Agent = { id: 'r', role: 'reviewer', name: 'Reviewer', status: 'idle', task: 't3', parent: 'o' };
+    const closed = [...agents.map((agent) => (agent.id === 's' ? { ...agent, closed: true } : agent)), reviewer];
+    const app = orchestrated({ agents: closed, tasks: [...tasks, task('t3', { agent: 'r', role: 'reviewer', status: 'failed', createdAt: at(6) })] });
+    await nodeOf(app, 't2').get('.head').trigger('click');
+    expect(nodeOf(app, 't2').find('.reopen').exists()).toBe(false);
+    await nodeOf(app, 't1').get('.head').trigger('click');
+    expect(app.get('.composer .recipient-chip').text()).toBe('To: Orchestrator ▾');
+    expect(nodeOf(app, 't1').find('.reopened').exists()).toBe(false);
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ...closed[1], closed: false, reopened: true }), { status: 200 }));
+    await nodeOf(app, 't1').get('.reopen').trigger('click');
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith('/api/workspaces/w1/agents/s/reopen', expect.objectContaining({ method: 'POST' }));
+    expect(nodeOf(app, 't1').find('.reopen').exists()).toBe(false);
+    expect(nodeOf(app, 't1').get('.reopened').text()).toBe('reopened');
+    expect(app.get('.composer .recipient-chip').text()).toBe('To: Scoper ▾');
+
+    // A failed task whose agent is still open has nothing to reopen.
+    await nodeOf(app, 't3').get('.head').trigger('click');
+    expect(nodeOf(app, 't3').find('.reopen').exists()).toBe(false);
   });
 
   it("keeps a moved line on the creator's node, folded once its task is done", async () => {
