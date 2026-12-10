@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createClaudeBackend } from './backend.js';
 import { denyOtherTools } from './options.js';
-import { isWorkspaceEdit } from './permission-gate.js';
+import { isWorkspaceEdit, reopenedEditGuard } from './permission-gate.js';
 
 const tool: BoundTool = {
   id: 'post',
@@ -391,5 +391,38 @@ describe('isWorkspaceEdit', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('reopenedEditGuard', () => {
+  const call = (tool_name: string) =>
+    ({ hook_event_name: 'PreToolUse', tool_name, tool_input: {}, tool_use_id: 'u1', session_id: 's', transcript_path: '', cwd: '/w' }) as Parameters<ReturnType<typeof reopenedEditGuard>>[0];
+  const run = (guard: ReturnType<typeof reopenedEditGuard>, tool: string) => guard(call(tool), 'u1', { signal: new AbortController().signal });
+
+  it('while a Coder task runs, denies file edits with the reason and asks the user for the shell', async () => {
+    const guard = reopenedEditGuard(async () => 'Task t3 is changing code.');
+    for (const tool of ['Edit', 'Write', 'NotebookEdit']) {
+      expect(await run(guard, tool)).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Task t3 is changing code.' } });
+    }
+    expect(await run(guard, 'Bash')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'Task t3 is changing code.' } });
+    expect(await run(guard, 'Read')).toEqual({});
+  });
+
+  it('lets everything through when nothing blocks, and asks only for edits and the shell', async () => {
+    const blocked = vi.fn(async () => undefined);
+    const guard = reopenedEditGuard(blocked);
+    expect(await run(guard, 'Edit')).toEqual({});
+    expect(await run(guard, 'Bash')).toEqual({});
+    expect(await run(guard, 'Grep')).toEqual({});
+    expect(blocked).toHaveBeenCalledTimes(2);
+  });
+
+  it('is a hook of a reopened session with a shell and files only', async () => {
+    const { backend, calls } = start([]);
+    const editsBlocked = async () => undefined;
+    await backend.start({ ...session, access: 'shell-and-files', editsBlocked });
+    await backend.start({ ...session, access: 'shell-and-files' });
+    expect(calls[0]!.options.hooks?.PreToolUse).toHaveLength(1);
+    expect(calls[1]!.options.hooks).toBeUndefined();
   });
 });
