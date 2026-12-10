@@ -156,6 +156,16 @@ describe('the timeline with an orchestrator', () => {
     expect(nodeOf(app, 't3').find('.reopen').exists()).toBe(false);
   });
 
+  it('offers Reopen on a cancelled task too, and on none in an archived workspace', async () => {
+    const reviewer: Agent = { id: 'r', role: 'reviewer', name: 'Reviewer', status: 'idle', task: 't3', parent: 'o', closed: true };
+    const app = orchestrated({ agents: [...agents, reviewer], tasks: [...tasks, task('t3', { agent: 'r', role: 'reviewer', status: 'cancelled', createdAt: at(6) })] });
+    await nodeOf(app, 't3').get('.head').trigger('click');
+    expect(nodeOf(app, 't3').find('.reopen').exists()).toBe(true);
+    useWorkspaces().workspaces = [{ id: 'w1', goal: 'Checkout', status: 'running', archived: true }];
+    await flushPromises();
+    expect(nodeOf(app, 't3').find('.reopen').exists()).toBe(false);
+  });
+
   it("keeps a moved line on the creator's node, folded once its task is done", async () => {
     const app = orchestrated();
     await nodeOf(app, 't1').get('.head').trigger('click');

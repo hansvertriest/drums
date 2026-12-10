@@ -55,9 +55,10 @@ const code = computed(() => agentId.value !== undefined && threads.posts.some((p
 
 /** The task's agent, as the store has it: closed when the task is over, open again once reopened. */
 const taskAgent = computed(() => (props.task?.agent ? agents.agents.find((agent) => agent.id === props.task!.agent) : undefined));
-const finished = computed(() => props.task?.status === 'done' || props.task?.status === 'failed');
-/** A finished task's agent can be opened again to ask it follow-up questions (spec §4.1). */
-const canReopen = computed(() => finished.value && taskAgent.value?.closed === true);
+/** Done, failed or cancelled: the task is over. */
+const finished = computed(() => props.task?.status === 'done' || props.task?.status === 'failed' || props.task?.status === 'cancelled');
+/** A finished task's agent can be opened again to ask it follow-up questions (spec §4.1); not in an archived workspace. */
+const canReopen = computed(() => finished.value && taskAgent.value?.closed === true && !workspaces.current?.archived);
 const reopened = computed(() => finished.value && taskAgent.value?.reopened === true && !taskAgent.value.closed);
 const reopening = ref(false);
 const reopen = () => {
