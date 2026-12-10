@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHarness, settle } from '../testing/harness.js';
+import { REOPENED_NOTICE } from './agent-service.js';
 
 const setup = async () => {
   const harness = createHarness();
@@ -379,5 +380,116 @@ describe('closing', () => {
     picker.answer = async () => [{ role: 'designer', instruction: 'Draw' }];
     await services.agents.add(ws, 'Draw');
     expect(backend.last().received[0]).not.toContain('Scoper (scoper)');
+  });
+});
+
+describe('reopening', () => {
+  /** A Scoper delegates a review; the reviewer reports and its turn ends, so the task is done and its agent closed. */
+  const finished = async (role = 'reviewer') => {
+    const harness = await setup();
+    const { services, ws, agent: parent, session: parentSession } = harness;
+    parentSession.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    const task = await services.orchestrator.delegate(ws, parent, { role, title: 'Review paging', instruction: 'Check it' });
+    await settle();
+    const reviewer = (await services.tasks.get(ws, task!.id)).agent!;
+    const session = harness.backend.last();
+    session.emit({ type: 'session', sessionId: 's-review' });
+    await services.orchestrator.report(ws, reviewer, 'Looks good.');
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    const record = async () => (await harness.store.getWorkspace(ws))!.agents.find((a) => a.id === reviewer)!;
+    /** Reopens, sends a follow-up and gives back the session it resumed in. */
+    const ask = async (text = 'Why that nit?') => {
+      await services.agents.reopen(ws, reviewer);
+      await services.agents.send(ws, reviewer, text);
+      return harness.backend.last();
+    };
+    return { ...harness, task: task!.id, reviewer, session, record, ask };
+  };
+
+  it('refuses an open agent, an orchestrator and an agent whose task still runs', async () => {
+    const { services, ws, agent } = await setup();
+    await expect(services.agents.reopen(ws, agent)).rejects.toThrow('Scoper is open already.');
+    await services.agents.close(ws, agent);
+    await expect(services.agents.reopen(ws, agent)).rejects.toThrow(/worked on no task/);
+
+    const orchestrated = createHarness();
+    const { workspace } = await orchestrated.services.workspaces.create({ goal: 'Ship', mode: 'orchestrated' });
+    await orchestrated.services.agents.close(workspace.id, workspace.agents[0]!.id);
+    await expect(orchestrated.services.agents.reopen(workspace.id, workspace.agents[0]!.id)).rejects.toThrow(/orchestrates/);
+
+    const running = await setup();
+    const task = await running.services.orchestrator.delegate(running.ws, running.agent, { role: 'reviewer', title: 'R', instruction: 'R' });
+    await settle();
+    const reviewer = (await running.services.tasks.get(running.ws, task!.id)).agent!;
+    await running.store.updateWorkspace(running.ws, (w) => ({ ...w, agents: w.agents.map((a) => (a.id === reviewer ? { ...a, closed: true } : a)) }));
+    await expect(running.services.agents.reopen(running.ws, reviewer)).rejects.toThrow(/is running: reopen it once the task is over/);
+  });
+
+  it('opens a finished task agent again, and the next message resumes its session with the notice first', async () => {
+    const { services, ws, reviewer, record, ask, seen, task } = await finished();
+    expect((await record()).closed).toBe(true);
+    const reopened = await services.agents.reopen(ws, reviewer);
+    expect(reopened).toMatchObject({ id: reviewer, reopened: true, status: 'idle' });
+    expect(reopened.closed).toBe(false);
+    expect(reopened.maxCalls).toBeUndefined();
+    expect(seen).toContainEqual({ type: 'agent.reopened', workspace: ws, agent: reopened });
+    await services.agents.close(ws, reviewer);
+
+    const resumed = await ask('Why that nit?');
+    expect(resumed.resumedFrom).toBe('s-review');
+    expect(resumed.received.at(-1)).toBe(`${REOPENED_NOTICE}\n\nWhy that nit?`);
+    expect((await record()).status).toBe('running');
+    expect((await services.tasks.get(ws, task)).status).toBe('done');
+  });
+
+  it('closes again when its turn ends in review or idle', async () => {
+    const { services, ws, reviewer, record, ask } = await finished();
+    const resumed = await ask();
+    resumed.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(await record()).toMatchObject({ closed: true, status: 'idle' });
+    expect((await record()).reopened).toBeUndefined();
+    expect(resumed.received.some((text) => text.includes('report_back'))).toBe(false);
+
+    const again = await ask('And stop?');
+    await services.agents.stop(ws, reviewer);
+    again.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
+    await settle();
+    expect((await record()).closed).toBe(true);
+  });
+
+  it('stays open while it waits on the user: after request_input, or with a row only the user answers', async () => {
+    const { reviewer, record, ask } = await finished();
+    const resumed = await ask();
+    await resumed.tool('request_input', { reason: 'Which nit?' });
+    resumed.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect(await record()).toMatchObject({ id: reviewer, status: 'input', reopened: true });
+    expect((await record()).closed).toBe(false);
+
+    const other = await finished();
+    const asked = await other.ask();
+    // A tool call's own permission expires with the turn; a gate row outlives it.
+    await other.services.agents.addGate(other.ws, other.reviewer, { title: 'Allow it?', detail: 'x' });
+    asked.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    expect((await other.record()).closed).toBe(false);
+  });
+
+  it('blocks edits while a task of a role that needs a repo runs, and only for a reopened agent', async () => {
+    const { services, ws, agent, reviewer, ask } = await finished();
+    expect(await services.agents.editsBlocked(ws, reviewer)).toBeUndefined();
+    const resumed = await ask();
+    expect(resumed.options.editsBlocked).toBeDefined();
+    expect(await services.agents.editsBlocked(ws, reviewer)).toBeUndefined();
+    await services.orchestrator.delegate(ws, agent, { role: 'researcher', title: 'Dig', instruction: 'Dig' });
+    await settle();
+    expect(await services.agents.editsBlocked(ws, reviewer)).toBeUndefined();
+    const coding = await services.orchestrator.delegate(ws, agent, { role: 'coder', title: 'Build', instruction: 'Build it' });
+    await settle();
+    expect(await resumed.options.editsBlocked!()).toMatch(new RegExp(`task ${coding!.id} \\(coder\\) is changing code right now`));
+    expect(await services.agents.editsBlocked(ws, agent)).toBeUndefined();
   });
 });

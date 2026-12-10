@@ -206,3 +206,34 @@ describe('retry and cancel', () => {
     expect((await agentOf(sub.agent)).closed).toBe(true);
   });
 });
+
+describe('a reopened task agent', () => {
+  it('ends its turns without finishing the task again or telling the delegating agent, and its questions go to the user', async () => {
+    const { delegate, endTurn, parentSession, agentOf, services, ws, updates, backend, parent } = await setup();
+    await endTurn(parentSession);
+    const { session, agent } = await delegate();
+    await services.orchestrator.report(ws, agent, 'Looks good.');
+    await endTurn(session);
+    expect(updates()).toHaveLength(1);
+    const before = await services.posts.list(ws);
+
+    await services.agents.reopen(ws, agent);
+    await services.agents.send(ws, agent, 'Why?');
+    const resumed = backend.last();
+    await endTurn(resumed);
+    expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'done', result: 'Looks good.' });
+    expect((await agentOf(agent)).closed).toBe(true);
+    expect(updates()).toHaveLength(1);
+    expect(services.orchestrator.pendingFor(ws, parent.id)).toHaveLength(0);
+
+    await services.agents.reopen(ws, agent);
+    await services.agents.send(ws, agent, 'And then?');
+    await backend.last().tool('request_input', { reason: 'Which file?' });
+    await endTurn(backend.last());
+    expect((await services.tasks.get(ws, 't1')).status).toBe('done');
+    expect(await agentOf(agent)).toMatchObject({ status: 'input', closed: false });
+    expect(updates()).toHaveLength(1);
+    const after = (await services.posts.list(ws)).slice(before.length);
+    expect(after.filter((post) => post.kind === 'task')).toEqual([]);
+  });
+});
