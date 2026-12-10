@@ -429,8 +429,16 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       if (!agent.task) throw new ConflictError(`${agent.name} worked on no task: only a finished task's agent can be reopened.`);
       const task = await store.getTask(workspace, agent.task);
       if (!task || !FINAL_TASK_STATUSES.includes(task.status)) throw new ConflictError(`${agent.name}'s task ${agent.task} is ${task?.status ?? 'gone'}: reopen it once the task is over.`);
+      // Checked again inside the update, so two tabs reopening at once give one step and one event.
       // The size it had for its task bounds a task's turn, not a follow-up conversation the user drives.
-      await records.patch(workspace, id, { closed: false, reopened: true, status: 'idle', maxCalls: undefined });
+      await store.updateWorkspace(workspace, (w) => ({
+        ...w,
+        agents: w.agents.map((a) => {
+          if (a.id !== id) return a;
+          if (!a.closed) throw new ConflictError(`${a.name} is open already.`);
+          return { ...a, closed: false, reopened: true, status: 'idle', maxCalls: undefined };
+        }),
+      }));
       await records.addStep(workspace, { kind: 'tool', agent: id, at: clock.now().toISOString(), tool: 'drums', summary: 'Reopened for follow-up questions. It closes again when its turn ends.' });
       const reopened = await records.find(workspace, id);
       events.emit({ type: 'agent.reopened', workspace, agent: reopened });
@@ -504,6 +512,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
             await records.addError(workspace.id, agent.id, 'drums restarted while this waited for your answer, so the call never ran. Send a message to carry on.');
           }
           if (agent.status === 'running' || expired > 0) await records.patch(workspace.id, agent.id, { status: 'idle' });
+          // A reopened agent closes when its turn ends; a restart ended it, unless it waits on the user.
+          if (agent.reopened && !agent.closed && agent.status !== 'input' && (await permissions.pendingOf(workspace.id, agent.id)).length === 0) {
+            await records.patch(workspace.id, agent.id, { closed: true, reopened: undefined, status: 'idle' });
+            events.emit({ type: 'agent.closed', workspace: workspace.id, agent: agent.id });
+          }
         }
       }
     },

@@ -470,6 +470,32 @@ describe('reopening', () => {
     await expect(services.orchestrator.report(ws, reviewer, 'Again.')).rejects.toThrow('Your task is over: answer the user directly.');
   });
 
+  it('reopens once when two tabs reopen at the same time', async () => {
+    const { services, ws, reviewer, seen } = await finished();
+    const results = await Promise.allSettled([services.agents.reopen(ws, reviewer), services.agents.reopen(ws, reviewer)]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(seen.filter((e) => e.type === 'agent.reopened')).toHaveLength(1);
+    const steps = (await services.workspaces.state(ws)).steps.filter((s) => s.kind === 'tool' && s.summary.startsWith('Reopened'));
+    expect(steps).toHaveLength(1);
+  });
+
+  it('is closed by a restart mid-turn, but stays open when it waits on the user', async () => {
+    const { services, record, ask } = await finished();
+    await ask();
+    expect((await record()).status).toBe('running');
+    await services.agents.recover();
+    expect(await record()).toMatchObject({ closed: true, status: 'idle' });
+    expect((await record()).reopened).toBeUndefined();
+
+    const other = await finished();
+    const asked = await other.ask();
+    await asked.tool('request_input', { reason: 'Which nit?' });
+    asked.emit({ type: 'turn.ended', outcome: 'success' });
+    await settle();
+    await other.services.agents.recover();
+    expect(await other.record()).toMatchObject({ id: other.reviewer, closed: false, reopened: true, status: 'input' });
+  });
+
   it('stays open while it waits on the user: after request_input, or with a row only the user answers', async () => {
     const { reviewer, record, ask } = await finished();
     const resumed = await ask();
