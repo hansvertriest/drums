@@ -70,6 +70,40 @@ describe('the workspaces store', () => {
     expect(useAgents().current?.id).toBe('ag');
   });
 
+  it('reopens a closed agent as the composer target, and closes it again on agent.closed', async () => {
+    const reviewer = { id: 'ag2', role: 'reviewer', name: 'Reviewer', status: 'idle' as const, closed: true };
+    answer = async () => json({ ...state(), workspace: { ...state().workspace, agents: [scoper, reviewer] } });
+    const store = useWorkspaces();
+    await store.open('w1');
+    const agents = useAgents();
+    expect(agents.open.map((a) => a.id)).toEqual(['ag']);
+
+    answer = async () => json({ ...reviewer, closed: false, reopened: true });
+    await store.reopenAgent('ag2');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/workspaces/w1/agents/ag2/reopen', expect.objectContaining({ method: 'POST' }));
+    expect(agents.open.map((a) => a.id)).toEqual(['ag', 'ag2']);
+    expect(agents.current).toMatchObject({ id: 'ag2', reopened: true });
+
+    // The event that follows changes nothing more, and no second copy appears.
+    FakeEventSource.last.event({ type: 'agent.reopened', workspace: 'w1', agent: { ...reviewer, closed: false, reopened: true } });
+    expect(agents.agents.filter((a) => a.id === 'ag2')).toHaveLength(1);
+
+    FakeEventSource.last.event({ type: 'agent.closed', workspace: 'w1', agent: 'ag2' });
+    expect(agents.open.map((a) => a.id)).toEqual(['ag']);
+    expect(agents.agents.find((a) => a.id === 'ag2')?.reopened).toBeUndefined();
+    expect(agents.current?.id).toBe('ag');
+  });
+
+  it('shows an agent another tab reopened when agent.reopened arrives', async () => {
+    const reviewer = { id: 'ag2', role: 'reviewer', name: 'Reviewer', status: 'idle' as const, closed: true };
+    answer = async () => json({ ...state(), workspace: { ...state().workspace, agents: [scoper, reviewer] } });
+    const store = useWorkspaces();
+    await store.open('w1');
+    FakeEventSource.last.event({ type: 'agent.reopened', workspace: 'w1', agent: { ...reviewer, closed: false, reopened: true } });
+    expect(useAgents().open.map((a) => a.id)).toEqual(['ag', 'ag2']);
+    expect(useAgents().current?.id).toBe('ag');
+  });
+
   it('keeps events that arrive while a reload is on its way', async () => {
     const store = useWorkspaces();
     await store.open('w1');
