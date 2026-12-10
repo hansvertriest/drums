@@ -14,6 +14,8 @@ export const Agent = z.object({
   sessionId: z.string().min(1).optional(),
   /** Closed by the user: no tab and no session, but kept so its posts still name it. */
   closed: z.boolean().optional(),
+  /** Reopened after its task finished, for follow-up questions: it closes again by itself when its turn ends. */
+  reopened: z.boolean().optional(),
   /** The task it was started for. Such an agent works on that task only. */
   task: TaskId.optional(),
   /** The agent that delegated that task. */

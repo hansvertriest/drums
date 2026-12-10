@@ -27,15 +27,24 @@ export const useAgents = defineStore('agents', () => {
   };
   const close = (id: AgentId) => {
     const agent = agents.value.find((a) => a.id === id);
-    if (agent) agent.closed = true;
+    if (agent) {
+      agent.closed = true;
+      delete agent.reopened;
+    }
     if (currentId.value === id) currentId.value = open.value[0]?.id;
+  };
+  /** Open again for follow-up questions: the record as the server has it now, back in the picker. */
+  const reopen = (agent: Agent) => {
+    const index = agents.value.findIndex((a) => a.id === agent.id);
+    if (index === -1) agents.value.push(agent);
+    else agents.value[index] = agent;
   };
   const setHeld = (next: HeldMessage[]) => {
     held.value = next;
   };
   const nameOf = (id: AgentId) => agents.value.find((agent) => agent.id === id)?.name ?? '';
 
-  return { agents, open, currentId, current, held, load, add, setStatus, close, setHeld, nameOf };
+  return { agents, open, currentId, current, held, load, add, setStatus, close, reopen, setHeld, nameOf };
 });
 
 export const agentsLive: LiveModuleFactory = () => {
@@ -45,6 +54,7 @@ export const agentsLive: LiveModuleFactory = () => {
       'agent.added': (event) => agents.add(event.agent),
       'agent.status': (event) => agents.setStatus(event.agent, event.status),
       'agent.closed': (event) => agents.close(event.agent),
+      'agent.reopened': (event) => agents.reopen(event.agent),
       // Usage is shown by the metrics read model (M13), not from single turns.
       'agent.turn': () => {},
       // Decisions show as posts in the thread; the log view comes with M12.

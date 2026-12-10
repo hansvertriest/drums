@@ -2,6 +2,7 @@ import { createSdkMcpServer, tool, type CanUseTool, type HookCallback, type Opti
 import type { AgentSessionOptions, SystemAccess } from '@drums/core';
 import { toMcpTools } from '../../mcp/sdk-tools.js';
 import { qualifiedToolName, SERVER_NAME } from './messages.js';
+import { reopenedEditGuard } from './permission-gate.js';
 
 /** Built-ins that wait on a person at the terminal. In drums, request_input does that. */
 const TERMINAL_ONLY_TOOLS = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'];
@@ -68,6 +69,7 @@ export function sessionOptions(session: AgentSessionOptions, model: string, choi
     strictMcpConfig: true,
     ...(session.maxTurns ? { maxTurns: session.maxTurns } : {}),
     ...BY_ACCESS[session.access](allowed, choices),
+    ...(session.access === 'shell-and-files' && session.editsBlocked ? { hooks: { PreToolUse: [{ hooks: [reopenedEditGuard(session.editsBlocked)] }] } } : {}),
     mcpServers: {
       [SERVER_NAME]: createSdkMcpServer({
         name: SERVER_NAME,

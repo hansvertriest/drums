@@ -24,6 +24,11 @@ export const agentRoutes: RouteGroup = {
       .post('/:a/close', async (c) => {
         await services.agents.close(workspaceParam(c), agentParam(c));
         return c.body(null, 204);
+      })
+      // A finished task's agent, open again for follow-up questions (spec §4.1).
+      .post('/:a/reopen', async (c) => {
+        const agent = await services.agents.reopen(workspaceParam(c), agentParam(c));
+        return c.json(agent satisfies Agent);
       });
   },
 };

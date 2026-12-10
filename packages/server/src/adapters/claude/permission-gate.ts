@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { CanUseTool, PermissionMode, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback, PermissionMode, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { DESIGNS_FOLDER, type AgentEvent } from '@drums/core';
 import type { PermissionDecision } from '@drums/protocol';
 import { realLocation } from './file-writes.js';
@@ -24,6 +24,27 @@ export function isWorkspaceEdit(cwd: string, tool: string, input: Record<string,
   const parts = inside.split(sep);
   if (parts.some((part) => GUARDED_FOLDERS.includes(part))) return false;
   return !writesDesigns || (parts[0] === DESIGNS_FOLDER && parts.length > 1);
+}
+
+/**
+ * For a reopened agent, ahead of `auto` mode's classifier: while a Coder task runs, a file edit is refused with
+ * the reason, and a shell call, which may edit too, goes to the user with it. Otherwise nothing changes (spec §4.1).
+ */
+export function reopenedEditGuard(editsBlocked: () => Promise<string | undefined>): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const edits = EDIT_TOOLS.includes(input.tool_name);
+    if (!edits && input.tool_name !== 'Bash') return {};
+    const reason = await editsBlocked();
+    if (!reason) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: edits ? 'deny' : 'ask',
+        permissionDecisionReason: reason,
+      },
+    };
+  };
 }
 
 export interface GateScope {

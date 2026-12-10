@@ -55,6 +55,11 @@ export interface AgentSessionOptions {
   writesDesigns?: boolean;
   /** The most model calls a turn may make. None means no limit. */
   maxTurns?: number;
+  /**
+   * Asked before every file edit and shell call, for a reopened agent: why it may not change code right now,
+   * or undefined if it may (spec §4.1). Absent: nothing beyond the usual permissions.
+   */
+  editsBlocked?: () => Promise<string | undefined>;
 }
 
 export interface AgentSession {

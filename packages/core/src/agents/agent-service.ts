@@ -1,8 +1,9 @@
+import { FINAL_TASK_STATUSES, type TaskStatus } from '@drums/protocol';
 import type { Agent, AgentId, Focus, HeldMessage, NudgeCounts, PermissionDecision, PermissionRequest, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import type { EventBus } from '../events/event-bus.js';
-import { NotFoundError } from '../errors.js';
+import { ConflictError, NotFoundError } from '../errors.js';
 import { focusBlock } from '../focus/focus-block.js';
 import { imagesBlock, savePastedImages, type PastedImage } from '../images/pasted-images.js';
 import { workspaceOverview } from '../overview/overview.js';
@@ -80,6 +81,13 @@ export interface AgentService {
    * What was held for it never goes: an error step names it, and held answers are pending again.
    */
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
+  /**
+   * Opens a closed agent again whose task is over, for follow-up questions in its own session. Its task stays as
+   * it is. It closes again by itself when a turn ends, unless something waits on the user (spec §4.1).
+   */
+  reopen(workspace: WorkspaceId, agent: AgentId): Promise<Agent>;
+  /** Why a reopened agent may not edit files right now: a Coder task runs. Undefined if it may. */
+  editsBlocked(workspace: WorkspaceId, agent: AgentId): Promise<string | undefined>;
   /** An allow/deny row the agent waits on beyond its turn; the agent needs the user until it is answered. */
   addGate(workspace: WorkspaceId, agent: AgentId, row: Pick<PermissionRequest, 'title' | 'detail' | 'gate'>): Promise<void>;
   /** Puts the agent in Needs input with this note, at once, or when its turn ends if it runs. */
@@ -113,7 +121,7 @@ export interface AgentService {
 }
 
 export interface AgentServiceDeps {
-  store: WorkspaceStore & PostStore & ImageStore & TurnStore & Pick<TaskStore, 'getTask'>;
+  store: WorkspaceStore & PostStore & ImageStore & TurnStore & Pick<TaskStore, 'getTask' | 'listTasks'>;
   backend: AgentBackend;
   events: EventBus;
   clock: Clock;
@@ -148,6 +156,18 @@ export interface AgentServiceDeps {
   firstRole: RoleId;
 }
 
+/** A task in these holds its worktree: a reopened agent doesn't edit meanwhile. */
+const ACTIVE_TASK: readonly TaskStatus[] = ['running', 'waiting'];
+
+/** With every message to a reopened agent: what it is for, and the rule for edits (spec §4.1). */
+export const REOPENED_NOTICE = [
+  '<drums-reopened>',
+  'Your task is over and stays as it is; the user reopened you to ask follow-up questions or iterate, with your full context.',
+  'Answer them. Do not report back: nobody waits for a result, and you close again by yourself when this turn ends.',
+  'You may change code only while no Coder task runs. While one does, edits are refused: answer, and say what you would change.',
+  '</drums-reopened>',
+].join('\n');
+
 /** How held messages are named in an error step: a message by its start, a Send group by what it carries. */
 const heldNames = (held: Outgoing[]) =>
   held
@@ -174,7 +194,10 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     endOfTurn,
     overview: (workspace, agent) => freshStart(workspace, agent),
     handOver: (workspace, sender, request) => handover.whenTurnEnded(workspace, sender, request),
-    turnOver: (workspace, agent, stopped) => flushHeld(workspace, agent, stopped),
+    turnOver: async (workspace, agent, stopped) => {
+      await flushHeld(workspace, agent, stopped);
+      await closeIfReopened(workspace, agent);
+    },
     async options(workspace, agent) {
       const role = roles.get(agent.role);
       // In an orchestrated workspace an agent started for a task reports back instead of handing over.
@@ -196,6 +219,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         access: role.access ?? 'tools-only',
         ...(role.writesDesigns ? { writesDesigns: true } : {}),
         ...(agent.maxCalls ? { maxTurns: agent.maxCalls } : {}),
+        ...(agent.reopened ? { editsBlocked: () => service.editsBlocked(workspace, agent.id) } : {}),
       };
     },
   });
@@ -271,7 +295,9 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await giveBack(workspace, id, held, false).catch(() => undefined);
       throw error;
     }
-    if (!(await sessions.deliver(workspace, id, outgoing.map((out) => out.text).join('\n\n')))) {
+    const text = outgoing.map((out) => out.text).join('\n\n');
+    const notice = (await records.find(workspace, id)).reopened ? `${REOPENED_NOTICE}\n\n` : '';
+    if (!(await sessions.deliver(workspace, id, `${notice}${text}`))) {
       await giveBack(workspace, id, held, true);
       return false;
     }
@@ -295,6 +321,21 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await deliverAll(workspace, id, holds.take(workspace, id));
     } catch (error) {
       await records.addError(workspace, id, `Could not deliver what was held: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /**
+   * A reopened agent's turn is over: it closes again, unless it runs on, something is held for it, or it waits
+   * on the user (its own `request_input`, or a row only the user can answer). Never rejects.
+   */
+  async function closeIfReopened(workspace: WorkspaceId, id: AgentId) {
+    try {
+      const agent = await records.find(workspace, id);
+      if (!agent.reopened || agent.closed || agent.status === 'input' || service.busy(workspace, id)) return;
+      if ((await permissions.pendingOf(workspace, id)).length > 0) return;
+      await service.close(workspace, id);
+    } catch (error) {
+      await records.addError(workspace, id, `Could not close it again: ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
     }
   }
 
@@ -374,8 +415,30 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         await records.addError(workspace, id, `Closed with ${heldNames(dropped)} still held, so ${dropped.length === 1 ? 'it' : 'they'} never went.${groups}`);
       }
       await permissions.expireAll(workspace, id);
-      await records.patch(workspace, id, { closed: true, status: 'idle' });
+      await records.patch(workspace, id, { closed: true, reopened: undefined, status: 'idle' });
       events.emit({ type: 'agent.closed', workspace, agent: id });
+    },
+    async reopen(workspace, id) {
+      const found = await store.getWorkspace(workspace);
+      refuseIfArchived(found);
+      const agent = await records.find(workspace, id);
+      if (!agent.closed) throw new ConflictError(`${agent.name} is open already.`);
+      if (roles.has(agent.role) && roles.get(agent.role).orchestrates) throw new ConflictError(`${agent.name} orchestrates: it is not reopened, start a new one instead.`);
+      if (!agent.task) throw new ConflictError(`${agent.name} worked on no task: only a finished task's agent can be reopened.`);
+      const task = await store.getTask(workspace, agent.task);
+      if (!task || !FINAL_TASK_STATUSES.includes(task.status)) throw new ConflictError(`${agent.name}'s task ${agent.task} is ${task?.status ?? 'gone'}: reopen it once the task is over.`);
+      // The size it had for its task bounds a task's turn, not a follow-up conversation the user drives.
+      await records.patch(workspace, id, { closed: false, reopened: true, status: 'idle', maxCalls: undefined });
+      await records.addStep(workspace, { kind: 'tool', agent: id, at: clock.now().toISOString(), tool: 'drums', summary: 'Reopened for follow-up questions. It closes again when its turn ends.' });
+      const reopened = await records.find(workspace, id);
+      events.emit({ type: 'agent.reopened', workspace, agent: reopened });
+      return reopened;
+    },
+    async editsBlocked(workspace, id) {
+      const agent = await records.find(workspace, id).catch(() => undefined);
+      if (!agent?.reopened) return undefined;
+      const coding = (await store.listTasks(workspace)).find((task) => task.agent !== id && ACTIVE_TASK.includes(task.status) && roles.has(task.role) && roles.get(task.role).needsRepo === true);
+      return coding ? `${agent.name} was reopened, and task ${coding.id} (${coding.role}) is changing code right now: answer, but don't edit files until it is over.` : undefined;
     },
     async addGate(workspace, id, row) {
       await records.findOpen(workspace, id);
