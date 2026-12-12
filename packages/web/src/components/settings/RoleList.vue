@@ -3,15 +3,16 @@ import type { RoleId } from '@drums/protocol';
 import { useRolePrompts } from '../../stores/role-prompts';
 
 const prompts = useRolePrompts();
-const emit = defineEmits<{ pick: [id: RoleId] }>();
+const emit = defineEmits<{ pick: [id: RoleId]; create: [] }>();
 </script>
 
 <template>
   <nav class="roles" aria-label="Roles">
-    <button v-for="role in prompts.roles" :key="role.id" type="button" class="role" :class="{ on: role.id === prompts.currentId }" @click="emit('pick', role.id)">
+    <button v-for="role in prompts.roles" :key="role.id" type="button" class="role" :class="{ on: !prompts.creating && role.id === prompts.currentId }" @click="emit('pick', role.id)">
       <span class="name">{{ role.name }}</span>
-      <span class="version">{{ role.version === 0 ? 'built-in' : `v${role.version}` }}</span>
+      <span class="version">{{ role.builtIn ? 'built-in' : 'custom' }}<template v-if="role.version > 0"> · v{{ role.version }}</template></span>
     </button>
+    <button type="button" class="role new" :class="{ on: prompts.creating }" @click="emit('create')">+ New agent</button>
   </nav>
 </template>
 
@@ -31,6 +32,12 @@ const emit = defineEmits<{ pick: [id: RoleId] }>();
   background: none;
   text-align: left;
 }
+@media (pointer: coarse) {
+  .role {
+    min-height: 44px;
+    align-items: center;
+  }
+}
 .role:hover {
   background: var(--surface-2);
 }
@@ -41,5 +48,9 @@ const emit = defineEmits<{ pick: [id: RoleId] }>();
 .version {
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+.new {
+  color: var(--muted);
 }
 </style>

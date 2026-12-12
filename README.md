@@ -38,11 +38,15 @@ The `drums` command itself lands in `node_modules/.bin` only if `packages/cli/di
 
 ## Your own roles and strategies
 
-drums reads roles and strategies you write by hand from `<home>` (`~/.drums`, or `DRUMS_HOME`). Roles are read once at server start, so **restart the server to pick up a new or changed `role.json`**. Strategies are read from disk whenever they are listed.
+drums keeps your own roles (agents) and strategies in `<home>` (`~/.drums`, or `DRUMS_HOME`). Make them in Settings, or write the files by hand:
+
+- **Agents:** Settings → Role prompts → **+ New agent**: a name, a summary, the approach, the tools (the usual ones are preselected), access, whether it needs a repo, and its default task kind. It is written as `role.json` (below) and offered at once to the orchestrator, handovers and the role picker, without a restart. A custom agent's details can be edited in Settings, and **Delete agent** renames its folder to `<id>.deleted-<time>` rather than erasing it. Built-in roles can't be edited beyond their approach, or deleted.
+- **By hand:** hand-written roles are read once at server start, so **restart the server to pick up a `role.json` you wrote or changed yourself**.
+- **Strategies:** Settings → Strategies → **+ New strategy**, or by hand (below); they are read from disk whenever they are listed.
 
 ### Roles: `<home>/roles/<id>/role.json`
 
-The folder name is the role's id: lowercase letters, digits and dashes, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `coder`, `reviewer`, `orchestrator`).
+The folder name is the role's id (Settings makes it from the name: "Tech Writer" → `tech-writer`): lowercase letters, digits and dashes, not `options`, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `coder`, `reviewer`, `orchestrator`).
 
 ```json
 {

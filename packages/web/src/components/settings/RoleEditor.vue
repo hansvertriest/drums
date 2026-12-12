@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { useRolePrompts } from '../../stores/role-prompts';
 import { useUi } from '../../stores/ui';
+import type { CustomRoleSettings } from '@drums/protocol';
+import RoleDefinitionFields from './RoleDefinitionFields.vue';
 import RoleVersions from './RoleVersions.vue';
 
 const prompts = useRolePrompts();
 const ui = useUi();
 
 const run = (action: () => Promise<void>) => void action().catch(ui.report);
+const changeDefinition = (definition: CustomRoleSettings) => {
+  prompts.definition = definition;
+};
+const remove = () => {
+  if (window.confirm(`Delete the agent ${prompts.current?.name}? Its folder is renamed, not erased, and agents already running it are told it is gone.`)) run(prompts.remove);
+};
 const reset = () => {
-  if (window.confirm(`Go back to the built-in approach for the ${prompts.current?.name}? Saved versions stay in the list.`)) run(prompts.reset);
+  const which = prompts.current?.builtIn ? 'built-in' : 'original';
+  if (window.confirm(`Go back to the ${which} approach for the ${prompts.current?.name}? Saved versions stay in the list.`)) run(prompts.reset);
 };
 </script>
 
@@ -16,9 +25,25 @@ const reset = () => {
   <div v-if="prompts.current" class="editor">
     <header>
       <h2>{{ prompts.current.name }}</h2>
-      <span class="version">{{ prompts.current.version === 0 ? 'built-in' : `v${prompts.current.version}` }}</span>
+      <span class="version">{{ prompts.current.version === 0 ? (prompts.current.builtIn ? 'built-in' : 'original') : `v${prompts.current.version}` }}</span>
     </header>
     <p class="note">Applies to agents started from now on.</p>
+
+    <section v-if="!prompts.current.builtIn && prompts.definition" class="details" aria-label="Agent details">
+      <RoleDefinitionFields :definition="prompts.definition" :options="prompts.options" :disabled="prompts.busy" @change="changeDefinition" />
+      <div class="actions">
+        <button type="button" class="action-button danger" :disabled="prompts.busy" @click="remove">Delete agent</button>
+        <button
+          type="button"
+          class="action-button primary"
+          :disabled="prompts.busy || !prompts.definitionDirty || !prompts.definition.name.trim() || !prompts.definition.summary.trim() || prompts.definition.tools.length === 0"
+          @click="run(prompts.saveDefinition)"
+        >
+          Save details
+        </button>
+      </div>
+      <h3>Approach</h3>
+    </section>
 
     <template v-if="prompts.viewing">
       <div class="viewing">
@@ -31,7 +56,7 @@ const reset = () => {
     <textarea v-else v-model="prompts.draft" class="approach" spellcheck="false" aria-label="Approach" />
 
     <div v-if="!prompts.viewing" class="actions">
-      <button type="button" class="action-button" :disabled="prompts.busy || prompts.current.version === 0" @click="reset">Reset to built-in</button>
+      <button type="button" class="action-button" :disabled="prompts.busy || prompts.current.version === 0" @click="reset">{{ prompts.current.builtIn ? 'Reset to built-in' : 'Reset to original' }}</button>
       <button type="button" class="action-button primary" :disabled="prompts.busy || !prompts.dirty || !prompts.draft.trim()" @click="run(prompts.save)">Save</button>
     </div>
 
@@ -94,6 +119,26 @@ h2 {
   margin-right: auto;
   color: var(--muted);
   font-size: 12px;
+}
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.details h3 {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.details .actions .danger {
+  margin-right: auto;
+  color: var(--del);
+}
+@media (pointer: coarse) {
+  .action-button {
+    min-height: 44px;
+  }
 }
 .shared summary {
   cursor: pointer;

@@ -6,6 +6,7 @@ import { useStrategies } from '../../stores/strategies';
 import { SETTINGS_HASH, STRATEGIES_HASH, useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import RoleEditor from './RoleEditor.vue';
+import NewRoleForm from './NewRoleForm.vue';
 import RoleList from './RoleList.vue';
 import StrategyEditor from './StrategyEditor.vue';
 import StrategyList from './StrategyList.vue';
@@ -17,7 +18,10 @@ const workspaces = useWorkspaces();
 
 /** Unsaved edits are lost on switching roles, so ask first. Leaving the page asks in App.vue. */
 const pick = (id: RoleId) => {
-  if (id !== prompts.currentId && (!prompts.dirty || window.confirm(DISCARD))) void prompts.select(id).catch(ui.report);
+  if ((prompts.creating || id !== prompts.currentId) && (!prompts.dirty || window.confirm(DISCARD))) void prompts.select(id).catch(ui.report);
+};
+const newAgent = () => {
+  if (!prompts.creating && (!prompts.dirty || window.confirm(DISCARD))) void prompts.startNew().catch(ui.report);
 };
 const pickStrategy = (id: string) => {
   if ((strategies.creating || id !== strategies.currentId) && (!strategies.dirty || window.confirm(DISCARD))) strategies.select(id);
@@ -51,8 +55,9 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload));
       </nav>
     </header>
     <div v-if="ui.settingsSection === 'roles'" class="columns">
-      <RoleList @pick="pick" />
-      <RoleEditor />
+      <RoleList @pick="pick" @create="newAgent" />
+      <NewRoleForm v-if="prompts.creating" />
+      <RoleEditor v-else />
     </div>
     <div v-else class="columns">
       <StrategyList @pick="pickStrategy" @create="newStrategy" />

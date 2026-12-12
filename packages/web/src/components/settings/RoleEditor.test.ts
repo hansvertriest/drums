@@ -6,7 +6,7 @@ import { useRolePrompts } from '../../stores/role-prompts';
 import { useUi } from '../../stores/ui';
 import RoleEditor from './RoleEditor.vue';
 
-const coder = (over: Partial<RolePrompt> = {}): RolePrompt => ({ id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '# The artifact contract', ...over });
+const coder = (over: Partial<RolePrompt> = {}): RolePrompt => ({ id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '# The artifact contract', builtIn: true, ...over });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 let routes: Record<string, () => Response>;
@@ -105,5 +105,71 @@ describe('the role editor', () => {
     expect(editor.get('details.shared summary').text()).toBe('Shared by every role');
     expect(editor.get('details.shared pre').text()).toContain('# The artifact contract');
     expect(editor.findAll('textarea')).toHaveLength(1);
+    expect(editor.find('.details').exists()).toBe(false);
+    expect(editor.findAll('button').map((b) => b.text())).not.toContain('Delete agent');
+  });
+});
+
+describe('the role editor for a custom agent', () => {
+  const writer = (over: Partial<RolePrompt> = {}): RolePrompt => ({
+    id: 'writer',
+    name: 'Writer',
+    version: 0,
+    approach: 'You write.',
+    shared: '# The artifact contract',
+    builtIn: false,
+    definition: { name: 'Writer', summary: 'Writes docs.', tools: ['post'] },
+    ...over,
+  });
+  const options = { tools: [{ id: 'post', description: 'Post a note.' }, { id: 'feed', description: 'Read the feed.' }], access: ['tools-only', 'shell-and-files'], taskKinds: ['build', 'research'], artifactKinds: ['html'] };
+
+  beforeEach(() => {
+    routes = {
+      'GET /api/roles': () => json([coder(), writer()]),
+      'GET /api/roles/coder/versions': () => json([]),
+      'GET /api/roles/writer/versions': () => json([]),
+      'GET /api/roles/options': () => json(options),
+    };
+  });
+
+  const open = async () => {
+    const { prompts, editor } = await setup();
+    await prompts.select('writer');
+    await flushPromises();
+    const button = (text: string) => editor.findAll('button').find((b) => b.text() === text)!;
+    return { prompts, editor, button };
+  };
+
+  it('edits its details and saves them, keeping the approach', async () => {
+    const { editor, button, prompts } = await open();
+    expect((editor.get('input[name="name"]').element as HTMLInputElement).value).toBe('Writer');
+    expect(button('Save details').attributes('disabled')).toBeDefined();
+    let sent: unknown;
+    routes['PUT /api/roles/writer/definition'] = () => json(writer({ name: 'Scribe', definition: { name: 'Scribe', summary: 'Writes docs.', tools: ['post', 'feed'] } }));
+    fetchMock.mockImplementationOnce(async (path: string, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return routes[`${init?.method} ${path}`]!();
+    });
+    await editor.get('input[name="name"]').setValue('Scribe');
+    await editor.get('input[name="tool-feed"]').setValue(true);
+    expect(button('Save details').attributes('disabled')).toBeUndefined();
+    await button('Save details').trigger('click');
+    await flushPromises();
+    expect(sent).toMatchObject({ name: 'Scribe', tools: ['post', 'feed'] });
+    expect(prompts.current?.name).toBe('Scribe');
+    expect(prompts.definitionDirty).toBe(false);
+  });
+
+  it('deletes it only after confirming, and opens the next agent', async () => {
+    const { button, prompts } = await open();
+    routes['DELETE /api/roles/writer'] = () => new Response(null, { status: 204 });
+    vi.stubGlobal('confirm', () => false);
+    await button('Delete agent').trigger('click');
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/roles/writer', expect.objectContaining({ method: 'DELETE' }));
+    vi.stubGlobal('confirm', () => true);
+    await button('Delete agent').trigger('click');
+    await flushPromises();
+    expect(prompts.roles.map((role) => role.id)).toEqual(['coder']);
+    expect(prompts.currentId).toBe('coder');
   });
 });
