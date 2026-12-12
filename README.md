@@ -35,6 +35,66 @@ Agents use the machine's existing Claude Code login. The server binds to `127.0.
 
 The `drums` command itself lands in `node_modules/.bin` only if `packages/cli/dist` exists during an install, so on a fresh clone run `npm install` once more after the first build to use `npx drums`.
 
+## Your own roles and strategies
+
+drums reads roles and strategies you write by hand from `<home>` (`~/.drums`, or `DRUMS_HOME`). Roles are read once at server start, so **restart the server to pick up a new or changed `role.json`**. Strategies are read from disk whenever they are listed.
+
+### Roles: `<home>/roles/<id>/role.json`
+
+The folder name is the role's id: lowercase letters, digits and dashes, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `coder`, `reviewer`, `orchestrator`).
+
+```json
+{
+  "name": "Writer",
+  "summary": "Writes and updates the user-facing docs. Pick it when the goal is documentation.",
+  "approach": "You are the Writer in drums. You write the docs a goal needs, in an artifact the user can answer in...",
+  "tools": ["post", "artifact_list", "artifact_read", "artifact_create", "artifact_update", "request_input", "handover", "feed"],
+  "access": "shell-and-files",
+  "needsRepo": false,
+  "handoverNeedsOk": false,
+  "defaultArtifactKind": "html",
+  "defaultTaskKind": "design"
+}
+```
+
+- Required: `name`, `summary` (the role picker and the orchestrator read it to choose roles), `approach` (the role's own prompt, at most 20,000 characters) and `tools`.
+- `approach` may be left out of `role.json` and written in `approach.md` beside it instead.
+- Optional: `access` (`tools-only`, or `shell-and-files` for a shell and the repos; without it, only the tools), `needsRepo`, `handoverNeedsOk` (a handover to it waits for your OK), `defaultArtifactKind` (`html`), `defaultTaskKind` (`build`, `review`, `fix`, `research` or `design`).
+- Every role gets the same shared blocks as the built-ins (reading the code, working together, the artifact contract). Custom roles can't orchestrate.
+- The `approach` in `role.json` is the role's version 0: edit it further in Settings like any built-in, which saves `v1.md` and so on beside it.
+- A role that can't be used (invalid JSON, a missing field, an unknown tool or a built-in id) is skipped with a warning naming the file in the server log; the server still starts. A folder without `role.json` only holds Settings versions of a built-in's prompt.
+
+Tool ids:
+
+| Tool | What it does |
+|---|---|
+| `post` | post a note in the agent's thread |
+| `artifact_list`, `artifact_read`, `artifact_create`, `artifact_update` | work with artifacts |
+| `request_input` | mark the agent as needing input |
+| `handover` | hand work to another role |
+| `feed` | read what the other agents posted |
+| `impact` | ask dyffle what a symbol or file is connected to (coder) |
+| `report_back` | report a delegated task's result |
+| `delegate`, `propose_plan`, `task_board`, `answer_task`, `retry_task`, `cancel_task`, `decide`, `finish_job`, `propose_change`, `apply_changes` | orchestration; meant for the orchestrator |
+
+### Strategies: `<home>/strategies/<id>/v1.json`
+
+The folder name is the strategy's id, under the same rule as roles. A folder with the id of a built-in strategy overrides it.
+
+```json
+{
+  "name": "Careful",
+  "whenToUse": "Risky changes to code others depend on.",
+  "playbook": "Scope first, have the coder build in small tasks, review every risky one before moving on...",
+  "settings": { "autonomy": 1, "reviews": "risky", "taskSize": "S" }
+}
+```
+
+- `settings`: `autonomy` 1, 2 or 3; `reviews` `end`, `risky` or `milestone`; `taskSize` `S`, `M` or `L`; optional `maxParallel`.
+- Write `v2.json` and so on for new versions: without a `meta.json` the highest version is current. `version` defaults to the number in the file name and `savedAt` to the file's modification time.
+- Saving or resetting the strategy in Settings writes `meta.json`; from then on it says which version is current.
+- A version file that can't be read is skipped with a warning in the server log.
+
 ## dyffle
 
 dyffle is an ordinary dependency of `packages/server`, from the npm registry (`dyffle@^0.8.0`). Only `packages/server/src/adapters/dyffle` may import it. To try a local dyffle checkout, run `npm link dyffle` after `npm link` in that checkout; the next `npm install` puts the published package back.

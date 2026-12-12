@@ -1,9 +1,9 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Strategies, StoredStrategy } from '@drums/core';
 import { StrategyId, StrategyVersion } from '@drums/protocol';
 import { z } from 'zod';
-import { readJson, toJson, writeAtomic, writeNew } from '../fs-store/files.js';
+import { readJson, readText, toJson, writeAtomic, writeNew } from '../fs-store/files.js';
 
 const Meta = z.object({ current: z.number().int().nonnegative(), deleted: z.boolean().optional() });
 const FILE = /^v(\d+)\.json$/;
@@ -14,11 +14,17 @@ const listDir = (dir: string) =>
     throw error;
   });
 
+const message = (error: unknown) => (error instanceof z.ZodError ? z.prettifyError(error) : error instanceof Error ? error.message : String(error));
+
 /**
  * `<home>/strategies/<id>/v3.json` per saved version, never rewritten, and `meta.json` with the current
  * version and whether it is deleted. Built-ins' version 0 lives in code, never here.
+ *
+ * A folder may also be written by hand: `v1.json` with just the draft and no `meta.json`. Then the
+ * highest version is current, `version` comes from the file name and `savedAt` from the file's mtime.
+ * A version file that can't be read is skipped with a warning, so one bad file never breaks the list.
  */
-export function createFsStrategies(home: string): Strategies {
+export function createFsStrategies(home: string, warn: (message: string) => void = (text) => console.warn(`drums: ${text}`)): Strategies {
   const root = join(home, 'strategies');
   const folder = (id: string) => join(root, StrategyId.parse(id));
   const metaFile = (id: string) => join(folder(id), 'meta.json');
@@ -26,11 +32,30 @@ export function createFsStrategies(home: string): Strategies {
   const numbers = async (id: string) =>
     (await listDir(folder(id))).flatMap((name) => FILE.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
 
+  const readVersion = async (id: string, version: number): Promise<StrategyVersion | undefined> => {
+    const file = join(folder(id), `v${version}.json`);
+    try {
+      const text = await readText(file);
+      if (text === undefined) return undefined;
+      const raw: unknown = JSON.parse(text);
+      const written = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+      const savedAt = written.savedAt ?? (await stat(file)).mtime.toISOString();
+      return StrategyVersion.parse({ ...written, version: written.version ?? version, savedAt });
+    } catch (error) {
+      warn(`skipped strategy version ${file}: ${message(error)}`);
+      return undefined;
+    }
+  };
+
   const get = async (id: string): Promise<StoredStrategy | undefined> => {
-    const meta = await readJson(metaFile(id), Meta);
-    if (!meta) return undefined;
-    const read = await Promise.all((await numbers(id)).map((n) => readJson(join(folder(id), `v${n}.json`), StrategyVersion)));
-    return { id, current: meta.current, ...(meta.deleted ? { deleted: true } : {}), versions: read.filter((v) => v !== undefined) };
+    const meta = await readJson(metaFile(id), Meta).catch((error: unknown) => {
+      warn(message(error));
+      return undefined;
+    });
+    const read = (await Promise.all((await numbers(id)).map((n) => readVersion(id, n)))).filter((v) => v !== undefined);
+    if (!meta && read.length === 0) return undefined;
+    const current = meta?.current ?? Math.max(...read.map((v) => v.version));
+    return { id, current, ...(meta?.deleted ? { deleted: true } : {}), versions: read };
   };
 
   const setMeta = async (id: string, change: (meta: z.infer<typeof Meta>) => z.infer<typeof Meta>) =>
