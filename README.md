@@ -40,13 +40,14 @@ The `drums` command itself lands in `node_modules/.bin` only if `packages/cli/di
 
 drums keeps your own roles (agents) and strategies in `<home>` (`~/.drums`, or `DRUMS_HOME`). Make them in Settings, or write the files by hand:
 
-- **Agents:** Settings → Role prompts → **+ New agent**: a name, a summary, the approach, the tools (the usual ones are preselected), access, whether it needs a repo, and its default task kind. It is written as `role.json` (below) and offered at once to the orchestrator, handovers and the role picker, without a restart. A custom agent's details can be edited in Settings, and **Delete agent** renames its folder to `<id>.deleted-<time>` rather than erasing it. Built-in roles can't be edited beyond their approach, or deleted.
+- **Agents:** Settings → Role prompts → **+ New agent**: a name, a summary, the approach, the tools (the usual ones are preselected), access, whether it needs a repo, and its default task kind. It is written as `role.json` (below) and offered at once to the orchestrator, handovers and the role picker, without a restart. A custom agent's details can be edited in Settings, and **Delete agent** renames its folder to `<id>.deleted-<time>` rather than erasing it. Built-in agents can be edited in Settings the same way (name, summary, tools, access and flags) and reset with **Reset details to built-in**: only what you changed is written to `<home>/roles/<id>/role.json`, and their approach keeps its own versions. They can't be deleted, and the tools the Orchestrator and Architect can't work without stay locked (shown checked and greyed out).
+- **Built-in strategies** are edited in Settings like new ones (name, when to use, playbook, every setting), saved as a new version, and **Reset to built-in** goes back to the code's.
 - **By hand:** hand-written roles are read once at server start, so **restart the server to pick up a `role.json` you wrote or changed yourself**.
 - **Strategies:** Settings → Strategies → **+ New strategy**, or by hand (below); they are read from disk whenever they are listed.
 
 ### Roles: `<home>/roles/<id>/role.json`
 
-The folder name is the role's id (Settings makes it from the name: "Tech Writer" → `tech-writer`): lowercase letters, digits and dashes, not `options`, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `coder`, `reviewer`, `orchestrator`).
+The folder name is the role's id (Settings makes it from the name: "Tech Writer" → `tech-writer`): lowercase letters, digits and dashes, not `options`, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `architect`, `coder`, `reviewer`, `orchestrator`): in a built-in's folder, `role.json` holds only the fields that override it, such as `{ "tools": [...] }`, never `approach`; `null` takes away a default (`"defaultTaskKind": null`).
 
 ```json
 {

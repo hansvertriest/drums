@@ -70,6 +70,23 @@ describe('the strategy editor', () => {
     expect(strategies.dirty).toBe(false);
   });
 
+  it('edits every field of a built-in that a new strategy has: name, when to use and playbook too', async () => {
+    const { editor, button, strategies } = await setup();
+    expect(strategies.current?.builtIn).toBe(true);
+    let sent: unknown;
+    routes['PUT /api/strategies/lean'] = (init) => {
+      sent = JSON.parse(String(init?.body));
+      return json(lean({ current: 1, versions: [version(0), version(1, { name: 'Leaner', whenToUse: 'Small things', playbook: 'Go.' })] }));
+    };
+    await editor.get('input[aria-label="Name"]').setValue('Leaner');
+    await editor.get('label.field input').setValue('Small things');
+    await editor.get('textarea[aria-label="Playbook"]').setValue('Go.');
+    await button('Save')!.trigger('click');
+    await flushPromises();
+    expect(sent).toEqual({ name: 'Leaner', whenToUse: 'Small things', playbook: 'Go.', settings: { autonomy: 3, reviews: 'end', taskSize: 'M' } });
+    expect(button('Reset to built-in')!.attributes('disabled')).toBeUndefined();
+  });
+
   it('starts a new strategy as a copy, and creates it', async () => {
     const { editor, button, strategies } = await setup();
     strategies.startNew();
