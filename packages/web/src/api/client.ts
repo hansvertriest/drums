@@ -11,10 +11,12 @@ import {
   RolePromptVersions,
   SendFeedbackResponse,
   SendMessageResponse,
+  SpeechStatus,
   Strategy,
   StrategyList,
   StrategySuggestion,
   StrategyVersion,
+  TranscriptionResponse,
   VersionResponse,
   Workspace,
   WorkspaceList,
@@ -106,4 +108,7 @@ export const api = {
   resetStrategy: (id: string) => request(`${strategyPath(id)}/reset`, Strategy, { method: 'POST' }),
   strategyVersion: (id: string, version: number) => request(`${strategyPath(id)}/versions/${version}`, StrategyVersion),
   suggestStrategy: (goal: string) => request(`/api/strategies/suggest?goal=${encodeURIComponent(goal)}`, StrategySuggestion),
+  speech: () => request('/api/speech', SpeechStatus),
+  /** The recording goes as it is, with its own type; Whisper answers with the text. */
+  transcribe: (audio: Blob) => request('/api/speech/transcribe', TranscriptionResponse, { method: 'POST', headers: { 'content-type': audio.type }, body: audio }),
 };

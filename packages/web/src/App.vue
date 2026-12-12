@@ -17,6 +17,7 @@ import { useHistoryBack } from './composables/useHistoryBack';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
 import { useSheet } from './stores/sheet';
+import { useSpeech } from './stores/speech';
 import { useStrategies } from './stores/strategies';
 import { SETTINGS_HASH, isSettingsHash, settingsSectionOf, useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
@@ -49,14 +50,22 @@ const onHash = () => {
 
 /** A phone drops the connection of an app in the background: coming back is not an outage. */
 const onVisible = () => {
+  if (document.visibilityState === 'visible') checkSpeech();
   if (document.visibilityState === 'visible' && ui.offline) void workspaces.boot().catch(ui.report);
 };
 
+/** The Whisper server may have come up or gone away while the app was elsewhere. */
+const speech = useSpeech();
+const checkSpeech = () => void speech.check();
+
 onMounted(() => {
+  checkSpeech();
+  window.addEventListener('focus', checkSpeech);
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVisible);
 });
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', checkSpeech);
   window.removeEventListener('hashchange', onHash);
   document.removeEventListener('visibilitychange', onVisible);
 });

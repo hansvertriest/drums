@@ -25,6 +25,7 @@ State lives in files, per spec §8. These environment variables move it; use the
 | `DRUMS_ROLE_PICKER_MODEL` | `models.rolePicker` in `config.json`, else the same default | the model that picks roles |
 | `DRUMS_MAX_PARALLEL` | `orchestration.maxParallel` in `config.json`, else 3 | how many delegated tasks run at once per workspace; more wait in a queue |
 | `DRUMS_ALLOWED_HOSTS` | none | comma-separated hostnames, without port, that a proxy such as `tailscale serve` reaches the server by; they get the API and map, and `X-Forwarded-Proto` is believed for them only |
+| `DRUMS_WHISPER_URL` | `speech.whisperUrl` in `config.json`, else none | the whisper.cpp server dictation goes to; see [Dictation with Whisper](#dictation-with-whisper) |
 | `ANTHROPIC_API_KEY` | none | with a key, roles are picked over the Anthropic API; without one, on the machine's Claude Code login |
 
 To attach repos to workspaces, list them in `config.json`: `{ "projects": ["/path/to/repo"] }`. A repo's folder name is what you see. Workspaces get a worktree of each repo, and base indexes are shared in `<home>/dyffle-base`.
@@ -98,6 +99,26 @@ The folder name is the strategy's id, under the same rule as roles. A folder wit
 > **Once `meta.json` exists, a new hand-written `vN.json` does not become current.** Saving or resetting the strategy in Settings writes `meta.json`, and from then on it says which version is current. To make your new file current, set `"current"` in `meta.json` to its number.
 
 - A version file that can't be read is skipped with a warning in the server log. If `meta.json` names a version that can't be read, the highest readable one is used.
+
+## Dictation with Whisper
+
+A mic button next to the message box (and the Send panel's note) lets you speak instead of type: tap to record, tap again to stop, and the text lands in the box without focusing it, so an iPad's keyboard stays down. Speech goes to a [whisper.cpp](https://github.com/ggml-org/whisper.cpp) `whisper-server` you run yourself; nothing leaves your machines.
+
+Point drums at it in `config.json`, or with `DRUMS_WHISPER_URL`, which wins:
+
+```json
+{ "speech": { "whisperUrl": "http://127.0.0.1:8080" } }
+```
+
+Start the server with `--convert`, which makes it run audio through `ffmpeg` (so `ffmpeg` must be installed): Safari records `audio/mp4` and Chrome `audio/webm`, and without it whisper-server takes only WAV.
+
+```sh
+whisper-server -m models/ggml-base.en.bin --host 127.0.0.1 --port 8080 --convert
+```
+
+- The button only shows when drums reaches the server: `GET /api/speech` probes it (any HTTP answer counts, 2 s timeout, cached 30 s), on page load and whenever the window comes back. Without a URL, dictation is off.
+- `POST /api/speech/transcribe` takes the raw recording (up to 25 MB) and forwards it to `<whisperUrl>/inference`; it answers 503 when Whisper isn't configured or reachable, 502 when Whisper fails.
+- **Browsers only give the microphone to secure pages.** `http://127.0.0.1` counts, but an iPad reaching drums over the network needs it on **https**, e.g. behind `tailscale serve` with `DRUMS_ALLOWED_HOSTS` set. On a plain-http page the button stays hidden.
 
 ## dyffle
 

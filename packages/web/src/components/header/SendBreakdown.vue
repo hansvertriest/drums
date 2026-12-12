@@ -2,6 +2,7 @@
 import type { AgentId } from '@drums/protocol';
 import { computed, ref } from 'vue';
 import { api } from '../../api/client';
+import { insertInto } from '../../composables/dictation';
 import { useSendGroups } from '../../composables/useSendGroups';
 import { DELIVERY_TEXT, deliveryOf } from '../../orchestration/send';
 import { useAgents } from '../../stores/agents';
@@ -9,6 +10,7 @@ import { useRecipient } from '../../composables/useRecipient';
 import { useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import HeldRow from '../chat/HeldRow.vue';
+import MicButton from '../shared/MicButton.vue';
 import RecipientMenu from '../shared/RecipientMenu.vue';
 import ResponsivePanel from '../shared/ResponsivePanel.vue';
 
@@ -24,6 +26,7 @@ const ui = useUi();
 const recipients = ref<Record<AgentId, AgentId>>({});
 const skipped = ref(new Set<AgentId>());
 const overall = ref('');
+const noteField = ref<HTMLTextAreaElement>();
 const sending = ref(false);
 const { groups } = useSendGroups(recipients);
 
@@ -128,7 +131,10 @@ const cancel = (id: string) => {
       <div class="acts small"><button type="button" class="link" @click="sendNow(id)">{{ sendNowLabel(id) }}</button></div>
     </section>
     <p v-if="groups.length === 0" class="hint">Nothing new to send. A note goes to {{ recipient.agent?.name }}.</p>
-    <textarea v-model="overall" aria-label="Overall note" placeholder="Anything else…" />
+    <div class="note">
+      <textarea ref="noteField" v-model="overall" aria-label="Overall note" placeholder="Anything else…" />
+      <MicButton @heard="(said) => (overall = insertInto(noteField, overall, said))" />
+    </div>
     <div class="acts">
       <button type="button" @click="ui.sendOpen = false">Close</button>
       <button class="primary" type="button" :disabled="!canSend" @click="send">Send</button>
@@ -218,10 +224,20 @@ h5 {
   font-size: 13px;
   color: var(--muted);
 }
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+}
+.note :deep(.mic-wrap) {
+  margin-top: 10px;
+}
 textarea {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   min-height: 70px;
-  margin-top: 12px;
   padding: 6px 8px;
   border: 0;
   border-radius: 8px;
