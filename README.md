@@ -57,11 +57,13 @@ The folder name is the role's id: lowercase letters, digits and dashes, and not 
 }
 ```
 
-- Required: `name`, `summary` (the role picker and the orchestrator read it to choose roles), `approach` (the role's own prompt, at most 20,000 characters) and `tools`.
+- Required: `name`, `summary` (the role picker and the orchestrator read it to choose roles), `approach` (the role's own prompt, at most 20,000 characters) and `tools` (at least one). Don't put an `id` in it: the folder name is the id.
 - `approach` may be left out of `role.json` and written in `approach.md` beside it instead.
 - Optional: `access` (`tools-only`, or `shell-and-files` for a shell and the repos; without it, only the tools), `needsRepo`, `handoverNeedsOk` (a handover to it waits for your OK), `defaultArtifactKind` (`html`), `defaultTaskKind` (`build`, `review`, `fix`, `research` or `design`).
 - Every role gets the same shared blocks as the built-ins (reading the code, working together, the artifact contract). Custom roles can't orchestrate.
 - The `approach` in `role.json` is the role's version 0: edit it further in Settings like any built-in, which saves `v1.md` and so on beside it.
+- After a Settings save, `role.json`'s approach is version 0; reset in Settings to go back to it.
+- If you remove a role that agents still have, those agents can only tell you it's gone and stop; it is no longer offered to hand work to.
 - A role that can't be used (invalid JSON, a missing field, an unknown tool or a built-in id) is skipped with a warning naming the file in the server log; the server still starts. A folder without `role.json` only holds Settings versions of a built-in's prompt.
 
 Tool ids:
@@ -91,9 +93,11 @@ The folder name is the strategy's id, under the same rule as roles. A folder wit
 ```
 
 - `settings`: `autonomy` 1, 2 or 3; `reviews` `end`, `risky` or `milestone`; `taskSize` `S`, `M` or `L`; optional `maxParallel`.
-- Write `v2.json` and so on for new versions: without a `meta.json` the highest version is current. `version` defaults to the number in the file name and `savedAt` to the file's modification time.
-- Saving or resetting the strategy in Settings writes `meta.json`; from then on it says which version is current.
-- A version file that can't be read is skipped with a warning in the server log.
+- Write `v2.json` and so on for new versions: without a `meta.json` the highest version is current. The file name decides the version: leave `version` out (a file that says another version is skipped). `savedAt` defaults to the file's modification time. `v0.json` is ignored: version 0 is a built-in's own.
+
+> **Once `meta.json` exists, a new hand-written `vN.json` does not become current.** Saving or resetting the strategy in Settings writes `meta.json`, and from then on it says which version is current. To make your new file current, set `"current"` in `meta.json` to its number.
+
+- A version file that can't be read is skipped with a warning in the server log. If `meta.json` names a version that can't be read, the highest readable one is used.
 
 ## dyffle
 

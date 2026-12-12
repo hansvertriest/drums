@@ -60,8 +60,9 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
     current: (id: RoleId) => prompts.current(role(id).id),
     /** The whole prompt for an agent that started on `version`. */
     async resolve(id: RoleId, version: PromptVersion, extras: readonly string[] = []): Promise<ResolvedPrompt> {
-      const definition = role(id);
-      const approach = await approachAt(definition, version);
+      // A role that is gone resolves to its placeholder, never to an override saved while it existed.
+      const definition = roles.get(id);
+      const approach = roles.has(id) ? await approachAt(definition, version) : definition.approach;
       return { prompt: composePrompt(approach ?? definition.approach, definition.shared, extras), missing: approach === undefined };
     },
   };

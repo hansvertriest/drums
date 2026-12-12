@@ -13,7 +13,7 @@ const RoleFile = z.strictObject({
   name: z.string().trim().min(1),
   summary: z.string().trim().min(1),
   approach: z.string().trim().min(1).max(MAX_APPROACH_LENGTH).optional(),
-  tools: z.array(z.string().min(1)),
+  tools: z.array(z.string().min(1)).min(1),
   access: z.enum(['tools-only', 'shell-and-files']).optional(),
   needsRepo: z.boolean().optional(),
   handoverNeedsOk: z.boolean().optional(),
@@ -57,7 +57,12 @@ export async function loadCustomRoles(home: string, checks: CustomRoleChecks): P
     }
     let parsed: z.infer<typeof RoleFile>;
     try {
-      parsed = RoleFile.parse(JSON.parse(text));
+      const raw: unknown = JSON.parse(text);
+      if (typeof raw === 'object' && raw !== null && 'id' in raw) {
+        skip(`remove "id": the folder name is the role's id, here "${id}".`);
+        continue;
+      }
+      parsed = RoleFile.parse(raw);
     } catch (error) {
       skip(error instanceof z.ZodError ? z.prettifyError(error) : message(error));
       continue;

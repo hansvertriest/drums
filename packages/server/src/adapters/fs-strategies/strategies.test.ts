@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createBuiltInStrategyRegistry, createStrategyService } from '@drums/core';
 import { createFsStrategies } from './strategies.js';
 
 const draft = { name: 'Mine', whenToUse: 'Always', playbook: 'Play', settings: { autonomy: 2 as const, reviews: 'end' as const, taskSize: 'M' as const } };
@@ -89,6 +90,65 @@ describe('hand-written strategies', () => {
     expect(warnings).toHaveLength(2);
     expect(warnings.some((text) => text.includes(join('strategies', 'mine', 'v2.json')))).toBe(true);
     expect(warnings.some((text) => text.includes(join('strategies', 'other', 'v1.json')))).toBe(true);
+  });
+
+  it('takes the version from the file name: a file saying another version is skipped, and a save adds no duplicate', async () => {
+    const warnings: string[] = [];
+    writeVersion('mine', 'v1.json', { ...draft, version: 2 });
+    const store = createFsStrategies(home, (text) => warnings.push(text));
+    expect(await store.get('mine')).toBeUndefined();
+    expect(warnings).toEqual([expect.stringContaining('it says version 2')]);
+    expect(await store.save('mine', { ...draft, playbook: 'Typed' })).toBe(2);
+    const stored = await store.get('mine');
+    expect(stored!.versions.map((v) => v.version)).toEqual([2]);
+    expect(stored!.current).toBe(2);
+  });
+
+  it('keeps a file that repeats its own version', async () => {
+    writeVersion('mine', 'v1.json', { ...draft, version: 1 });
+    expect(await createFsStrategies(home).get('mine')).toMatchObject({ current: 1, versions: [{ version: 1 }] });
+  });
+
+  it('never lets a file override a built-in as version 0', async () => {
+    const warnings: string[] = [];
+    writeVersion('lean-build', 'v1.json', { ...draft, version: 0 });
+    writeVersion('lean-build', 'v0.json', draft);
+    const store = createFsStrategies(home, (text) => warnings.push(text));
+    expect(await store.get('lean-build')).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    const service = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store });
+    const strategy = await service.get('lean-build');
+    expect(strategy.versions.map((v) => v.version)).toEqual([0]);
+    expect(strategy.versions[0]!.playbook).not.toBe('Play');
+  });
+
+  it('falls back to the highest readable version when meta.json points at a missing one', async () => {
+    const warnings: string[] = [];
+    writeVersion('mine', 'v1.json', draft);
+    writeVersion('mine', 'meta.json', { current: 3 });
+    const store = createFsStrategies(home, (text) => warnings.push(text));
+    expect(await store.get('mine')).toMatchObject({ current: 1 });
+    expect(warnings).toEqual([expect.stringContaining('version 3')]);
+  });
+
+  it('overwrites a malformed meta.json, counting the highest file as current', async () => {
+    writeVersion('mine', 'v1.json', draft);
+    writeVersion('mine', 'v2.json', { ...draft, playbook: 'Two' });
+    writeVersion('mine', 'meta.json', '{ nope');
+    const store = createFsStrategies(home, () => {});
+    await store.remove('mine');
+    expect(JSON.parse(readFileSync(join(home, 'strategies', 'mine', 'meta.json'), 'utf8'))).toEqual({ current: 2, deleted: true });
+  });
+
+  it('works through the strategy service: hand-written v1 on a built-in, then reset, then save', async () => {
+    writeVersion('lean-build', 'v1.json', { ...draft, playbook: 'Mine' });
+    const service = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store: createFsStrategies(home) });
+    expect((await service.get('lean-build')).current).toBe(1);
+    expect((await service.current('lean-build')).playbook).toBe('Mine');
+    expect((await service.reset('lean-build')).current).toBe(0);
+    const saved = await service.save('lean-build', { ...draft, playbook: 'Typed' });
+    expect(saved.current).toBe(2);
+    expect(saved.versions.map((v) => v.version)).toEqual([0, 1, 2]);
   });
 
   it('saves on top of a hand-written folder', async () => {

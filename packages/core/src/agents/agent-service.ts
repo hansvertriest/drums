@@ -2,7 +2,7 @@ import type { Agent, AgentId, Focus, HeldMessage, NudgeCounts, PermissionDecisio
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import type { EventBus } from '../events/event-bus.js';
-import { NotFoundError } from '../errors.js';
+import { InvalidError, NotFoundError } from '../errors.js';
 import { focusBlock } from '../focus/focus-block.js';
 import { imagesBlock, savePastedImages, type PastedImage } from '../images/pasted-images.js';
 import { workspaceOverview } from '../overview/overview.js';
@@ -226,6 +226,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
 
   /** The agent is new, so the overview goes in front of what it is told. */
   const startAgent = async (workspace: WorkspaceId, roleId: RoleId, { post, text }: AgentOpening, link?: TaskLink) => {
+    if (!roles.has(roleId)) throw new InvalidError(`Unknown role: ${roleId}.`);
     const role = roles.get(roleId);
     const id = ids.next();
     const promptVersion = await rolePrompts.current(role.id);

@@ -81,4 +81,12 @@ describe('custom roles from role.json', () => {
     expect(warnings).toHaveLength(4);
     for (const id of ['broken', 'nameless', 'boss', 'odd']) expect(warnings.some((text) => text.includes(join('roles', id, 'role.json')))).toBe(true);
   });
+
+  it('skips a role without tools, and says the folder is the id when role.json has one', async () => {
+    write('mute', 'role.json', { ...valid, tools: [] });
+    write('named', 'role.json', { ...valid, id: 'writer' });
+    expect(await load()).toEqual([]);
+    expect(warnings.find((text) => text.includes(join('roles', 'mute', 'role.json')))).toBeDefined();
+    expect(warnings.find((text) => text.includes(join('roles', 'named', 'role.json')))).toContain('the folder name is the role\'s id, here "named"');
+  });
 });

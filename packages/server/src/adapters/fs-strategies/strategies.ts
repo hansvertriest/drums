@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { readJson, readText, toJson, writeAtomic, writeNew } from '../fs-store/files.js';
 
 const Meta = z.object({ current: z.number().int().nonnegative(), deleted: z.boolean().optional() });
-const FILE = /^v(\d+)\.json$/;
+/** Version 0 is the built-in, in code, so `v0.json` is never read. */
+const FILE = /^v([1-9]\d*)\.json$/;
 
 const listDir = (dir: string) =>
   readdir(dir).catch((error: NodeJS.ErrnoException) => {
@@ -21,8 +22,10 @@ const message = (error: unknown) => (error instanceof z.ZodError ? z.prettifyErr
  * version and whether it is deleted. Built-ins' version 0 lives in code, never here.
  *
  * A folder may also be written by hand: `v1.json` with just the draft and no `meta.json`. Then the
- * highest version is current, `version` comes from the file name and `savedAt` from the file's mtime.
- * A version file that can't be read is skipped with a warning, so one bad file never breaks the list.
+ * highest version is current, and `savedAt` comes from the file's mtime. The file name always decides the
+ * version: a file that says another `version` is skipped, and `v0.json` is ignored, since 0 is the built-in.
+ * A version file that can't be read is skipped with a warning, so one bad file never breaks the list. When
+ * `meta.json` names a version that can't be read, the highest readable one is current.
  */
 export function createFsStrategies(home: string, warn: (message: string) => void = (text) => console.warn(`drums: ${text}`)): Strategies {
   const root = join(home, 'strategies');
@@ -39,27 +42,44 @@ export function createFsStrategies(home: string, warn: (message: string) => void
       if (text === undefined) return undefined;
       const raw: unknown = JSON.parse(text);
       const written = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+      if (written.version !== undefined && written.version !== version) {
+        warn(`skipped strategy version ${file}: it says version ${String(written.version)}, and the file name decides: leave "version" out or make it ${version}.`);
+        return undefined;
+      }
       const savedAt = written.savedAt ?? (await stat(file)).mtime.toISOString();
-      return StrategyVersion.parse({ ...written, version: written.version ?? version, savedAt });
+      return StrategyVersion.parse({ ...written, version, savedAt });
     } catch (error) {
       warn(`skipped strategy version ${file}: ${message(error)}`);
       return undefined;
     }
   };
 
-  const get = async (id: string): Promise<StoredStrategy | undefined> => {
-    const meta = await readJson(metaFile(id), Meta).catch((error: unknown) => {
-      warn(message(error));
+  /** A `meta.json` that can't be read counts as missing, with a warning. */
+  const readMeta = (id: string) =>
+    readJson(metaFile(id), Meta).catch((error: unknown) => {
+      warn(`ignored ${metaFile(id)}: ${message(error)}`);
       return undefined;
     });
+
+  const highest = (versions: readonly StrategyVersion[]) => Math.max(0, ...versions.map((v) => v.version));
+
+  const get = async (id: string): Promise<StoredStrategy | undefined> => {
+    const meta = await readMeta(id);
     const read = (await Promise.all((await numbers(id)).map((n) => readVersion(id, n)))).filter((v) => v !== undefined);
     if (!meta && read.length === 0) return undefined;
-    const current = meta?.current ?? Math.max(...read.map((v) => v.version));
+    let current = meta?.current ?? highest(read);
+    if (current !== 0 && !read.some((v) => v.version === current)) {
+      warn(`${metaFile(id)} says version ${current} is current, and that file is missing or can't be read; using version ${highest(read)}.`);
+      current = highest(read);
+    }
     return { id, current, ...(meta?.deleted ? { deleted: true } : {}), versions: read };
   };
 
-  const setMeta = async (id: string, change: (meta: z.infer<typeof Meta>) => z.infer<typeof Meta>) =>
-    writeAtomic(metaFile(id), toJson(change((await readJson(metaFile(id), Meta)) ?? { current: 0 })));
+  /** Without a readable `meta.json`, the highest readable version is current, as `get` sees it, and the file is written anew. */
+  const setMeta = async (id: string, change: (meta: z.infer<typeof Meta>) => z.infer<typeof Meta>) => {
+    const meta = (await readMeta(id)) ?? { current: (await get(id))?.current ?? 0 };
+    await writeAtomic(metaFile(id), toJson(change(meta)));
+  };
 
   return {
     async list() {
