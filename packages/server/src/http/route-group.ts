@@ -1,5 +1,6 @@
 import type { ArtifactKindRegistry, Clock, EventBus, Ids, RoleRegistry, Services, ToolRegistry } from '@drums/core';
 import type { Hono } from 'hono';
+import type { Speech } from './speech.js';
 
 /** Everything a route group may use. Built once, in `main.ts`. */
 export interface HttpDeps {
@@ -16,6 +17,8 @@ export interface HttpDeps {
   tools: ToolRegistry;
   artifactKinds: ArtifactKindRegistry;
   services: Services;
+  /** Dictation, when a Whisper server is configured. */
+  speech?: Speech;
 }
 
 export interface RouteGroup {

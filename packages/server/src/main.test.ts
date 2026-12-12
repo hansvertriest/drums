@@ -129,6 +129,13 @@ describe('main', () => {
     expect(reset.version).toBe(0);
   });
 
+  it('offers no dictation without a Whisper server, and guards it like the rest of the API', async () => {
+    expect(await (await get('/api/speech')).json()).toEqual({ available: false });
+    const audio = { method: 'POST', headers: { 'content-type': 'audio/mp4' }, body: new Uint8Array([1]) };
+    expect((await get('/api/speech/transcribe', audio)).status).toBe(503);
+    expect((await get('/api/speech/transcribe', { ...audio, headers: { ...audio.headers, origin: 'https://evil.example' } })).status).toBe(403);
+  });
+
   it('answers unknown API paths with a 404, not the web app', async () => {
     expect((await get('/api/nope')).status).toBe(404);
   });

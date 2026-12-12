@@ -19,6 +19,8 @@ const ConfigFile = z.object({
       ceilings: z.object({ S: z.number().int().positive(), M: z.number().int().positive(), L: z.number().int().positive() }).optional(),
     })
     .optional(),
+  /** Dictation: a whisper.cpp `whisper-server`. Without it, the mic button stays hidden. */
+  speech: z.object({ whisperUrl: z.url({ protocol: /^https?$/ }) }).optional(),
 });
 
 const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -40,6 +42,8 @@ export interface DrumsConfig {
   orchestration: { maxParallel: number; rolloverTokens?: number; ceilings?: { S: number; M: number; L: number } };
   /** Extra hostnames the server answers to, for a proxy in front of it. */
   allowedHosts: string[];
+  /** Where dictation goes, if anywhere. */
+  speech?: { whisperUrl: string };
 }
 
 export interface ConfigOverrides {
@@ -69,7 +73,20 @@ const positiveInt = (value: string | undefined) => {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 };
 
-/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`), which wins over the file. */
+/** A Whisper URL from the environment: ignored unless it is an http(s) URL. */
+const httpUrl = (value: string | undefined) => {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const speechOf = (whisperUrl: string | undefined) => (whisperUrl ? { speech: { whisperUrl } } : {});
+
+/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`, `DRUMS_WHISPER_URL`), which wins over the file. */
 export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.env): DrumsConfig {
   const home = resolve(overrides.home ?? env.DRUMS_HOME ?? join(homedir(), '.drums'));
   const file = readConfigFile(join(home, 'config.json'));
@@ -89,5 +106,6 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
       ...(file.orchestration?.ceilings ? { ceilings: file.orchestration.ceilings } : {}),
     },
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
+    ...speechOf(httpUrl(env.DRUMS_WHISPER_URL) ?? file.speech?.whisperUrl),
   };
 }

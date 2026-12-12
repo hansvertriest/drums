@@ -37,6 +37,19 @@ describe('loadConfig', () => {
     expect(loadConfig({ home }, { DRUMS_MAX_PARALLEL: 'lots' }).orchestration.maxParallel).toBe(5);
   });
 
+  it('has no speech unless a Whisper URL is configured, and the environment wins over the file', () => {
+    expect(loadConfig({ home }, {}).speech).toBeUndefined();
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'http://127.0.0.1:8080' } }));
+    expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080' });
+    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'http://mac.local:9000/' }).speech).toEqual({ whisperUrl: 'http://mac.local:9000/' });
+    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'not a url' }).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080' });
+  });
+
+  it('refuses a Whisper URL in the file that is not http(s)', () => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'ftp://x' } }));
+    expect(() => loadConfig({ home }, {})).toThrow(/not valid/);
+  });
+
   it('reads extra allowed hosts from the environment, with none by default', () => {
     expect(loadConfig({ home }, {}).allowedHosts).toEqual([]);
     expect(loadConfig({ home }, { DRUMS_ALLOWED_HOSTS: ' Box.example , ,other.example' }).allowedHosts).toEqual(['box.example', 'other.example']);
