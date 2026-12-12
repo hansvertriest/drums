@@ -112,6 +112,15 @@ describe('the timeline with an orchestrator', () => {
     });
   });
 
+  it('shows a running task whose agent waits on the user as waiting on you, not stuck', async () => {
+    const buddy: Agent = { id: 'b', role: 'review-buddy', name: 'Review Buddy', status: 'input', task: 't3', parent: 'o' };
+    const app = orchestrated({ agents: [...agents, buddy], tasks: [...tasks, task('t3', { agent: 'b', role: 'review-buddy', status: 'running', createdAt: at(6) })] });
+    await flushPromises();
+    expect(nodeOf(app, 't3').get('.status').text()).toBe('waiting on you');
+    expect(nodeOf(app, 't3').classes()).toContain('input');
+    expect(nodeOf(app, 't2').get('.status').text()).toBe('running');
+  });
+
   it('opens a task to its thread and the artifacts its agent edited last, with a breadcrumb, and sends to that agent', async () => {
     const app = orchestrated();
     expect(app.find('.crumbs').exists()).toBe(false);

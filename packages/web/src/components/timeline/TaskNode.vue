@@ -41,6 +41,7 @@ const name = computed(() => (agentId.value ? agents.nameOf(agentId.value) : prop
 const statusText = computed(() => {
   const task = props.task;
   if (!task) return props.agent?.status;
+  if (withUser.value) return 'waiting on you';
   const waiting = task.waitingFor;
   if (task.status !== 'waiting' || waiting?.kind !== 'limit') return task.status;
   return waiting.until ? `paused until ${shortTime(waiting.until)}` : 'paused by the usage limit';
@@ -55,6 +56,8 @@ const code = computed(() => agentId.value !== undefined && threads.posts.some((p
 
 /** The task's agent, as the store has it: closed when the task is over, open again once reopened. */
 const taskAgent = computed(() => (props.task?.agent ? agents.agents.find((agent) => agent.id === props.task!.agent) : undefined));
+/** Running, and its agent waits on the user (a Review Buddy between questions, or a row to answer): not stuck. */
+const withUser = computed(() => props.task?.status === 'running' && taskAgent.value?.status === 'input');
 /** Done, failed or cancelled: the task is over. */
 const finished = computed(() => props.task?.status === 'done' || props.task?.status === 'failed' || props.task?.status === 'cancelled');
 /** A finished task's agent can be opened again to ask it follow-up questions (spec §4.1); not in an archived workspace. */
@@ -81,7 +84,7 @@ const close = () => {
 </script>
 
 <template>
-  <article class="node" :class="[status, { open, input: status === 'input' || (task?.status === 'waiting' && task.waitingFor?.kind === 'question') }]" :data-node="task?.id ?? agent?.id">
+  <article class="node" :class="[status, { open, input: status === 'input' || withUser || (task?.status === 'waiting' && task.waitingFor?.kind === 'question') }]" :data-node="task?.id ?? agent?.id">
     <header>
       <button type="button" class="head" :aria-expanded="open" @click="node.toggle(key)">
         <StatusDot class="small" :status="status" />
