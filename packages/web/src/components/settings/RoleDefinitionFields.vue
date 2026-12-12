@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import type { CustomRoleSettings, RoleOptions } from '@drums/protocol';
 
-/** A custom role's name, summary, tools and flags: in the "+ New agent" form and for custom roles in the editor. */
-const props = defineProps<{ definition: CustomRoleSettings; options?: RoleOptions; disabled?: boolean }>();
+/**
+ * A role's name, summary, tools and flags: in the "+ New agent" form and for every role in the editor.
+ * A built-in's locked tools and access are shown, checked and disabled, because it can't work without them.
+ */
+const props = defineProps<{ definition: CustomRoleSettings; options?: RoleOptions; disabled?: boolean; lockedTools?: readonly string[]; lockedAccess?: string }>();
+const locked = (id: string) => props.lockedTools?.includes(id) ?? false;
 const emit = defineEmits<{ change: [definition: CustomRoleSettings] }>();
 
 const set = (change: Partial<CustomRoleSettings>) => emit('change', { ...props.definition, ...change });
@@ -28,7 +32,8 @@ const checked = (event: Event) => (event.target as HTMLInputElement).checked;
     <div class="row">
       <label>
         Access
-        <select :value="definition.access ?? 'tools-only'" name="access" @change="set({ access: text($event) as CustomRoleSettings['access'] })">
+        <span v-if="lockedAccess" class="hint">Locked: this agent can't work without it.</span>
+        <select :value="definition.access ?? 'tools-only'" name="access" :disabled="!!lockedAccess" @change="set({ access: text($event) as CustomRoleSettings['access'] })">
           <option value="tools-only">Tools only</option>
           <option value="shell-and-files">Shell and files</option>
         </select>
@@ -53,10 +58,18 @@ const checked = (event: Event) => (event.target as HTMLInputElement).checked;
     </div>
     <div class="tools" role="group" aria-label="Tools">
       <span class="legend">Tools <span class="hint">(at least one)</span></span>
-      <label v-for="tool in options?.tools ?? []" :key="tool.id" class="check tool">
-        <input type="checkbox" :checked="definition.tools.includes(tool.id)" :name="`tool-${tool.id}`" @change="toggleTool(tool.id, checked($event))" />
+      <span v-if="lockedTools?.length" class="hint">Locked tools stay: this agent can't work without them. You can add others.</span>
+      <label v-for="tool in options?.tools ?? []" :key="tool.id" class="check tool" :class="{ locked: locked(tool.id) }">
+        <input
+          type="checkbox"
+          :checked="locked(tool.id) || definition.tools.includes(tool.id)"
+          :disabled="locked(tool.id)"
+          :name="`tool-${tool.id}`"
+          @change="toggleTool(tool.id, checked($event))"
+        />
         <span>
           <code>{{ tool.id }}</code>
+          <span v-if="locked(tool.id)" class="hint">(locked)</span>
           <span class="hint">{{ tool.description }}</span>
         </span>
       </label>
@@ -124,8 +137,12 @@ textarea {
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 0 16px;
 }
-.tools .legend {
+.tools .legend,
+.tools > .hint {
   grid-column: 1 / -1;
+}
+.check.locked {
+  cursor: default;
 }
 .tool > span {
   display: grid;

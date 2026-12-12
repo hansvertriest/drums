@@ -2,7 +2,7 @@ import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createS
 import { createClaudeBackend } from './adapters/claude/backend.js';
 import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
-import { createFsCustomRoles, loadCustomRoles } from './adapters/fs-roles/custom-roles.js';
+import { createFsCustomRoles, loadCustomRoles, loadRoleOverrides } from './adapters/fs-roles/custom-roles.js';
 import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
 import { createFsStore } from './adapters/fs-store/store.js';
 import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
@@ -53,9 +53,12 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   const tools = createToolRegistry();
   const artifactKinds = createArtifactKindRegistry();
   // Roles in <home>/roles/<id>/role.json. Ones made in Settings join the live registry; hand-written ones need a restart.
+  // For a built-in id that file is an override of the code's definition.
   const builtIn = createRoleRegistry();
   const custom = await loadCustomRoles(config.home, { builtIn: builtIn.has, tool: tools.has, artifactKind: artifactKinds.has });
+  const roleOverrides = await loadRoleOverrides(config.home, { builtIn: builtIn.original, tool: tools.has, artifactKind: artifactKinds.has });
   const roles = createRoleRegistry([...builtInRoles, ...custom]);
+  for (const role of roleOverrides) roles.override(role);
   const mapToken = ids.next();
   /** Known once it listens. Nothing opens a code session before that. */
   let origin = '';

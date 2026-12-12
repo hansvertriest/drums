@@ -6,6 +6,7 @@ export { composePrompt } from './roles/compose-prompt.js';
 export type { CustomRoleService } from './roles/custom-role-service.js';
 export type { ResolvedPrompt, RolePromptService } from './roles/role-prompt-service.js';
 export { createRoleRegistry, roles, type RoleRegistry } from './roles/registry.js';
+export { applyOverride, locksOf, type OverrideChecks, type RoleLocks } from './roles/role-override.js';
 export { standardShared } from './roles/shared.js';
 export { defineTool, type ToolContext, type ToolDefinition, type ToolResult, type ToolServices } from './tools/tool-definition.js';
 export { bindTool } from './tools/bind.js';

@@ -6,6 +6,7 @@ import { slugOf } from '../strategies/strategy-service.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import type { RoleRegistry } from './registry.js';
 import type { RoleDefinition } from './role-definition.js';
+import { applyOverride, overrideOf } from './role-override.js';
 import type { RolePromptService } from './role-prompt-service.js';
 import { standardShared } from './shared.js';
 
@@ -16,7 +17,8 @@ export type CustomRoleService = ReturnType<typeof createCustomRoleService>;
 
 /**
  * Roles the user makes in Settings. Each is written as role.json and added to the live registry, so it
- * is offered to the orchestrator, handovers and the role picker without a restart. Built-ins stay as they are.
+ * is offered to the orchestrator, handovers and the role picker without a restart. A built-in's
+ * definition can be edited too: only what differs from the code is written, and it can be reset.
  */
 export function createCustomRoleService(deps: { roles: RoleRegistry; store: CustomRoles; tools: ToolRegistry; artifactKinds: ArtifactKindRegistry; rolePrompts: RolePromptService }) {
   const { roles, store, tools, artifactKinds, rolePrompts } = deps;
@@ -35,7 +37,7 @@ export function createCustomRoleService(deps: { roles: RoleRegistry; store: Cust
   const definitionOf = (id: RoleId, role: StoredCustomRole): RoleDefinition => ({ id, ...role, tools: [...new Set(role.tools)], shared: standardShared });
 
   const custom = (id: RoleId) => {
-    if (roles.isBuiltIn(id)) throw new InvalidError(`${id} is a built-in role; only its approach can change.`);
+    if (roles.isBuiltIn(id)) throw new InvalidError(`${id} is a built-in role: it can be reset, not deleted.`);
     if (!roles.has(id)) throw new NotFoundError(`No role ${id}.`);
     return roles.get(id);
   };
@@ -67,8 +69,29 @@ export function createCustomRoleService(deps: { roles: RoleRegistry; store: Cust
     },
     /** New name, summary, tools, access or flags. The approach stays: it changes through saved versions. */
     async update(id: RoleId, settings: CustomRoleSettings): Promise<RolePrompt> {
+      const original = roles.original(id);
+      if (original) {
+        const override = overrideOf(original, settings);
+        const role = applyOverride(original, override, { tool: tools.has, artifactKind: artifactKinds.has });
+        if (Object.keys(override).length === 0) {
+          await store.removeOverride(id);
+          roles.restore(id);
+        } else {
+          await store.saveOverride(id, override);
+          roles.override(role);
+        }
+        return rolePrompts.get(id);
+      }
       const current = custom(id);
       roles.replace(await write(id, settings, current.approach));
+      return rolePrompts.get(id);
+    },
+    /** A built-in goes back to the code's definition. Its approach versions are left as they are. */
+    async resetDefinition(id: RoleId): Promise<RolePrompt> {
+      if (!roles.has(id)) throw new NotFoundError(`No role ${id}.`);
+      if (!roles.isBuiltIn(id)) throw new InvalidError(`${id} is not a built-in role: delete it instead.`);
+      await store.removeOverride(id);
+      roles.restore(id);
       return rolePrompts.get(id);
     },
     /** Its folder is renamed, not deleted. Agents already running it keep going on `missingRole`. */

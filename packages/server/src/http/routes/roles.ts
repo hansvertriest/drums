@@ -31,6 +31,7 @@ export const roleRoutes: RouteGroup = {
       .get('/options', (c) => c.json(custom.options() satisfies RoleOptions))
       .post('/', async (c) => c.json((await custom.create(await parseBody(c, CreateRoleRequest))) satisfies RolePrompt, 201))
       .put('/:id/definition', async (c) => c.json((await custom.update(roleParam(c), await parseBody(c, CustomRoleSettings))) satisfies RolePrompt))
+      .post('/:id/definition/reset', async (c) => c.json((await custom.resetDefinition(roleParam(c))) satisfies RolePrompt))
       .delete('/:id', async (c) => {
         await custom.remove(roleParam(c));
         return c.body(null, 204);

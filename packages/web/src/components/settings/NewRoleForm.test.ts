@@ -7,7 +7,7 @@ import { useUi } from '../../stores/ui';
 import NewRoleForm from './NewRoleForm.vue';
 import RoleList from './RoleList.vue';
 
-const coder: RolePrompt = { id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '', builtIn: true };
+const coder: RolePrompt = { id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '', builtIn: true, definition: { name: 'Coder', summary: 'Builds.', tools: ['post'] } };
 const options = {
   tools: [...DEFAULT_TOOLS, 'impact'].map((id) => ({ id, description: `Does ${id}.` })),
   access: ['tools-only', 'shell-and-files'],

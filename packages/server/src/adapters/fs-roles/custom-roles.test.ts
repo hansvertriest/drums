@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createArtifactKindRegistry, createRoleRegistry, createToolRegistry, standardShared } from '@drums/core';
+import { createArtifactKindRegistry, createRoleRegistry, createToolRegistry, roles as builtInRoles, standardShared } from '@drums/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createFsCustomRoles, loadCustomRoles } from './custom-roles.js';
+import { createFsCustomRoles, loadCustomRoles, loadRoleOverrides } from './custom-roles.js';
 
 const roles = createRoleRegistry();
 const tools = createToolRegistry();
@@ -50,11 +50,10 @@ describe('custom roles from role.json', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('skips a role whose id is a built-in', async () => {
+  it("leaves a built-in's role.json to loadRoleOverrides", async () => {
     write('coder', 'role.json', valid);
     expect(await load()).toEqual([]);
-    expect(warnings[0]).toContain(join('roles', 'coder', 'role.json'));
-    expect(warnings[0]).toContain('built-in');
+    expect(warnings).toEqual([]);
   });
 
   it('skips a role with an unknown tool, and keeps the others', async () => {
@@ -120,5 +119,37 @@ describe('custom roles written from Settings', () => {
 
   it('refuses an id that is no folder name', async () => {
     await expect(createFsCustomRoles(home).save('../x', stored)).rejects.toThrow();
+  });
+});
+
+describe('overrides of built-in roles', () => {
+  const coder = builtInRoles.find((role) => role.id === 'coder')!;
+  const loadOverrides = () => loadRoleOverrides(home, { builtIn: roles.original, tool: tools.has, artifactKind: kinds.has, warn: (text) => warnings.push(text) });
+
+  it('saves only the changed fields, loads them on top of the built-in, and resets by moving the file aside', async () => {
+    const store = createFsCustomRoles(home, () => new Date('2026-12-12T10:00:00.000Z'));
+    write('coder', 'v1.md', 'My approach');
+    await store.saveOverride('coder', { name: 'Builder', tools: ['post', 'impact'], defaultTaskKind: null });
+    expect(JSON.parse(readFileSync(join(home, 'roles', 'coder', 'role.json'), 'utf8'))).toEqual({ name: 'Builder', tools: ['post', 'impact'], defaultTaskKind: null });
+    const [loaded] = await loadOverrides();
+    expect(loaded).toMatchObject({ name: 'Builder', tools: ['post', 'impact'], approach: coder.approach, modelRules: coder.modelRules });
+    expect(loaded).not.toHaveProperty('defaultTaskKind');
+    expect(warnings).toEqual([]);
+
+    await store.removeOverride('coder');
+    expect(readdirSync(join(home, 'roles', 'coder')).sort()).toEqual(['role.json.reset-2026-12-12T10-00-00-000Z', 'v1.md']);
+    expect(await loadOverrides()).toEqual([]);
+    await expect(store.removeOverride('coder')).resolves.toBeUndefined();
+  });
+
+  it('skips an override that adds an approach, names an unknown tool or drops a locked one', async () => {
+    write('coder', 'role.json', { approach: 'Mine' });
+    write('reviewer', 'role.json', { tools: ['nope'] });
+    write('orchestrator', 'role.json', { tools: ['post'] });
+    write('writer', 'role.json', valid);
+    expect(await loadOverrides()).toEqual([]);
+    expect(warnings).toHaveLength(3);
+    expect(warnings.find((text) => text.includes('orchestrator'))).toContain('delegate');
+    expect(warnings.find((text) => text.includes('reviewer'))).toContain('Unknown tool nope');
   });
 });

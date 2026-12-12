@@ -108,6 +108,7 @@ export const api = {
   roleOptions: () => request('/api/roles/options', RoleOptions),
   createRole: (body: CreateRoleRequest) => request('/api/roles', RolePrompt, withBody('POST', body)),
   saveRoleDefinition: (role: string, settings: CustomRoleSettings) => request(`${rolePath(role)}/definition`, RolePrompt, withBody('PUT', settings)),
+  resetRoleDefinition: (role: string) => request(`${rolePath(role)}/definition/reset`, RolePrompt, { method: 'POST' }),
   deleteRole: (role: string) => request<void>(rolePath(role), undefined, { method: 'DELETE' }),
   strategies: () => request('/api/strategies', StrategyList),
   strategy: (id: string) => request(strategyPath(id), Strategy),

@@ -145,8 +145,8 @@ describe('main', () => {
 
     const edited = await send('PUT', '/api/roles/tech-writer/definition', { name: 'Docs', summary: 'Docs.', tools: ['post'], needsRepo: true });
     expect(RolePrompt.parse(await edited.json())).toMatchObject({ name: 'Docs', approach: 'You write docs.', definition: { tools: ['post'], needsRepo: true } });
-    expect((await send('PUT', '/api/roles/coder/definition', { name: 'C', summary: 'C', tools: ['post'] })).status).toBe(400);
     expect((await get('/api/roles/coder', { method: 'DELETE' })).status).toBe(400);
+    expect((await send('POST', '/api/roles/tech-writer/definition/reset', {})).status).toBe(400);
 
     const again = await main({ port: 0, webRoot, home: join(dir, 'home'), workspacesRoot: join(dir, 'ws2'), agentBackend: fake.backend, rolePicker: createKeywordRolePicker() });
     try {
@@ -159,6 +159,33 @@ describe('main', () => {
     expect((await get('/api/roles/tech-writer', { method: 'DELETE' })).status).toBe(204);
     expect(RolePromptList.parse(await (await get('/api/roles')).json()).map((role) => role.id)).not.toContain('tech-writer');
     expect((await get('/api/roles/tech-writer')).status).toBe(404);
+  });
+
+  it('edits a built-in role as an override, starts agents with it, keeps it after a restart and resets it', async () => {
+    const scoper = RolePromptList.parse(await (await get('/api/roles')).json()).find((role) => role.id === 'scoper')!;
+    expect(scoper).toMatchObject({ builtIn: true, overridden: false });
+    const tools = [...scoper.definition.tools, 'impact'];
+    const edited = await send('PUT', '/api/roles/scoper/definition', { ...scoper.definition, name: 'Scoper+', tools });
+    expect(edited.status).toBe(200);
+    expect(RolePrompt.parse(await edited.json())).toMatchObject({ name: 'Scoper+', overridden: true, definition: { tools } });
+    const { session } = await createWorkspace('Scope the export');
+    expect(session.options.tools.map((t) => t.id)).toContain('impact');
+
+    const orchestrator = RolePromptList.parse(await (await get('/api/roles')).json()).find((role) => role.id === 'orchestrator')!;
+    expect(orchestrator.lockedTools).toContain('delegate');
+    expect((await send('PUT', '/api/roles/orchestrator/definition', { ...orchestrator.definition, tools: ['post'] })).status).toBe(400);
+
+    const again = await main({ port: 0, webRoot, home: join(dir, 'home'), workspacesRoot: join(dir, 'ws3'), agentBackend: fake.backend, rolePicker: createKeywordRolePicker() });
+    try {
+      const reloaded = RolePromptList.parse(await (await fetch(new URL('/api/roles', again.url))).json());
+      expect(reloaded.find((role) => role.id === 'scoper')).toMatchObject({ name: 'Scoper+', overridden: true, definition: { tools } });
+    } finally {
+      await again.stop();
+    }
+
+    const reset = RolePrompt.parse(await (await send('POST', '/api/roles/scoper/definition/reset', {})).json());
+    expect(reset).toMatchObject({ name: 'Scoper', overridden: false, definition: scoper.definition });
+    expect((await send('POST', '/api/roles/nobody/definition/reset', {})).status).toBe(404);
   });
 
   it('offers no dictation without a Whisper server, and guards it like the rest of the API', async () => {

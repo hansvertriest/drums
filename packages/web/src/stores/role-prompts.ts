@@ -36,7 +36,7 @@ export const useRolePrompts = defineStore('rolePrompts', () => {
   /** The "+ New agent" form is open instead of a role. */
   const creating = ref(false);
   const newRole = ref<CreateRoleRequest>(blank());
-  /** A custom role's name, summary, tools and flags as edited. */
+  /** The open role's name, summary, tools and flags as edited, built-in or custom. */
   const definition = ref<CustomRoleSettings>();
   /** What the forms offer: tools, access, task kinds. Loaded once. */
   const options = ref<RoleOptions>();
@@ -52,7 +52,7 @@ export const useRolePrompts = defineStore('rolePrompts', () => {
   });
 
   const editDefinition = (role: RolePrompt | undefined) => {
-    definition.value = role?.definition ? settingsOf(role.definition) : undefined;
+    definition.value = role ? settingsOf(role.definition) : undefined;
   };
 
   const replace = (role: RolePrompt) => {
@@ -78,7 +78,7 @@ export const useRolePrompts = defineStore('rolePrompts', () => {
     draft.value = current.value?.approach ?? '';
     viewing.value = undefined;
     editDefinition(current.value);
-    await Promise.all([loadVersions(), current.value?.builtIn === false ? loadOptions() : undefined]);
+    await Promise.all([loadVersions(), loadOptions()]);
   };
 
   const load = async () => {
@@ -132,6 +132,17 @@ export const useRolePrompts = defineStore('rolePrompts', () => {
     return text === undefined ? Promise.resolve() : change(() => api.saveRole(currentId.value!, text));
   };
   const saveDefinition = () => change(() => api.saveRoleDefinition(currentId.value!, settingsOf(definition.value!)));
+  /** A built-in's details go back to the code's. Its approach versions stay as they are. */
+  const resetDefinition = async () => {
+    busy.value = true;
+    try {
+      const role = await api.resetRoleDefinition(currentId.value!);
+      roles.value = roles.value.map((entry) => (entry.id === role.id ? role : entry));
+      editDefinition(role);
+    } finally {
+      busy.value = false;
+    }
+  };
   /** Deletes a custom role and opens the first one left. */
   const remove = async () => {
     const id = currentId.value;
@@ -155,6 +166,6 @@ export const useRolePrompts = defineStore('rolePrompts', () => {
 
   return {
     ...{ roles, currentId, current, versions, draft, viewing, busy, dirty, creating, newRole, definition, definitionDirty, options },
-    ...{ load, select, save, reset, restore, view, stopViewing, startNew, cancelNew, create, saveDefinition, remove },
+    ...{ load, select, save, reset, restore, view, stopViewing, startNew, cancelNew, create, saveDefinition, resetDefinition, remove },
   };
 });

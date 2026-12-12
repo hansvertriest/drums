@@ -10,7 +10,7 @@ const emit = defineEmits<{ pick: [id: RoleId]; create: [] }>();
   <nav class="roles" aria-label="Roles">
     <button v-for="role in prompts.roles" :key="role.id" type="button" class="role" :class="{ on: !prompts.creating && role.id === prompts.currentId }" @click="emit('pick', role.id)">
       <span class="name">{{ role.name }}</span>
-      <span class="version">{{ role.builtIn ? 'built-in' : 'custom' }}<template v-if="role.version > 0"> · v{{ role.version }}</template></span>
+      <span class="version">{{ role.builtIn ? (role.overridden ? 'built-in, edited' : 'built-in') : 'custom' }}<template v-if="role.version > 0"> · v{{ role.version }}</template></span>
     </button>
     <button type="button" class="role new" :class="{ on: prompts.creating }" @click="emit('create')">+ New agent</button>
   </nav>

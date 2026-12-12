@@ -4,6 +4,7 @@ import type { RolePrompts } from '../ports/role-prompts.js';
 import { composePrompt } from './compose-prompt.js';
 import type { RoleRegistry } from './registry.js';
 import { settingsOf, type RoleDefinition } from './role-definition.js';
+import { locksOf } from './role-override.js';
 
 /** The prompt an agent runs with. `missing` when its saved version is gone, and the built-in one stands in. */
 export interface ResolvedPrompt {
@@ -20,6 +21,13 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
     return roles.get(id);
   };
 
+  const lockView = (id: RoleId) => {
+    const original = roles.original(id);
+    if (!original) return {};
+    const locks = locksOf(original);
+    return { ...(locks.tools.length > 0 ? { lockedTools: [...locks.tools] } : {}), ...(locks.access ? { lockedAccess: locks.access } : {}) };
+  };
+
   const approachAt = async (definition: RoleDefinition, version: PromptVersion) =>
     version === 0 ? definition.approach : await prompts.get(definition.id, version);
 
@@ -32,7 +40,8 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
       approach: (await approachAt(definition, version)) ?? definition.approach,
       shared: definition.shared.join('\n\n'),
       builtIn: roles.isBuiltIn(definition.id),
-      ...(roles.isBuiltIn(definition.id) ? {} : { definition: settingsOf(definition) }),
+      ...(roles.isBuiltIn(definition.id) ? { overridden: roles.isOverridden(definition.id), ...lockView(definition.id) } : {}),
+      definition: settingsOf(definition),
     };
   };
 

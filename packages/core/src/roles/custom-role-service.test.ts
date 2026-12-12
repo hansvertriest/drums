@@ -7,6 +7,9 @@ import { createToolRegistry } from '../tools/registry.js';
 import { createCustomRoleService } from './custom-role-service.js';
 import { createRoleRegistry, missingRole } from './registry.js';
 import { createRolePromptService } from './role-prompt-service.js';
+import { coderRole } from './coder.js';
+import { orchestratorRole } from './orchestrator.js';
+import { settingsOf } from './role-definition.js';
 import { standardShared } from './shared.js';
 
 const setup = () => {
@@ -38,6 +41,14 @@ describe('the role registry', () => {
     expect(roles.isBuiltIn('coder')).toBe(true);
     expect(() => roles.add({ ...writer, id: 'coder' })).toThrow();
     expect(() => roles.replace({ ...writer, id: 'coder' })).toThrow('built in');
+    expect(() => roles.override(writer)).toThrow('not built in');
+    roles.override({ ...coderRole, name: 'Builder' });
+    expect(roles.get('coder').name).toBe('Builder');
+    expect(roles.isOverridden('coder')).toBe(true);
+    expect(roles.original('coder')).toBe(coderRole);
+    roles.restore('coder');
+    expect(roles.get('coder')).toBe(coderRole);
+    expect(roles.isOverridden('coder')).toBe(false);
     expect(() => roles.remove('coder')).toThrow('built in');
     expect(() => roles.remove('nobody')).toThrow('Unknown role');
   });
@@ -52,7 +63,7 @@ describe('custom roles made in Settings', () => {
     expect(roles.list().map((role) => role.id)).toContain('tech-writer');
     expect(roles.get('tech-writer').shared).toBe(standardShared);
     expect((await rolePrompts.list()).find((role) => role.id === 'coder')).toMatchObject({ builtIn: true });
-    expect((await rolePrompts.list()).find((role) => role.id === 'coder')).not.toHaveProperty('definition');
+    expect((await rolePrompts.list()).find((role) => role.id === 'coder')).toMatchObject({ overridden: false, definition: { name: 'Coder', tools: coderRole.tools } });
   });
 
   it('takes a given id, and refuses one that is invalid, reserved, built in or taken', async () => {
@@ -82,7 +93,6 @@ describe('custom roles made in Settings', () => {
     expect(updated).toMatchObject({ name: 'Docs', approach: 'You write docs.', definition: { tools: ['post'], access: 'shell-and-files', needsRepo: true } });
     expect(roles.get('tech-writer')).toMatchObject({ name: 'Docs', access: 'shell-and-files', approach: 'You write docs.' });
     expect(store.saved.get('tech-writer')?.approach).toBe('You write docs.');
-    await expect(service.update('coder', { name: 'C', summary: 'C', tools: ['post'] })).rejects.toThrow(InvalidError);
     await expect(service.update('nobody', { name: 'C', summary: 'C', tools: ['post'] })).rejects.toThrow(NotFoundError);
   });
 
@@ -102,5 +112,61 @@ describe('custom roles made in Settings', () => {
     expect(options.access).toEqual(['tools-only', 'shell-and-files']);
     expect(options.taskKinds).toContain('build');
     expect(options.artifactKinds).toEqual(['html', 'branch-map']);
+  });
+});
+
+describe('built-in roles edited in Settings', () => {
+  const coder = settingsOf(coderRole);
+
+  it('saves only what differs as an override, applies it, and resets to the code', async () => {
+    const { roles, store, service } = setup();
+    const updated = await service.update('coder', { ...coder, name: 'Builder', tools: [...coder.tools, 'delegate'], handoverNeedsOk: false });
+    expect(store.overrides.get('coder')).toEqual({ name: 'Builder', tools: [...coderRole.tools, 'delegate'], handoverNeedsOk: false });
+    expect(updated).toMatchObject({ builtIn: true, overridden: true, name: 'Builder', definition: { name: 'Builder', handoverNeedsOk: false } });
+    expect(roles.get('coder')).toMatchObject({ name: 'Builder', approach: coderRole.approach, shared: coderRole.shared, needsRepo: true });
+    expect(roles.get('coder').tools).toContain('delegate');
+
+    const reset = await service.resetDefinition('coder');
+    expect(store.overrides.has('coder')).toBe(false);
+    expect(reset).toMatchObject({ overridden: false, name: 'Coder' });
+    expect(roles.get('coder')).toBe(coderRole);
+  });
+
+  it('drops the override when the details match the code again, and takes away a default with null', async () => {
+    const { roles, store, service } = setup();
+    await service.update('coder', { ...coder, summary: 'Other.' });
+    await service.update('coder', coder);
+    expect(store.overrides.has('coder')).toBe(false);
+    expect(roles.isOverridden('coder')).toBe(false);
+    const architect = settingsOf(roles.get('architect'));
+    await service.update('architect', { ...architect, defaultTaskKind: undefined });
+    expect(store.overrides.get('architect')).toEqual({ defaultTaskKind: null });
+    expect(roles.get('architect').defaultTaskKind).toBeUndefined();
+    expect(roles.get('architect').writesDesigns).toBe(true);
+  });
+
+  it("refuses to take away the orchestrator's tools or access, but lets it gain tools", async () => {
+    const { roles, store, service, rolePrompts } = setup();
+    const orchestrator = settingsOf(orchestratorRole);
+    await expect(service.update('orchestrator', { ...orchestrator, tools: orchestrator.tools.filter((tool) => tool !== 'delegate') })).rejects.toThrow('delegate');
+    await expect(service.update('orchestrator', { ...orchestrator, access: 'tools-only' })).rejects.toThrow(InvalidError);
+    expect(store.overrides.size).toBe(0);
+    await service.update('orchestrator', { ...orchestrator, tools: [...orchestrator.tools, 'impact'] });
+    expect(roles.get('orchestrator').tools).toContain('impact');
+    expect(roles.get('orchestrator').orchestrates).toBe(true);
+    expect(await rolePrompts.get('orchestrator')).toMatchObject({ lockedTools: orchestratorRole.tools, lockedAccess: 'shell-and-files' });
+    expect(await rolePrompts.get('coder')).not.toHaveProperty('lockedTools');
+    expect(await rolePrompts.get('architect')).toMatchObject({ lockedTools: ['model_element', 'impact'], lockedAccess: 'shell-and-files' });
+    const architect = settingsOf(roles.get('architect'));
+    await expect(service.update('architect', { ...architect, tools: architect.tools.filter((tool) => tool !== 'model_element') })).rejects.toThrow('model_element');
+  });
+
+  it('checks tools like a custom role, and resets only built-ins', async () => {
+    const { service } = setup();
+    await expect(service.update('coder', { ...coder, tools: [] })).rejects.toThrow('at least one tool');
+    await expect(service.update('coder', { ...coder, tools: ['nope'] })).rejects.toThrow('Unknown tool nope.');
+    await service.create(request);
+    await expect(service.resetDefinition('tech-writer')).rejects.toThrow(InvalidError);
+    await expect(service.resetDefinition('nobody')).rejects.toThrow(NotFoundError);
   });
 });

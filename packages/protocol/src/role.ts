@@ -39,6 +39,16 @@ const Approach = z.string().trim().min(1).max(MAX_APPROACH_LENGTH);
 export const CustomRoleFile = z.strictObject({ ...CustomRoleSettings.shape, approach: Approach.optional() });
 export type CustomRoleFile = z.infer<typeof CustomRoleFile>;
 
+/**
+ * `<home>/roles/<id>/role.json` of a built-in role: only the fields that differ from the code. The
+ * approach is never in it: a built-in's approach changes through saved versions. `null` takes away a
+ * default the built-in has.
+ */
+export const RoleOverrideFile = CustomRoleSettings.partial()
+  .extend({ defaultArtifactKind: z.string().min(1).nullable().optional(), defaultTaskKind: TaskKind.nullable().optional() })
+  .strict();
+export type RoleOverrideFile = z.infer<typeof RoleOverrideFile>;
+
 /** `GET /api/roles`: a role's prompt as the settings page shows it. */
 export const RolePrompt = z.object({
   id: RoleId,
@@ -49,10 +59,16 @@ export const RolePrompt = z.object({
   approach: z.string(),
   /** The blocks every role shares, read-only. */
   shared: z.string(),
-  /** Defined in code. Only custom roles can be edited beyond their approach, or deleted. */
+  /** Defined in code: it can be edited and reset, never deleted. */
   builtIn: z.boolean(),
-  /** A custom role's role.json fields besides the approach. */
-  definition: CustomRoleSettings.optional(),
+  /** A built-in whose definition differs from the code, through its role.json. */
+  overridden: z.boolean().optional(),
+  /** The role's effective definition besides the approach: what new agents of it get. */
+  definition: CustomRoleSettings,
+  /** Tools the role can't work without: they can be added to, never removed. */
+  lockedTools: z.array(z.string()).optional(),
+  /** Access the role can't work without, so it can't be changed. */
+  lockedAccess: RoleAccess.optional(),
 });
 export type RolePrompt = z.infer<typeof RolePrompt>;
 export const RolePromptList = z.array(RolePrompt);

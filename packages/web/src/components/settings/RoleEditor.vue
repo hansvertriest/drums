@@ -15,6 +15,9 @@ const changeDefinition = (definition: CustomRoleSettings) => {
 const remove = () => {
   if (window.confirm(`Delete the agent ${prompts.current?.name}? Its folder is renamed, not erased, and agents already running it are told it is gone.`)) run(prompts.remove);
 };
+const resetDefinition = () => {
+  if (window.confirm(`Go back to the built-in name, summary, tools and flags for the ${prompts.current?.name}? The approach stays as it is.`)) run(prompts.resetDefinition);
+};
 const reset = () => {
   const which = prompts.current?.builtIn ? 'built-in' : 'original';
   if (window.confirm(`Go back to the ${which} approach for the ${prompts.current?.name}? Saved versions stay in the list.`)) run(prompts.reset);
@@ -26,13 +29,24 @@ const reset = () => {
     <header>
       <h2>{{ prompts.current.name }}</h2>
       <span class="version">{{ prompts.current.version === 0 ? (prompts.current.builtIn ? 'built-in' : 'original') : `v${prompts.current.version}` }}</span>
+      <span v-if="prompts.current.overridden" class="version">· details edited</span>
     </header>
     <p class="note">Applies to agents started from now on.</p>
 
-    <section v-if="!prompts.current.builtIn && prompts.definition" class="details" aria-label="Agent details">
-      <RoleDefinitionFields :definition="prompts.definition" :options="prompts.options" :disabled="prompts.busy" @change="changeDefinition" />
+    <section v-if="prompts.definition" class="details" aria-label="Agent details">
+      <RoleDefinitionFields
+        :definition="prompts.definition"
+        :options="prompts.options"
+        :disabled="prompts.busy"
+        :locked-tools="prompts.current.lockedTools"
+        :locked-access="prompts.current.lockedAccess"
+        @change="changeDefinition"
+      />
       <div class="actions">
-        <button type="button" class="action-button danger" :disabled="prompts.busy" @click="remove">Delete agent</button>
+        <button v-if="prompts.current.builtIn" type="button" class="action-button side" :disabled="prompts.busy || !prompts.current.overridden" @click="resetDefinition">
+          Reset details to built-in
+        </button>
+        <button v-else type="button" class="action-button side danger" :disabled="prompts.busy" @click="remove">Delete agent</button>
         <button
           type="button"
           class="action-button primary"
@@ -131,8 +145,10 @@ h2 {
   margin: 4px 0 0;
   font-size: 14px;
 }
-.details .actions .danger {
+.details .actions .side {
   margin-right: auto;
+}
+.details .actions .danger {
   color: var(--del);
 }
 @media (pointer: coarse) {

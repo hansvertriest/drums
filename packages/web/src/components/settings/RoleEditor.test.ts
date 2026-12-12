@@ -6,7 +6,9 @@ import { useRolePrompts } from '../../stores/role-prompts';
 import { useUi } from '../../stores/ui';
 import RoleEditor from './RoleEditor.vue';
 
-const coder = (over: Partial<RolePrompt> = {}): RolePrompt => ({ id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '# The artifact contract', builtIn: true, ...over });
+const coderDefinition = { name: 'Coder', summary: 'Builds.', tools: ['post', 'impact'], access: 'shell-and-files' as const, needsRepo: true };
+const coder = (over: Partial<RolePrompt> = {}): RolePrompt => ({ id: 'coder', name: 'Coder', version: 0, approach: 'Built-in', shared: '# The artifact contract', builtIn: true, overridden: false, definition: coderDefinition, ...over });
+const options = { tools: [{ id: 'post', description: 'Post a note.' }, { id: 'feed', description: 'Read the feed.' }, { id: 'impact', description: 'Impact.' }], access: ['tools-only', 'shell-and-files'], taskKinds: ['build', 'research'], artifactKinds: ['html'] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 let routes: Record<string, () => Response>;
@@ -32,6 +34,7 @@ beforeEach(() => {
   routes = {
     'GET /api/roles': () => json([coder()]),
     'GET /api/roles/coder/versions': () => json([]),
+    'GET /api/roles/options': () => json(options),
   };
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
@@ -42,9 +45,9 @@ describe('the role editor', () => {
   it('enables Save only once the approach changed', async () => {
     const { editor, save } = await setup();
     expect(save().attributes('disabled')).toBeDefined();
-    await editor.get('textarea').setValue('Built-in, and more');
+    await editor.get('textarea.approach').setValue('Built-in, and more');
     expect(save().attributes('disabled')).toBeUndefined();
-    await editor.get('textarea').setValue('Built-in');
+    await editor.get('textarea.approach').setValue('Built-in');
     expect(save().attributes('disabled')).toBeDefined();
   });
 
@@ -52,7 +55,7 @@ describe('the role editor', () => {
     const { editor, save, prompts } = await setup();
     routes['PUT /api/roles/coder'] = () => json(coder({ version: 1, approach: 'Mine' }));
     routes['GET /api/roles/coder/versions'] = () => json([{ version: 1, savedAt: '2026-01-01T10:00:00.000Z' }]);
-    await editor.get('textarea').setValue('Mine');
+    await editor.get('textarea.approach').setValue('Mine');
     await save().trigger('click');
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith('/api/roles/coder', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ approach: 'Mine' }) }));
@@ -83,8 +86,8 @@ describe('the role editor', () => {
     const { editor, prompts } = await setup();
     await editor.findAll('.versions button')[0]!.trigger('click');
     await flushPromises();
-    expect(editor.get('textarea').attributes('readonly')).toBeDefined();
-    expect((editor.get('textarea').element as HTMLTextAreaElement).value).toBe('Old one');
+    expect(editor.get('textarea.approach').attributes('readonly')).toBeDefined();
+    expect((editor.get('textarea.approach').element as HTMLTextAreaElement).value).toBe('Old one');
     await editor.findAll('button').find((b) => b.text() === 'Restore')!.trigger('click');
     await flushPromises();
     expect(prompts.current?.version).toBe(2);
@@ -94,7 +97,7 @@ describe('the role editor', () => {
   it('shows a refusal', async () => {
     const { editor, save } = await setup();
     routes['PUT /api/roles/coder'] = () => json({ error: 'The approach is empty.' }, 400);
-    await editor.get('textarea').setValue('x');
+    await editor.get('textarea.approach').setValue('x');
     await save().trigger('click');
     await flushPromises();
     expect(useUi().error).toBe('The approach is empty.');
@@ -104,9 +107,61 @@ describe('the role editor', () => {
     const { editor } = await setup();
     expect(editor.get('details.shared summary').text()).toBe('Shared by every role');
     expect(editor.get('details.shared pre').text()).toContain('# The artifact contract');
-    expect(editor.findAll('textarea')).toHaveLength(1);
-    expect(editor.find('.details').exists()).toBe(false);
+    expect(editor.findAll('textarea.approach')).toHaveLength(1);
     expect(editor.findAll('button').map((b) => b.text())).not.toContain('Delete agent');
+  });
+});
+
+describe('the role editor for a built-in agent', () => {
+  const button = (editor: Awaited<ReturnType<typeof setup>>['editor'], text: string) => editor.findAll('button').find((b) => b.text() === text)!;
+
+  it('shows the same details as a new agent, and saves them as an override', async () => {
+    const { editor, prompts } = await setup();
+    expect((editor.get('input[name="name"]').element as HTMLInputElement).value).toBe('Coder');
+    expect((editor.get('textarea[name="summary"]').element as HTMLTextAreaElement).value).toBe('Builds.');
+    expect((editor.get('input[name="needsRepo"]').element as HTMLInputElement).checked).toBe(true);
+    expect((editor.get('input[name="tool-impact"]').element as HTMLInputElement).checked).toBe(true);
+    expect(button(editor, 'Reset details to built-in').attributes('disabled')).toBeDefined();
+    let sent: unknown;
+    const edited = { ...coderDefinition, tools: ['post', 'impact', 'feed'] };
+    routes['PUT /api/roles/coder/definition'] = () => json(coder({ overridden: true, definition: edited }));
+    fetchMock.mockImplementationOnce(async (path: string, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return routes[`${init?.method} ${path}`]!();
+    });
+    await editor.get('input[name="tool-feed"]').setValue(true);
+    await button(editor, 'Save details').trigger('click');
+    await flushPromises();
+    expect(sent).toMatchObject({ tools: ['post', 'impact', 'feed'] });
+    expect(prompts.current?.overridden).toBe(true);
+    expect(editor.text()).toContain('details edited');
+    expect(button(editor, 'Reset details to built-in').attributes('disabled')).toBeUndefined();
+  });
+
+  it('resets its details to the built-in only after confirming', async () => {
+    routes['GET /api/roles'] = () => json([coder({ overridden: true, name: 'Builder', definition: { ...coderDefinition, name: 'Builder' } })]);
+    routes['POST /api/roles/coder/definition/reset'] = () => json(coder());
+    const { editor, prompts } = await setup();
+    expect((editor.get('input[name="name"]').element as HTMLInputElement).value).toBe('Builder');
+    vi.stubGlobal('confirm', () => false);
+    await button(editor, 'Reset details to built-in').trigger('click');
+    expect(prompts.current?.overridden).toBe(true);
+    vi.stubGlobal('confirm', () => true);
+    await button(editor, 'Reset details to built-in').trigger('click');
+    await flushPromises();
+    expect(prompts.current?.overridden).toBe(false);
+    expect((editor.get('input[name="name"]').element as HTMLInputElement).value).toBe('Coder');
+  });
+
+  it('shows locked tools and access checked and disabled', async () => {
+    routes['GET /api/roles'] = () => json([coder({ lockedTools: ['impact'], lockedAccess: 'shell-and-files' })]);
+    const { editor } = await setup();
+    const impact = editor.get('input[name="tool-impact"]').element as HTMLInputElement;
+    expect(impact.checked).toBe(true);
+    expect(impact.disabled).toBe(true);
+    expect((editor.get('input[name="tool-feed"]').element as HTMLInputElement).disabled).toBe(false);
+    expect((editor.get('select[name="access"]').element as HTMLSelectElement).disabled).toBe(true);
+    expect(editor.text()).toContain("can't work without them");
   });
 });
 
@@ -121,8 +176,6 @@ describe('the role editor for a custom agent', () => {
     definition: { name: 'Writer', summary: 'Writes docs.', tools: ['post'] },
     ...over,
   });
-  const options = { tools: [{ id: 'post', description: 'Post a note.' }, { id: 'feed', description: 'Read the feed.' }], access: ['tools-only', 'shell-and-files'], taskKinds: ['build', 'research'], artifactKinds: ['html'] };
-
   beforeEach(() => {
     routes = {
       'GET /api/roles': () => json([coder(), writer()]),
