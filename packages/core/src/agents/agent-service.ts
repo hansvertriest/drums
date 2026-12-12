@@ -481,6 +481,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     },
     async requestInput(workspace, id, reason) {
       // A task agent asks the agent that delegated its task. Its turn then ends in review: the user isn't asked.
+      // A role that talks to the user (the Review Buddy) asks the user instead, and its task stays running.
       const routed = await deps.orchestration().question(workspace, id, reason);
       if (!routed) sessions.wantsInput(id);
       await posts.add(workspace, id, { kind: 'note', title: routed ? 'Asked' : 'Needs input', message: reason });

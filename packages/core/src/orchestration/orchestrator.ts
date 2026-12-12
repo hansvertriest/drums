@@ -112,6 +112,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const lastUntil = new Map<string, string | undefined>();
   const lastOutcome = new Map<string, TurnOutcome>();
   const asking = new Set<string>();
+  /** Task agents of a `talksToUser` role that asked the user and wait for the answer. Their task stays running. */
+  const withUser = new Set<string>();
   /** Task agents in their wrap-up turn, after reaching their task's size. */
   const wrapping = new Set<string>();
   /** Orchestrating agents whose context grew too big: their session starts fresh once their turn is over. */
@@ -122,6 +124,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const forget = (k: string) => {
     for (const map of [reports, lastText, lastError, lastOutcome]) map.delete(k);
     asking.delete(k);
+    withUser.delete(k);
   };
 
   const log = (workspace: WorkspaceId, agent: AgentId, task: Task, event: TaskPost['event'], text?: string) =>
@@ -207,6 +210,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   };
 
   const onStatus = async (workspace: WorkspaceId, agent: AgentId, status: AgentStatus) => {
+    // The user answered an agent that talks to them: it works again, and owes its report as usual.
+    if (status === 'running') withUser.delete(key(workspace, agent));
     if (status !== 'review' && status !== 'idle') return;
     try {
       if (status === 'idle' && lastOutcome.get(key(workspace, agent)) === 'limited' && (await pausesOnLimit(workspace, agent))) {
@@ -313,13 +318,18 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     },
     /**
      * A task agent asked a question: it goes to the agent that delegated the task, not to the user.
-     * False if the agent has no task, and the question is the user's.
+     * False if the agent has no task, and the question is the user's. Also false for a role that talks to
+     * the user: it waits on them, its task stays running, and it owes no report until they answer.
      */
     async question(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean> {
       const found = await runner.find(workspace, agent);
       if (!found?.task) return false;
       const task = await tasks.get(workspace, found.task);
       if (task.status !== 'running') return false;
+      if (roles.has(found.role) && roles.get(found.role).talksToUser === true) {
+        withUser.add(key(workspace, agent));
+        return false;
+      }
       asking.add(key(workspace, agent));
       await tell(workspace, await tasks.wait(workspace, task.id), 'waiting', text);
       return true;
@@ -367,7 +377,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     /** The board as the orchestrator reads it, with the names agents know each other by. */
     async board(workspace: WorkspaceId) {
       const all = await tasks.list(workspace);
-      return taskBoard(all, await namesOf(workspace, all), await taskUsage(workspace));
+      const waitsOnUser = (task: Task) => task.status === 'running' && task.agent !== undefined && withUser.has(key(workspace, task.agent));
+      return taskBoard(all, await namesOf(workspace, all), await taskUsage(workspace), waitsOnUser);
     },
     decide: (workspace: WorkspaceId, agent: AgentId, request: DecideRequest) => decisions.decide(workspace, agent, request),
     /** For an orchestrating agent whose session starts fresh: the board and its recent decisions. Empty for any other agent. */
@@ -411,8 +422,11 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       if (!orchestrator || !strategy) return;
       await inbox.add(workspace, orchestrator.id, strategyBlock(strategy, await guards.settings(workspace), 'drums-strategy-changed'));
     },
-    /** For the end-of-turn check: a task agent that reported, or asked and waits for the answer, owes nothing. */
-    owesReport: (workspace: WorkspaceId, agent: AgentId) => !reports.has(key(workspace, agent)) && !asking.has(key(workspace, agent)),
+    /** For the end-of-turn check: a task agent that reported, or asked and waits for the answer (the orchestrator's or the user's), owes nothing. */
+    owesReport: (workspace: WorkspaceId, agent: AgentId) => {
+      const k = key(workspace, agent);
+      return !reports.has(k) && !asking.has(k) && !withUser.has(k);
+    },
     /** Updates still waiting for an agent that runs. */
     pendingFor: inbox.pendingFor,
     /** After a restart: tasks paused by the usage limit get their timed resume again. */

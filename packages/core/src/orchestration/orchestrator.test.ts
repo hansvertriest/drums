@@ -173,6 +173,39 @@ describe('questions', () => {
     expect(session.received.at(-1)).toBe('<drums-task-answer id="t1" from="Scoper">\n50 per page\n</drums-task-answer>');
   });
 
+  it('from a role that talks to the user go to the user: Needs input, the task stays running, no nudge, nothing to the orchestrator', async () => {
+    const { delegate, endTurn, services, ws, parentSession, agentOf, updates } = await setup();
+    await endTurn(parentSession);
+    const { session, agent } = await delegate('Review with the user', 'review-buddy');
+    await session.tool('request_input', { reason: 'Ask me anything about the review.' });
+    await endTurn(session);
+    expect((await agentOf(agent)).status).toBe('input');
+    expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'running' });
+    expect(services.orchestrator.owesReport(ws, agent)).toBe(false);
+    expect(session.received.some((text) => text.includes('did not call report_back'))).toBe(false);
+    expect(updates()).toEqual([]);
+    expect((await services.posts.list(ws)).at(-1)).toMatchObject({ kind: 'note', title: 'Needs input', agent });
+    expect(await services.orchestrator.board(ws)).toEqual([expect.objectContaining({ id: 't1', status: 'running', withUser: true })]);
+
+    // The user answers: it works again and owes its report, so a turn without request_input or report_back is nudged.
+    await services.agents.send(ws, agent, 'Is the paging off by one?');
+    await settle();
+    expect(services.orchestrator.owesReport(ws, agent)).toBe(true);
+    expect((await services.orchestrator.board(ws))[0]).not.toHaveProperty('withUser');
+    await session.tool('request_input', { reason: 'Next question, or say done' });
+    await endTurn(session);
+    expect((await agentOf(agent)).status).toBe('input');
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+
+    // Done: it reports back, and the task finishes with the fix list as usual.
+    await services.agents.send(ws, agent, 'done');
+    await settle();
+    await services.orchestrator.report(ws, agent, 'Fixes: paging. 1 must for coder.');
+    await endTurn(session);
+    expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'done', result: 'Fixes: paging. 1 must for coder.' });
+    expect(updates()).toHaveLength(1);
+  });
+
   it('refuses an answer to a task that is not waiting, or not yours', async () => {
     const { delegate, services, ws, parent } = await setup();
     const { agent } = await delegate();
