@@ -88,7 +88,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   await services.feedback.recover();
   await services.orchestrator.recover();
 
-  const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, ...(config.speech ? { speech: createWhisper({ url: config.speech.whisperUrl }) } : {}) }, { webRoot, host, allowedHosts: config.allowedHosts });
+  const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, ...(config.speech ? { speech: createWhisper({ url: config.speech.whisperUrl, language: config.speech.language }) } : {}) }, { webRoot, host, allowedHosts: config.allowedHosts });
   const listening = await listen(app, port, host);
   origin = `http://${host}:${listening.port}`;
   return {

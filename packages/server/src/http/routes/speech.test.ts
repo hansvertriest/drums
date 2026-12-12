@@ -97,6 +97,48 @@ describe('speech routes', () => {
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3, 4]);
     expect(form.get('response_format')).toBe('json');
     expect(form.get('temperature')).toBe('0');
+    expect(form.get('language')).toBe('auto');
+    expect(form.get('suppress_nst')).toBe('true');
+  });
+
+  it('asks Whisper for the configured language', async () => {
+    const app = appWith(createWhisper({ url: whisperUrl, language: 'nl' }));
+    expect((await transcribe(app, new Uint8Array([1]))).status).toBe(200);
+    const inference = received.find((r) => r.url === '/inference')!;
+    const form = await new Response(new Uint8Array(inference.body), { headers: { 'content-type': inference.contentType } }).formData();
+    expect(form.get('language')).toBe('nl');
+  });
+
+  it('answers with no text when Whisper heard only tags such as [BLANK_AUDIO]', async () => {
+    const app = appWith(createWhisper({ url: whisperUrl }));
+    for (const text of [' [BLANK_AUDIO]\n', '(silence)', '[Music] (wind blowing) ', '']) {
+      reply = { status: 200, body: JSON.stringify({ text }) };
+      expect(TranscriptionResponse.parse(await (await transcribe(app, new Uint8Array([1]))).json())).toEqual({ text: '' });
+    }
+    reply = { status: 200, body: JSON.stringify({ text: ' [laughs] that is it ' }) };
+    expect(TranscriptionResponse.parse(await (await transcribe(app, new Uint8Array([1]))).json())).toEqual({ text: '[laughs] that is it' });
+  });
+
+  it('gives up on a transcription that takes too long, and probes again next time', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let probes = 0;
+    const slow = createServer((request, response) => {
+      if (request.url === '/inference') return; // never answers
+      probes++;
+      response.end('ok');
+    });
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+    const slowUrl = `http://127.0.0.1:${(slow.address() as AddressInfo).port}`;
+    const whisperSpeech = createWhisper({ url: slowUrl, transcribeTimeoutMs: 50, now: () => 0 });
+    const app = appWith(whisperSpeech);
+    expect((await transcribe(app, new Uint8Array([1]))).status).toBe(502);
+    expect(probes).toBe(1);
+    // The clock stands still, so only a dropped cache asks the server again.
+    expect(await whisperSpeech.available()).toBe(true);
+    expect(probes).toBe(2);
+    slow.closeAllConnections();
+    await new Promise<void>((resolve) => slow.close(() => resolve()));
+    error.mockRestore();
   });
 
   it('names Safari\'s recordings .m4a', async () => {

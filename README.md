@@ -102,22 +102,26 @@ The folder name is the strategy's id, under the same rule as roles. A folder wit
 
 ## Dictation with Whisper
 
-A mic button next to the message box (and the Send panel's note) lets you speak instead of type: tap to record, tap again to stop, and the text lands in the box without focusing it, so an iPad's keyboard stays down. Speech goes to a [whisper.cpp](https://github.com/ggml-org/whisper.cpp) `whisper-server` you run yourself; nothing leaves your machines.
+A mic button next to the message box (and the Send panel's note) lets you speak instead of type: tap to record, tap again to stop (it stops by itself after 3 minutes), and the text lands in the box without focusing it, so an iPad's keyboard stays down. Speech goes to a [whisper.cpp](https://github.com/ggml-org/whisper.cpp) `whisper-server` you run yourself; nothing leaves your machines.
 
 Point drums at it in `config.json`, or with `DRUMS_WHISPER_URL`, which wins:
 
 ```json
-{ "speech": { "whisperUrl": "http://127.0.0.1:8080" } }
+{ "speech": { "whisperUrl": "http://127.0.0.1:8080", "language": "auto" } }
 ```
+
+`language` is optional: a code such as `nl` or `en`, or `auto` (the default) to let Whisper detect it. drums sends it with every recording, so it wins over whisper-server's own default, which is English.
 
 Start the server with `--convert`, which makes it run audio through `ffmpeg` (so `ffmpeg` must be installed): Safari records `audio/mp4` and Chrome `audio/webm`, and without it whisper-server takes only WAV.
 
 ```sh
-whisper-server -m models/ggml-base.en.bin --host 127.0.0.1 --port 8080 --convert
+whisper-server -m models/ggml-large-v3-turbo.bin -l auto --host 127.0.0.1 --port 8080 --convert
 ```
 
-- The button only shows when drums reaches the server: `GET /api/speech` probes it (any HTTP answer counts, 2 s timeout, cached 30 s), on page load and whenever the window comes back. Without a URL, dictation is off.
-- `POST /api/speech/transcribe` takes the raw recording (up to 25 MB) and forwards it to `<whisperUrl>/inference`; it answers 503 when Whisper isn't configured or reachable, 502 when Whisper fails.
+Use a multilingual model (one without `.en` in its name): this setup uses `ggml-large-v3-turbo.bin`, and `-l auto` makes the server detect the language itself. An English-only model such as `ggml-base.en.bin` turns other languages into English nonsense.
+
+- The button only shows when drums reaches the server: `GET /api/speech` probes it (any HTTP answer counts, 2 s timeout, cached 30 s), on page load, whenever the window comes back, and every minute while it is unavailable. Without a URL, dictation is off.
+- `POST /api/speech/transcribe` takes the raw recording (up to 25 MB) and forwards it to `<whisperUrl>/inference` with `language` and `suppress_nst=true`; a transcript of only tags such as `[BLANK_AUDIO]` comes back empty ("Nothing was heard."). It answers 503 when Whisper isn't configured or reachable, 502 when Whisper fails.
 - **Browsers only give the microphone to secure pages.** `http://127.0.0.1` counts, but an iPad reaching drums over the network needs it on **https**, e.g. behind `tailscale serve` with `DRUMS_ALLOWED_HOSTS` set. On a plain-http page the button stays hidden.
 
 ## dyffle

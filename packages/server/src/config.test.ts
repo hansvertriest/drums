@@ -40,9 +40,15 @@ describe('loadConfig', () => {
   it('has no speech unless a Whisper URL is configured, and the environment wins over the file', () => {
     expect(loadConfig({ home }, {}).speech).toBeUndefined();
     writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'http://127.0.0.1:8080' } }));
-    expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080' });
-    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'http://mac.local:9000/' }).speech).toEqual({ whisperUrl: 'http://mac.local:9000/' });
-    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'not a url' }).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080' });
+    expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'auto' });
+    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'http://mac.local:9000/' }).speech).toEqual({ whisperUrl: 'http://mac.local:9000/', language: 'auto' });
+    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'not a url' }).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'auto' });
+  });
+
+  it('reads the dictation language from the file, auto by default', () => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'http://127.0.0.1:8080', language: 'nl' } }));
+    expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'nl' });
+    expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'http://mac.local:9000/' }).speech?.language).toBe('nl');
   });
 
   it('refuses a Whisper URL in the file that is not http(s)', () => {

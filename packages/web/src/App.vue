@@ -60,11 +60,13 @@ const checkSpeech = () => void speech.check();
 
 onMounted(() => {
   checkSpeech();
+  speech.watch(true);
   window.addEventListener('focus', checkSpeech);
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVisible);
 });
 onBeforeUnmount(() => {
+  speech.watch(false);
   window.removeEventListener('focus', checkSpeech);
   window.removeEventListener('hashchange', onHash);
   document.removeEventListener('visibilitychange', onVisible);

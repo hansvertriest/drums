@@ -12,13 +12,18 @@ const emit = defineEmits<{ heard: [text: string] }>();
 defineProps<{ disabled?: boolean }>();
 
 const speech = useSpeech();
-const state = ref<'idle' | 'recording' | 'transcribing'>('idle');
+const state = ref<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
 const error = ref<string>();
 const shown = computed(() => speech.available && canRecord());
+
+/** Long enough for a thought, short enough for Whisper's 120 s on the server. */
+const MAX_RECORDING_MS = 3 * 60_000;
 
 let recorder: MediaRecorder | undefined;
 let stream: MediaStream | undefined;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
+let limitTimer: ReturnType<typeof setTimeout> | undefined;
+let unmounted = false;
 
 const fail = (message: string) => {
   error.value = message;
@@ -26,8 +31,11 @@ const fail = (message: string) => {
   errorTimer = setTimeout(() => (error.value = undefined), 5000);
 };
 
+const stopTracks = (media: MediaStream | undefined) => media?.getTracks().forEach((track) => track.stop());
+
 const release = () => {
-  stream?.getTracks().forEach((track) => track.stop());
+  clearTimeout(limitTimer);
+  stopTracks(stream);
   stream = undefined;
   recorder = undefined;
 };
@@ -51,26 +59,48 @@ const transcribe = async (audio: Blob) => {
 
 const start = async () => {
   error.value = undefined;
+  state.value = 'starting';
+  let media: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // The first await of the tap: iOS gives the microphone only within the user's gesture.
+    media = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    fail('No access to the microphone.');
+    if (!unmounted) {
+      state.value = 'idle';
+      fail('No access to the microphone.');
+    }
     return;
   }
-  const type = recordingType();
-  const chunks: Blob[] = [];
-  recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-  recorder.ondataavailable = (event) => {
-    if (event.data.size > 0) chunks.push(event.data);
-  };
-  recorder.onstop = () => {
-    // The server wants the bare type, as `audio/webm`, not `audio/webm;codecs=opus`.
-    const recorded = (recorder?.mimeType || type || chunks[0]?.type || 'audio/webm').split(';')[0]!;
+  // Gone, or no longer wanted, while the browser was asking: don't leave the mic on.
+  if (unmounted || state.value !== 'starting') {
+    stopTracks(media);
+    return;
+  }
+  stream = media;
+  try {
+    const type = recordingType();
+    const chunks: Blob[] = [];
+    const current = new MediaRecorder(media, type ? { mimeType: type } : undefined);
+    recorder = current;
+    current.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+    current.onstop = () => {
+      // The server wants the bare type, as `audio/webm`, not `audio/webm;codecs=opus`.
+      const recorded = (current.mimeType || type || chunks[0]?.type || 'audio/webm').split(';')[0]!;
+      release();
+      void transcribe(new Blob(chunks, { type: recorded }));
+    };
+    current.start();
+    limitTimer = setTimeout(() => {
+      if (current.state !== 'inactive') current.stop();
+    }, MAX_RECORDING_MS);
+    state.value = 'recording';
+  } catch {
     release();
-    void transcribe(new Blob(chunks, { type: recorded }));
-  };
-  recorder.start();
-  state.value = 'recording';
+    state.value = 'idle';
+    fail('Recording is not supported here.');
+  }
 };
 
 const toggle = () => {
@@ -79,6 +109,7 @@ const toggle = () => {
 };
 
 onBeforeUnmount(() => {
+  unmounted = true;
   clearTimeout(errorTimer);
   if (recorder && recorder.state !== 'inactive') {
     recorder.onstop = null;
@@ -87,7 +118,7 @@ onBeforeUnmount(() => {
   release();
 });
 
-const label = computed(() => ({ idle: 'Dictate', recording: 'Stop dictating', transcribing: 'Transcribing…' })[state.value]);
+const label = computed(() => ({ idle: 'Dictate', starting: 'Starting the microphone…', recording: 'Stop dictating', transcribing: 'Transcribing…' })[state.value]);
 </script>
 
 <template>

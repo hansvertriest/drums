@@ -20,7 +20,13 @@ const ConfigFile = z.object({
     })
     .optional(),
   /** Dictation: a whisper.cpp `whisper-server`. Without it, the mic button stays hidden. */
-  speech: z.object({ whisperUrl: z.url({ protocol: /^https?$/ }) }).optional(),
+  speech: z
+    .object({
+      whisperUrl: z.url({ protocol: /^https?$/ }),
+      /** What Whisper listens for: a code such as `nl` or `en`, or `auto` to detect it. whisper-server's own default is English. */
+      language: z.string().trim().min(1).optional(),
+    })
+    .optional(),
 });
 
 const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -43,7 +49,7 @@ export interface DrumsConfig {
   /** Extra hostnames the server answers to, for a proxy in front of it. */
   allowedHosts: string[];
   /** Where dictation goes, if anywhere. */
-  speech?: { whisperUrl: string };
+  speech?: { whisperUrl: string; language: string };
 }
 
 export interface ConfigOverrides {
@@ -84,7 +90,8 @@ const httpUrl = (value: string | undefined) => {
   }
 };
 
-const speechOf = (whisperUrl: string | undefined) => (whisperUrl ? { speech: { whisperUrl } } : {});
+const DEFAULT_SPEECH_LANGUAGE = 'auto';
+const speechOf = (whisperUrl: string | undefined, language = DEFAULT_SPEECH_LANGUAGE) => (whisperUrl ? { speech: { whisperUrl, language } } : {});
 
 /** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`, `DRUMS_WHISPER_URL`), which wins over the file. */
 export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.env): DrumsConfig {
@@ -106,6 +113,6 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
       ...(file.orchestration?.ceilings ? { ceilings: file.orchestration.ceilings } : {}),
     },
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
-    ...speechOf(httpUrl(env.DRUMS_WHISPER_URL) ?? file.speech?.whisperUrl),
+    ...speechOf(httpUrl(env.DRUMS_WHISPER_URL) ?? file.speech?.whisperUrl, file.speech?.language),
   };
 }

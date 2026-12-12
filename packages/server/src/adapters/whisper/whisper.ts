@@ -3,6 +3,8 @@ import { SpeechError, type Speech } from '../../http/speech.js';
 /** Dictation through a whisper.cpp `whisper-server`. */
 export interface WhisperOptions {
   url: string;
+  /** What to listen for: a language code, or `auto` to detect it. */
+  language?: string;
   /** How long one probe's answer holds. */
   cacheMs?: number;
   /** How long a probe may take before the server counts as unreachable. */
@@ -17,7 +19,10 @@ const DEFAULT_PROBE_TIMEOUT_MS = 2_000;
 /** whisper.cpp on a laptop transcribes a minute of speech in well under this. */
 const DEFAULT_TRANSCRIBE_TIMEOUT_MS = 120_000;
 
-export function createWhisper({ url, cacheMs = DEFAULT_CACHE_MS, probeTimeoutMs = DEFAULT_PROBE_TIMEOUT_MS, transcribeTimeoutMs = DEFAULT_TRANSCRIBE_TIMEOUT_MS, now = Date.now }: WhisperOptions): Speech {
+/** Whisper's non-speech tags, as `[BLANK_AUDIO]` or `(silence)`: a transcript of only these heard nothing. */
+const ONLY_TAGS = /^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))*\s*$/;
+
+export function createWhisper({ url, language = 'auto', cacheMs = DEFAULT_CACHE_MS, probeTimeoutMs = DEFAULT_PROBE_TIMEOUT_MS, transcribeTimeoutMs = DEFAULT_TRANSCRIBE_TIMEOUT_MS, now = Date.now }: WhisperOptions): Speech {
   const base = url.endsWith('/') ? url : `${url}/`;
   let probed: { at: number; result: Promise<boolean> } | undefined;
 
@@ -43,6 +48,10 @@ export function createWhisper({ url, cacheMs = DEFAULT_CACHE_MS, probeTimeoutMs 
       form.append('file', new Blob([new Uint8Array(audio)], { type }), `speech.${extension}`);
       form.append('response_format', 'json');
       form.append('temperature', '0');
+      // whisper-server listens for English unless told otherwise.
+      form.append('language', language);
+      // Keep it from writing out non-speech, as `[BLANK_AUDIO]`.
+      form.append('suppress_nst', 'true');
       let response: Response;
       try {
         response = await fetch(new URL('inference', base), { method: 'POST', body: form, signal: AbortSignal.timeout(transcribeTimeoutMs) });
@@ -61,7 +70,7 @@ export function createWhisper({ url, cacheMs = DEFAULT_CACHE_MS, probeTimeoutMs 
       }
       const { text, error } = (parsed ?? {}) as { text?: unknown; error?: unknown };
       if (typeof text !== 'string') throw new SpeechError(typeof error === 'string' ? `Whisper failed: ${error}` : 'Whisper answered without text.');
-      return text.trim();
+      return ONLY_TAGS.test(text) ? '' : text.trim();
     },
   };
 }
