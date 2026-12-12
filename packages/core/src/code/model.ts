@@ -1,3 +1,10 @@
+/**
+ * @mechanic model-reading
+ * @responsibility Turn a repo's model into what agents read.
+ * @hides How elements are formatted as lines and Markdown, and how symbols are matched to the elements that own them.
+ * @interface a `CodeModel` in; model lines, unbuilt ids, design counts, owners and Markdown out, plus the model rules for agents.
+ * @dependsOn code-model
+ */
 import type { CodeModel, ModelElement } from '../ports/code-model.js';
 
 export const EMPTY_MODEL: CodeModel = { mechanisms: [], entities: [], warnings: [] };

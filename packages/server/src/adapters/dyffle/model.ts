@@ -1,3 +1,10 @@
+/**
+ * @mechanic model-translation
+ * @responsibility Translate dyffle's model into drums' `CodeModel`.
+ * @hides dyffle's model shape.
+ * @interface the live index's model parts in; `toCodeModel` and `checkOf` give a `CodeModel` and a `ModelCheck` out.
+ * @dependsOn code-model
+ */
 import type { CodeModel, ModelCheck as DrumsCheck, ModelElement as DrumsElement } from '@drums/core';
 import { modelCheck, modelEdges, type Design, type DesignElement, type DesignLink, type DesignLinkElement, type Index, type Model, type ModelElement, type ModelFields } from 'dyffle';
 

@@ -52,6 +52,12 @@ export interface ModelWarning {
   message: string;
 }
 
+/**
+ * @entity code-model
+ * @holds A repo's mechanisms, entities and checks as drums sees them.
+ * @invariant Every element's lists (`dependsOn`, `symbols`, `files`, `implementations`, `uses`, `undeclared`, `unused`) are present, empty rather than absent.
+ * @invariant Tagged elements come before planned ones in `mechanisms` and `entities`.
+ */
 export interface CodeModel {
   /** Tagged ones first, then planned ones (the design's, with no code yet). */
   mechanisms: ModelElement[];
