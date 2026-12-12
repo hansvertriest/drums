@@ -34,7 +34,7 @@ describe('the keyword role picker', () => {
 
   it('returns every match unless asked for one', async () => {
     const { picks } = await createKeywordRolePicker().pick({ goal: 'Review the scope', candidates, hasRepos: false });
-    expect(picks.map((pick) => pick.role)).toEqual(['reviewer', 'scoper']);
+    expect(picks.map((pick) => pick.role)).toEqual(['reviewer', 'review-buddy', 'scoper']);
   });
 
   it('knows only the candidates it is given', async () => {
