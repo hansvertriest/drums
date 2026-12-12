@@ -132,6 +132,18 @@ describe('turns', () => {
   });
 });
 
+describe('what agents were told', () => {
+  const part = { id: 'user', title: 'Your message', kind: 'user' as const, text: 'Hi', approxTokens: 1, sent: true };
+  it('keeps one file per agent with its latest turns, numbering on past the ones it drops', async () => {
+    await Promise.all([1, 2, 3].map(() => store.appendTold('w1', 'a', { at, kind: 'message', parts: [part], approxTokens: 1 }, 2)));
+    await store.appendTold('w1', 'b', { at, kind: 'start', parts: [], approxTokens: 0 }, 2);
+    expect(existsSync(data('told', 'a.json'))).toBe(true);
+    expect((await store.listTold('w1', 'a')).map((turn) => turn.seq)).toEqual([2, 3]);
+    expect(await store.listTold('w1', 'b')).toEqual([{ seq: 1, at, kind: 'start', parts: [], approxTokens: 0 }]);
+    expect(await store.listTold('w1', 'c')).toEqual([]);
+  });
+});
+
 describe('tasks', () => {
   const draft = { by: 'a', role: 'coder', title: 'Add paging', instruction: 'Do it', status: 'queued' as const, createdAt: at };
 

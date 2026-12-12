@@ -5,9 +5,9 @@ import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import type { EventBus } from '../events/event-bus.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
-import { focusBlock } from '../focus/focus-block.js';
-import { imagesBlock, savePastedImages, type PastedImage } from '../images/pasted-images.js';
-import { workspaceOverview } from '../overview/overview.js';
+import { focusBlock, focusMessage } from '../focus/focus-block.js';
+import { imagesBlock, imagesMessage, savePastedImages, type PastedImage } from '../images/pasted-images.js';
+import { workspaceOverview, workspaceOverviewParts } from '../overview/overview.js';
 import type { AgentBackend } from '../ports/agent-backend.js';
 import type { Clock } from '../ports/clock.js';
 import type { Ids } from '../ports/ids.js';
@@ -30,6 +30,9 @@ import { createEndOfTurn } from './turn-checks/end-of-turn.js';
 import type { TurnCheckRegistry } from './turn-checks/registry.js';
 import type { TurnCheckServices } from './turn-checks/turn-check.js';
 import type { RolePromptService } from '../roles/role-prompt-service.js';
+import { promptParts } from '../told/prompt-parts.js';
+import type { ToldLog } from '../told/told-log.js';
+import { joinTold, toldUser, toldWrapper, type Sayable } from '../told/told.js';
 
 /** What ties an agent started for a task to it: the task, and the agent that delegated it. */
 export interface TaskLink {
@@ -75,7 +78,7 @@ export interface AgentService {
    * Delivers text to a reserved agent without a thread entry.
    * False if the session could not take it; the failure is then in the thread as an error step.
    */
-  deliver(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean>;
+  deliver(workspace: WorkspaceId, agent: AgentId, text: Sayable): Promise<boolean>;
   stop(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /**
    * Ends the agent's session, whatever it was doing, and takes it out of the workspace. What it posted stays.
@@ -155,6 +158,8 @@ export interface AgentServiceDeps {
     };
   /** What Add agent falls back on when the picker returns nothing usable. */
   firstRole: RoleId;
+  /** Where what each agent is sent is written down. */
+  told: Pick<ToldLog, 'record'>;
 }
 
 /** A task in these holds its worktree: a reopened agent doesn't edit meanwhile. */
@@ -205,6 +210,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     permissions,
     endOfTurn,
     overview: (workspace, agent) => freshStart(workspace, agent),
+    told: deps.told,
     handOver: (workspace, sender, request) => handover.whenTurnEnded(workspace, sender, request),
     turnOver: async (workspace, agent, stopped) => {
       await flushHeld(workspace, agent, stopped);
@@ -218,7 +224,8 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const withoutHandover = role.tools.filter((id) => id !== 'handover');
       const toolIds = agent.reopened ? withoutHandover : orchestrated ? [...withoutHandover, 'report_back'] : role.tools;
       const version = agent.promptVersion ?? 0;
-      const { prompt, missing } = await rolePrompts.resolve(role.id, version, [await deps.orchestration().strategyPrompt(workspace, agent.id)]);
+      const strategy = await deps.orchestration().strategyPrompt(workspace, agent.id);
+      const { prompt, approach, missing } = await rolePrompts.resolve(role.id, version, [strategy]);
       if (missing) await records.addError(workspace, agent.id, `Version ${version} of the ${role.name} approach is gone, so this agent runs with the built-in one.`);
       const ctx = {
         workspace,
@@ -234,6 +241,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         ...(role.writesDesigns ? { writesDesigns: true } : {}),
         ...(agent.maxCalls ? { maxTurns: agent.maxCalls } : {}),
         ...(agent.reopened ? { editsBlocked: () => service.editsBlocked(workspace, agent.id) } : {}),
+        told: promptParts({ approach, strategy, shared: role.shared, tools: toolIds.map((id) => tools.get(id)) }),
       };
     },
   });
@@ -256,12 +264,12 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     proposePlan: (...args) => deps.orchestration().proposePlan(...args),
     finishJob: (...args) => deps.orchestration().finishJob(...args),
   };
-  const overview = (workspace: WorkspaceId, reader?: AgentId) =>
-    workspaceOverview({ store, artifacts, posts, roles, code: deps.code }, workspace, reader);
+  const overviewDeps = { store, artifacts, posts, roles, code: deps.code };
+  const overview = (workspace: WorkspaceId, reader: AgentId) => workspaceOverviewParts(overviewDeps, workspace, reader);
   /** For a session that starts over without its conversation: the overview, and the briefing if the agent gets one. */
   const freshStart = async (workspace: WorkspaceId, agent: AgentId) => {
     const [view, briefing] = await Promise.all([overview(workspace, agent), deps.orchestration().briefing(workspace, agent)]);
-    return briefing ? `${view}\n\n${briefing}` : view;
+    return joinTold([view, briefing ? toldWrapper({ id: 'message:drums-briefing', title: '<drums-briefing>' }, briefing) : undefined]);
   };
 
   /** The agent is new, so the overview goes in front of what it is told. */
@@ -279,7 +287,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     const message = await claims.whilePreparing(id, async () => {
       events.emit({ type: 'agent.added', workspace, agent });
       await posts.add(workspace, id, post);
-      return `${await overview(workspace, id)}\n\n${text}`;
+      return joinTold([await overview(workspace, id), text]);
     });
     return { agent, delivered: await sessions.deliver(workspace, id, message) };
   };
@@ -310,9 +318,8 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await giveBack(workspace, id, held, false).catch(() => undefined);
       throw error;
     }
-    const text = outgoing.map((out) => out.text).join('\n\n');
-    const notice = (await records.find(workspace, id)).reopened ? `${REOPENED_NOTICE}\n\n` : '';
-    if (!(await sessions.deliver(workspace, id, `${notice}${text}`))) {
+    const notice = (await records.find(workspace, id)).reopened ? toldWrapper(reopenedMessage, REOPENED_NOTICE) : undefined;
+    if (!(await sessions.deliver(workspace, id, joinTold([notice, ...outgoing.map((out) => out.text)])))) {
       await giveBack(workspace, id, held, true);
       return false;
     }
@@ -358,13 +365,13 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
 
   const service: AgentService = {
     async start(workspace, roleId, instruction) {
-      const { agent } = await startAgent(workspace, roleId, { post: { kind: 'message', text: instruction }, text: instruction });
+      const { agent } = await startAgent(workspace, roleId, { post: { kind: 'message', text: instruction }, text: toldUser(instruction) });
       return agent;
     },
     startForTask: (workspace, roleId, opening, link) => startAgent(workspace, roleId, opening, link),
     reportError: (workspace, agent, text) => records.addError(workspace, agent, text),
     async add(workspace, instruction) {
-      const [view, found] = await Promise.all([overview(workspace), store.getWorkspace(workspace)]);
+      const [view, found] = await Promise.all([workspaceOverview(overviewDeps, workspace), store.getWorkspace(workspace)]);
       refuseIfArchived(found);
       const hasRepos = (found?.repos.length ?? 0) > 0;
       const pick = await pickOneRole({ picker: rolePicker, roles, fallback: firstRole }, { instruction, overview: view, hasRepos });
@@ -378,8 +385,12 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       if (about && !task) throw new NotFoundError(`No task ${about}.`);
       const block = focusBlock(focus, focus && (await artifacts.get(workspace, focus.artifact)), await service.namer(workspace), task);
       const saved = await savePastedImages(store, ids, workspace, images);
+      const pasted = imagesBlock(saved);
       const result = await service.dispatch(workspace, id, {
-        text: `${block ? `${block}\n` : ''}${text}${imagesBlock(saved)}`,
+        text: {
+          text: `${block ? `${block}\n` : ''}${text}${pasted}`,
+          parts: [...(block ? toldWrapper(focusMessage, block).parts : []), ...toldUser(text).parts, ...(pasted ? toldWrapper(imagesMessage, pasted.trim()).parts : [])],
+        },
         shown: { kind: 'message', text },
         // In the thread when it goes, so a held message shows where the agent read it.
         before: async () =>

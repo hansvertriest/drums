@@ -6,6 +6,8 @@ import type { Clock } from '../../ports/clock.js';
 import type { WorkspaceStore } from '../../ports/store.js';
 import type { PostService } from '../../posts/post-service.js';
 import type { RoleRegistry } from '../../roles/registry.js';
+import { blocksOff } from '../../told/switchable.js';
+import { toldPart, type Told } from '../../told/told.js';
 import type { AgentRecords } from '../agent-records.js';
 import type { TurnCheckRegistry } from './registry.js';
 import type { EndedTurn, TurnCheck, TurnCheckServices } from './turn-check.js';
@@ -19,8 +21,8 @@ export interface TurnInProgress {
 }
 
 export interface Nudge {
-  /** Goes to the agent as one message. */
-  message: string;
+  /** Goes to the agent as one message, a part per check. */
+  message: Told;
   checks: string[];
 }
 
@@ -109,7 +111,9 @@ export function createEndOfTurn({ checks, store, clock, roles, posts, records, s
         return undefined;
       }
       const fired: Array<{ check: TurnCheck; lines: string[] }> = [];
-      for (const check of checks.list()) {
+      const off = blocksOff(ended.workspace);
+      // A nudge switched off in the workspace isn't looked for: nothing would come of it.
+      for (const check of checks.list().filter(({ id }) => !off.has(`nudge:${id}`))) {
         const lines = await finding(check, ended);
         if (lines) fired.push({ check, lines });
       }
@@ -117,7 +121,8 @@ export function createEndOfTurn({ checks, store, clock, roles, posts, records, s
       await count(workspace, ended.agent.role, fired.map(({ check }) => check));
       const ids = fired.map(({ check }) => check.id);
       await note(workspace, agent, `Nudged: ${ids.join(', ')}`);
-      return { message: asSystemMessage(fired.flatMap(({ check, lines }) => [check.nudge, ...lines])), checks: ids };
+      const parts = fired.map(({ check, lines }) => toldPart({ id: `nudge:${check.id}`, title: check.title, kind: 'nudge', text: [check.nudge, ...lines].join('\n'), switchable: true }));
+      return { message: { text: asSystemMessage(fired.flatMap(({ check, lines }) => [check.nudge, ...lines])), parts }, checks: ids };
     },
     /** Each role's nudges, over all workspaces. */
     async counts(): Promise<NudgeCounts> {

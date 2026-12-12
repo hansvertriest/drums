@@ -33,6 +33,8 @@ const PromptPartFields = z.object({
   needsModel: z.boolean().optional(),
   /** Whether the agent gets it in this preview: false for a `needsModel` part when the repo has no model. */
   sent: z.boolean(),
+  /** A per-turn block a workspace can switch off. Absent: it can't be. */
+  switchable: z.boolean().optional(),
 });
 
 export const PromptPartItem = PromptPartFields;

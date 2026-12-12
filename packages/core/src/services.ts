@@ -31,6 +31,8 @@ import type { RoleRegistry } from './roles/registry.js';
 import { createCustomRoleService, type CustomRoleService } from './roles/custom-role-service.js';
 import { createRolePromptService, type RolePromptService } from './roles/role-prompt-service.js';
 import type { ToolRegistry } from './tools/registry.js';
+import { createBlockSwitches, type BlockSwitchService } from './told/switches.js';
+import { createToldLog, type ToldLog } from './told/told-log.js';
 import { createWorkspaceService, type WorkspaceService } from './workspaces/workspace-service.js';
 
 /** Enough to work in parallel, few enough to follow. */
@@ -101,6 +103,10 @@ export interface Services {
   customRoles: CustomRoleService;
   /** What an agent of each role gets, in order: Settings → Role prompts shows it. */
   promptAnatomy: PromptAnatomyService;
+  /** What drums sent each agent, turn by turn, in labelled parts. */
+  told: ToldLog;
+  /** The per-turn blocks a workspace leaves out. */
+  blockSwitches: BlockSwitchService;
   strategies: StrategyService;
   /** Changes proposed from retrospectives, applied only from the user's sent answers. */
   proposals: ProposalService;
@@ -137,7 +143,9 @@ export function createServices(deps: ServiceDeps): Services {
     posts,
     onNewVersion: (workspace, artifact, previous, next) => feedback.carryOver(workspace, artifact, previous, next),
   });
-  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, code: () => code, orchestration: () => orchestrator, proposals: () => proposals });
+  const told = createToldLog({ store, clock });
+  const blockSwitches = createBlockSwitches({ store, checks: turnChecks });
+  const agents = createAgentService({ store, backend, events, clock, ids, roles, tools, posts, artifacts, rolePicker, turnChecks, firstRole, rolePrompts, told, code: () => code, orchestration: () => orchestrator, proposals: () => proposals });
   const runner = createAgentRunner(agents, store);
   /** The strategy version a workspace is pinned to, as orchestration reads it. */
   const strategyOf = async (workspace: string) => {
@@ -215,6 +223,8 @@ export function createServices(deps: ServiceDeps): Services {
     rolePrompts,
     customRoles,
     promptAnatomy,
+    told,
+    blockSwitches,
     strategies,
     proposals,
     orchestrator,

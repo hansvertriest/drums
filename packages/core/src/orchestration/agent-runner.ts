@@ -2,6 +2,7 @@ import type { Agent, AgentId, PermissionRequest, RoleId, WorkspaceId } from '@dr
 import { ConflictError } from '../errors.js';
 import type { AgentOpening, AgentService, TaskLink } from '../agents/index.js';
 import type { WorkspaceStore } from '../ports/store.js';
+import type { Sayable } from '../told/told.js';
 
 /** `busy`: it runs or is held, so try again when it stops. `failed`: its session could not take it (an error step says why). */
 export type Delivery = 'delivered' | 'busy' | 'failed';
@@ -9,7 +10,7 @@ export type Delivery = 'delivered' | 'busy' | 'failed';
 /** All orchestration may do to agents. It learns what they do only from events. */
 export interface AgentRunner {
   startForTask(workspace: WorkspaceId, role: RoleId, opening: AgentOpening, link: TaskLink): Promise<Agent>;
-  deliver(workspace: WorkspaceId, agent: AgentId, text: string): Promise<Delivery>;
+  deliver(workspace: WorkspaceId, agent: AgentId, text: Sayable): Promise<Delivery>;
   find(workspace: WorkspaceId, agent: AgentId): Promise<Agent | undefined>;
   close(workspace: WorkspaceId, agent: AgentId): Promise<void>;
   /** It runs, or something is held for it: closing it now would lose that. */

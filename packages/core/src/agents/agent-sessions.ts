@@ -1,4 +1,4 @@
-import type { Agent, AgentId, PermissionDecision, WorkspaceId } from '@drums/protocol';
+import type { Agent, AgentId, PermissionDecision, ToldPart, WorkspaceId } from '@drums/protocol';
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { AgentBackend, AgentEvent, AgentSession, AgentSessionOptions } from '../ports/agent-backend.js';
 import type { Clock } from '../ports/clock.js';
@@ -7,6 +7,8 @@ import type { HandoverRequest } from './agent-handover.js';
 import type { AgentPermissions } from './agent-permissions.js';
 import type { AgentRecords } from './agent-records.js';
 import type { EndOfTurn, TurnInProgress } from './turn-checks/end-of-turn.js';
+import type { ToldLog } from '../told/told-log.js';
+import { asTold, joinTold, type Sayable, type Told } from '../told/told.js';
 
 /** What only exists while the server runs. */
 interface Live {
@@ -25,7 +27,7 @@ interface Live {
   /** Given up on, or shutting down: whatever it still reports means nothing. */
   abandoned: boolean;
   /** The message of the turn in progress, to send again if a stored session turns out not to resume. */
-  sent?: string;
+  sent?: Told;
   turn: TurnInProgress;
 }
 
@@ -36,10 +38,12 @@ export interface AgentSessionsDeps {
   claims: AgentClaims;
   permissions: AgentPermissions;
   endOfTurn: EndOfTurn;
-  /** Read when a session opens: an agent keeps the prompt version it started with. */
-  options(workspace: WorkspaceId, agent: Agent): Promise<AgentSessionOptions>;
+  /** Read when a session opens: an agent keeps the prompt version it started with. `told` is its prompt in parts, to record. */
+  options(workspace: WorkspaceId, agent: Agent): Promise<AgentSessionOptions & { told?: ToldPart[] }>;
   /** What a session that starts over needs up front, having lost its conversation. */
-  overview(workspace: WorkspaceId, agent: AgentId): Promise<string>;
+  overview(workspace: WorkspaceId, agent: AgentId): Promise<Told>;
+  /** Where what each session is sent is written down. */
+  told: Pick<ToldLog, 'record'>;
   /** The turn ended cleanly with a handover recorded. Never rejects. */
   handOver(workspace: WorkspaceId, sender: AgentId, request: HandoverRequest): Promise<void>;
   /**
@@ -52,7 +56,7 @@ export interface AgentSessionsDeps {
 export type AgentSessions = ReturnType<typeof createAgentSessions>;
 
 /** Running sessions: opening them, following their events, and what those do to the agent's status. */
-export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, handOver, turnOver }: AgentSessionsDeps) {
+export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, told, handOver, turnOver }: AgentSessionsDeps) {
   const live = new Map<AgentId, Live>();
   /** Agents whose next message opens a new session on purpose: it goes after the overview, as after a failed resume. */
   const fresh = new Set<AgentId>();
@@ -80,7 +84,8 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       // Stop was pressed while the checks ran.
       if (!nudge || state.stopping) return false;
       state.turn = newTurn(nudge.checks);
-      await state.session.send(nudge.message);
+      await told.record(workspace, agent, 'nudge', nudge.message.parts);
+      await state.session.send(nudge.message.text);
       return true;
     } catch (error) {
       await records.addError(workspace, agent, error instanceof Error ? error.message : String(error));
@@ -194,25 +199,28 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   const open = async (workspace: WorkspaceId, agent: Agent) => {
     const existing = live.get(agent.id);
     if (existing) return existing;
-    const sessionOptions = await options(workspace, agent);
+    const { told: prompt, ...sessionOptions } = await options(workspace, agent);
     const session = agent.sessionId ? await backend.resume(agent.sessionId, sessionOptions) : await backend.start(sessionOptions);
+    // A resumed session keeps the prompt it started with, so only a new one has a start to record.
+    if (!agent.sessionId && prompt) await told.record(workspace, agent.id, 'start', prompt);
     const state: Live = { session, stopping: false, stopped: false, wantsInput: false, settling: false, unproven: !!agent.sessionId, abandoned: false, turn: newTurn() };
     live.set(agent.id, state);
     void consume(workspace, agent.id, state);
     return state;
   };
 
-  const send = async (state: Live, text: string) => {
+  const send = async (workspace: WorkspaceId, agent: AgentId, state: Live, message: Told) => {
     state.turn = newTurn();
-    state.sent = text;
-    await state.session.send(text);
+    state.sent = message;
+    await told.record(workspace, agent, 'message', message.parts);
+    await state.session.send(message.text);
   };
 
   /** Forgets the stored session, so a session that can't resume never wedges its agent. Its message goes to a new one. */
-  const forget = async (workspace: WorkspaceId, agent: AgentId, sent: string | undefined) => {
+  const forget = async (workspace: WorkspaceId, agent: AgentId, sent: Told | undefined) => {
     await records.patch(workspace, agent, { sessionId: undefined });
     await records.addStep(workspace, { kind: 'tool', agent, at: clock.now().toISOString(), tool: 'drums', summary: 'The stored session could not resume, so this agent starts a new one. It keeps the workspace but not its earlier conversation.' });
-    return sent === undefined ? undefined : `${await overview(workspace, agent)}\n\n${sent}`;
+    return sent === undefined ? undefined : joinTold([await overview(workspace, agent), sent]);
   };
 
   /** Claimed throughout: as far as the user can tell this is still the turn they started. */
@@ -228,19 +236,20 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   }
 
   /** False if the session could not take it; the failure is then in the thread as an error step. */
-  async function deliver(workspace: WorkspaceId, id: AgentId, text: string): Promise<boolean> {
+  async function deliver(workspace: WorkspaceId, id: AgentId, said: Sayable): Promise<boolean> {
+    let message = asTold(said);
     try {
       // Only a handover row can still be pending here, and a message or Send to its agent overtakes it.
       await permissions.expireAll(workspace, id);
       await records.setStatus(workspace, id, 'running');
       const agent = await records.find(workspace, id);
-      if (fresh.delete(id)) text = `${await overview(workspace, id)}\n\n${text}`;
+      if (fresh.delete(id)) message = joinTold([await overview(workspace, id), message]);
       try {
-        await send(await open(workspace, agent), text);
+        await send(workspace, id, await open(workspace, agent), message);
       } catch (error) {
         if (!agent.sessionId || live.has(id)) throw error;
-        const again = (await forget(workspace, id, text)) as string;
-        await send(await open(workspace, await records.find(workspace, id)), again);
+        const again = (await forget(workspace, id, message)) as Told;
+        await send(workspace, id, await open(workspace, await records.find(workspace, id)), again);
       }
       return true;
     } catch (error) {

@@ -9,6 +9,8 @@ import { locksOf } from './role-override.js';
 /** The prompt an agent runs with. `missing` when its saved version is gone, and the built-in one stands in. */
 export interface ResolvedPrompt {
   prompt: string;
+  /** The approach in it, which comes first. */
+  approach: string;
   missing: boolean;
 }
 
@@ -74,7 +76,8 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
       // A role that is gone resolves to its placeholder, never to an override saved while it existed.
       const definition = roles.get(id);
       const approach = roles.has(id) ? await approachAt(definition, version) : definition.approach;
-      return { prompt: composePrompt(approach ?? definition.approach, definition.shared, extras), missing: approach === undefined };
+      const used = approach ?? definition.approach;
+      return { prompt: composePrompt(used, definition.shared, extras), approach: used, missing: approach === undefined };
     },
   };
 }

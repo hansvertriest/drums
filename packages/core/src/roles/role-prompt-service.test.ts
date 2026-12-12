@@ -50,9 +50,9 @@ describe('role prompts', () => {
   it('resolves the whole prompt of a version, falling back to the built-in one when it is gone', async () => {
     const { prompts, rolePrompts } = setup();
     await prompts.save('scoper', 'Custom');
-    expect(await prompts.resolve('scoper', 1)).toEqual({ prompt: composePrompt('Custom', scoperRole.shared), missing: false });
+    expect(await prompts.resolve('scoper', 1)).toEqual({ prompt: composePrompt('Custom', scoperRole.shared), approach: 'Custom', missing: false });
     rolePrompts.forget('scoper', 1);
-    expect(await prompts.resolve('scoper', 1)).toEqual({ prompt: composePrompt(scoperRole.approach, scoperRole.shared), missing: true });
+    expect(await prompts.resolve('scoper', 1)).toEqual({ prompt: composePrompt(scoperRole.approach, scoperRole.shared), approach: scoperRole.approach, missing: true });
   });
 });
 

@@ -1,3 +1,4 @@
+import { toldWrapper } from '../told/told.js';
 import { inCore, notOrchestrator, orchestratorOnly, type MessageBlock } from '../anatomy/block.js';
 import type { PermissionDecision, PermissionRequest, Retrospective, RoleId, Task, TaskUsage } from '@drums/protocol';
 
@@ -149,3 +150,6 @@ export const taskMessages: readonly MessageBlock[] = [
     appliesTo: orchestratorOnly,
   },
 ];
+
+/** A message in one of these formats, labelled for "What it was told". */
+export const taskTold = (id: string, text: string) => toldWrapper(taskMessages.find((block) => block.id === id) ?? { id, title: id }, text);

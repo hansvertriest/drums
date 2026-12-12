@@ -3,7 +3,7 @@ import { reopenedMessage } from '../agents/agent-service.js';
 import { handoverMessage } from '../agents/agent-handover.js';
 import { nudgesBlock } from '../agents/turn-checks/end-of-turn.js';
 import type { TurnCheckRegistry } from '../agents/turn-checks/registry.js';
-import { MODEL_BUILDING_RULES, MODEL_READING_RULES, MODEL_TAG_EXAMPLE, modelRuleBlocks } from '../code/model.js';
+import { modelRuleBlocks } from '../code/model.js';
 import { NotFoundError } from '../errors.js';
 import { feedbackMessage } from '../feedback/format.js';
 import { focusMessage } from '../focus/focus-block.js';
@@ -11,12 +11,13 @@ import { imagesMessage } from '../images/pasted-images.js';
 import { briefingMessage } from '../orchestration/briefing.js';
 import { strategyChangedMessage, strategyPart } from '../orchestration/effective-settings.js';
 import { taskMessages } from '../orchestration/task-messages.js';
-import { modelRulesFor, modelRulesText, overviewBlock, overviewSections } from '../overview/overview.js';
+import { modelRuleGroupsFor, modelRulesFor, modelRulesText, overviewBlock, overviewSections } from '../overview/overview.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import type { RoleDefinition } from '../roles/role-definition.js';
 import type { RolePromptService } from '../roles/role-prompt-service.js';
 import { sharedBlocks } from '../roles/shared.js';
 import type { ToolRegistry } from '../tools/registry.js';
+import { isPerTurn, isSwitchable } from '../told/switchable.js';
 import { inCore, type MessageBlock } from './block.js';
 
 /** The messages every role may get as it works, then the orchestration ones. */
@@ -50,7 +51,12 @@ export function createPromptAnatomy({ roles, tools, turnChecks, rolePrompts }: {
       const builtIn = roles.isBuiltIn(id);
       const { version, approach } = await rolePrompts.get(id);
       const sent = (needsModel?: boolean) => !needsModel || modelAware;
-      const item = (fields: Omit<PromptPartItem, 'approxTokens' | 'sent'>): PromptPartItem => ({ ...fields, approxTokens: tokens(fields.text), sent: sent(fields.needsModel) });
+      const item = (fields: Omit<PromptPartItem, 'approxTokens' | 'sent'>): PromptPartItem => ({
+        ...fields,
+        approxTokens: tokens(fields.text),
+        sent: sent(fields.needsModel),
+        ...(isPerTurn(fields.id) ? { switchable: isSwitchable(fields.id) } : {}),
+      });
       const part = (fields: Omit<PromptPart, 'approxTokens' | 'sent'>): PromptPart => {
         const items = fields.items?.map((entry) => ({ ...entry, sent: entry.sent && sent(fields.needsModel) }));
         return {
@@ -146,15 +152,7 @@ export function createPromptAnatomy({ roles, tools, turnChecks, rolePrompts }: {
   };
 }
 
-/** `modelRulesFor`, split into the lists it joins, so each has its own id and source. */
+/** `modelRuleGroupsFor`, each block with its own id and source. */
 function modelRuleItems(role: RoleDefinition, source: string): Array<{ id: string; title: string; source: string; text: string }> {
-  const own = role.modelRules ?? [];
-  const ownItem = own.length > 0 ? [{ ...modelRuleBlocks.role, source: `${source}.modelRules`, text: own.join('\n') }] : [];
-  if (role.orchestrates) return ownItem;
-  const building = MODEL_BUILDING_RULES.filter((rule) => rule !== MODEL_TAG_EXAMPLE);
-  return [
-    { ...modelRuleBlocks.reading, text: MODEL_READING_RULES.join('\n') },
-    ...(role.needsRepo ? [{ ...modelRuleBlocks.building, text: building.join('\n') }, { ...modelRuleBlocks.tagExample, text: MODEL_TAG_EXAMPLE }] : []),
-    ...ownItem,
-  ];
+  return modelRuleGroupsFor(role).map(({ id, title, source: defined, rules }) => ({ id, title, source: id === modelRuleBlocks.role.id ? `${source}.modelRules` : defined, text: rules.join('\n') }));
 }

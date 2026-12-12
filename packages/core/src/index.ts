@@ -9,6 +9,8 @@ export { createRoleRegistry, roles, type RoleRegistry } from './roles/registry.j
 export { applyOverride, locksOf, type OverrideChecks, type RoleLocks } from './roles/role-override.js';
 export { standardShared } from './roles/shared.js';
 export type { PromptAnatomyService } from './anatomy/anatomy.js';
+export type { ToldLog } from './told/told-log.js';
+export type { BlockSwitchService } from './told/switches.js';
 export { defineTool, type ToolContext, type ToolDefinition, type ToolResult, type ToolServices } from './tools/tool-definition.js';
 export { bindTool } from './tools/bind.js';
 export { createToolRegistry, tools, type ToolRegistry } from './tools/registry.js';

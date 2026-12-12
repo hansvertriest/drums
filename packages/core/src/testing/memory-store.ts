@@ -6,6 +6,7 @@ import { createMemoryPostStore } from './memory-store/posts.js';
 import { createMemoryProposalStore } from './memory-store/proposals.js';
 import { createMemoryStatusStore } from './memory-store/status.js';
 import { createMemoryTaskStore } from './memory-store/tasks.js';
+import { createMemoryToldStore } from './memory-store/told.js';
 import { createMemoryTurnStore } from './memory-store/turns.js';
 import { createMemoryWorkspaceStore } from './memory-store/workspaces.js';
 
@@ -21,5 +22,6 @@ export function createMemoryStore(): Store {
     ...createMemoryStatusStore(),
     ...createMemoryDecisionStore(),
     ...createMemoryProposalStore(),
+    ...createMemoryToldStore(),
   };
 }

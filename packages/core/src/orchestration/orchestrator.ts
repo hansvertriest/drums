@@ -8,7 +8,8 @@ import type { RoleRegistry } from '../roles/registry.js';
 import type { AgentRunner } from './agent-runner.js';
 import { formatBriefing } from './briefing.js';
 import type { DecideRequest, Decisions } from './decisions.js';
-import { strategyBlock, type PinnedStrategy } from './effective-settings.js';
+import { strategyBlock, strategyChangedMessage, type PinnedStrategy } from './effective-settings.js';
+import { toldWrapper } from '../told/told.js';
 import { STOP_AFTER_RESULT, type Guards } from './guard-service.js';
 import { createLimitPause } from './limit-pause.js';
 import type { Clock } from '../ports/clock.js';
@@ -16,7 +17,7 @@ import type { Timers } from '../ports/timers.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
-import { designLines, gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskUpdate, TURN_LIMIT, WRAP_UP, type DesignPending } from './task-messages.js';
+import { designLines, gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskTold, taskUpdate, TURN_LIMIT, WRAP_UP, type DesignPending } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -135,7 +136,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     // Autonomy 1: a finished task holds the workspace until the user has heard about it.
     const stop = (event === 'done' || event === 'failed') && (await guards.afterResult(workspace));
     const body = stop ? `${text ? `${text}\n\n` : ''}${STOP_AFTER_RESULT}` : text;
-    await inbox.add(workspace, task.by, taskUpdate(task, body, usage));
+    await inbox.add(workspace, task.by, taskTold('message:drums-task-update', taskUpdate(task, body, usage)));
   };
 
   const start = async (workspace: WorkspaceId, task: Task) => {
@@ -144,7 +145,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     if (refused) return tell(workspace, await tasks.fail(workspace, task.id, refused), 'failed', refused);
     try {
       const caller = await runner.find(workspace, task.by);
-      const opening = { post: { kind: 'task' as const, task: task.id, event: 'received' as const, title: task.title, role: task.role, text: task.instruction }, text: taskOpening(task, caller?.name ?? 'the agent that delegated it') };
+      const opening = { post: { kind: 'task' as const, task: task.id, event: 'received' as const, title: task.title, role: task.role, text: task.instruction }, text: taskTold('message:drums-task', taskOpening(task, caller?.name ?? 'the agent that delegated it')) };
       const agent = await runner.startForTask(workspace, task.role, opening, { task: task.id, parent: task.by, maxCalls: ceilings[task.size ?? 'M'] });
       await tasks.assign(workspace, task.id, agent.id);
     } catch (error) {
@@ -192,7 +193,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
         wrapping.add(k);
         await runner.limitCalls(workspace, agent, WRAP_UP_CALLS);
         // Something claimed it meanwhile: the wrap-up follows that turn.
-        if ((await runner.deliver(workspace, agent, WRAP_UP)) === 'busy') await inbox.add(workspace, agent, WRAP_UP);
+        const wrapUp = taskTold('message:task-wrap-up', WRAP_UP);
+        if ((await runner.deliver(workspace, agent, wrapUp)) === 'busy') await inbox.add(workspace, agent, wrapUp);
         return true;
       }
       wrapping.delete(k);
@@ -320,7 +322,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
         const plan = await guards.approvedPlanOf(workspace, row.agent);
         task = await queue(workspace, row.agent, { role: row.gate.role, title: row.gate.title, instruction: row.detail }, plan);
       }
-      await inbox.add(workspace, row.agent, gateAnswer(row, decision, task));
+      await inbox.add(workspace, row.agent, taskTold('message:drums-gate', gateAnswer(row, decision, task)));
     },
     /** The user sent a message here. */
     userSpoke: async (workspace: WorkspaceId) => guards.userSpoke(workspace, await tasks.list(workspace)),
@@ -353,7 +355,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const caller = await runner.find(workspace, by);
       asking.delete(key(workspace, task.agent));
       const resumed = await tasks.resume(workspace, id);
-      await inbox.add(workspace, task.agent, taskAnswer(task, caller?.name ?? 'The agent that delegated it', text));
+      await inbox.add(workspace, task.agent, taskTold('message:drums-task-answer', taskAnswer(task, caller?.name ?? 'The agent that delegated it', text)));
       return resumed;
     },
     /** A failed task again, on a fresh agent, as a new task that says which one it retries. */
@@ -425,13 +427,13 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     async requestRetrospective(workspace: WorkspaceId): Promise<void> {
       const orchestrator = await guards.orchestratorOf(workspace);
       if (!orchestrator) throw new ConflictError('This workspace has no orchestrator to write a retrospective.');
-      await inbox.add(workspace, orchestrator.id, retroRequest(await retrospective(workspace)));
+      await inbox.add(workspace, orchestrator.id, taskTold('message:drums-retro-request', retroRequest(await retrospective(workspace))));
     },
     /** The workspace switched strategy: its orchestrator hears the new playbook. Running tasks go on as they are. */
     async strategyChanged(workspace: WorkspaceId): Promise<void> {
       const [orchestrator, strategy] = await Promise.all([guards.orchestratorOf(workspace), strategyOf(workspace)]);
       if (!orchestrator || !strategy) return;
-      await inbox.add(workspace, orchestrator.id, strategyBlock(strategy, await guards.settings(workspace), 'drums-strategy-changed'));
+      await inbox.add(workspace, orchestrator.id, toldWrapper(strategyChangedMessage, strategyBlock(strategy, await guards.settings(workspace), 'drums-strategy-changed')));
     },
     /** For the end-of-turn check: a task agent that reported, or asked and waits for the orchestrator's answer, owes nothing. A turn that asks the user runs no checks. */
     owesReport: (workspace: WorkspaceId, agent: AgentId) => {

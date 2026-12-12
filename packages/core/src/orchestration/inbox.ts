@@ -1,4 +1,5 @@
 import type { AgentId, WorkspaceId } from '@drums/protocol';
+import { asTold, joinTold, type Sayable, type Told } from '../told/told.js';
 import type { AgentRunner } from './agent-runner.js';
 
 /**
@@ -6,7 +7,7 @@ import type { AgentRunner } from './agent-runner.js';
  * while it runs they wait, and all that waited go together in one message when it stops.
  */
 export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>, held: (workspace: WorkspaceId) => boolean = () => false) {
-  const pending = new Map<string, { workspace: WorkspaceId; agent: AgentId; updates: string[] }>();
+  const pending = new Map<string, { workspace: WorkspaceId; agent: AgentId; updates: Told[] }>();
   const key = (workspace: WorkspaceId, agent: AgentId) => `${workspace}/${agent}`;
 
   const flush = async (workspace: WorkspaceId, agent: AgentId) => {
@@ -14,7 +15,7 @@ export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>
     // While the usage limit holds the workspace, updates wait: waking an agent would only hit it again.
     if (!entry || entry.updates.length === 0 || held(workspace)) return;
     pending.delete(key(workspace, agent));
-    const delivery = await runner.deliver(workspace, agent, entry.updates.join('\n\n'));
+    const delivery = await runner.deliver(workspace, agent, joinTold(entry.updates));
     if (delivery === 'busy') {
       // Updates that came in meanwhile go after these.
       const later = pending.get(key(workspace, agent))?.updates ?? [];
@@ -24,9 +25,9 @@ export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>
   };
 
   return {
-    async add(workspace: WorkspaceId, agent: AgentId, update: string) {
+    async add(workspace: WorkspaceId, agent: AgentId, update: Sayable) {
       const entry = pending.get(key(workspace, agent)) ?? { workspace, agent, updates: [] };
-      entry.updates.push(update);
+      entry.updates.push(asTold(update));
       pending.set(key(workspace, agent), entry);
       await flush(workspace, agent);
     },
@@ -34,7 +35,7 @@ export function createInbox(runner: Pick<AgentRunner, 'deliver' | 'reportError'>
     flush,
     /** The agent is closed: nothing waits for it any more. */
     forget: (workspace: WorkspaceId, agent: AgentId) => void pending.delete(key(workspace, agent)),
-    pendingFor: (workspace: WorkspaceId, agent: AgentId) => [...(pending.get(key(workspace, agent))?.updates ?? [])],
+    pendingFor: (workspace: WorkspaceId, agent: AgentId) => (pending.get(key(workspace, agent))?.updates ?? []).map((update) => update.text),
     /** The hold is lifted: everything that waited in this workspace goes. */
     async flushWorkspace(workspace: WorkspaceId) {
       for (const entry of [...pending.values()].filter((e) => e.workspace === workspace)) await flush(workspace, entry.agent);

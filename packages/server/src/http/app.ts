@@ -21,6 +21,7 @@ import { retrospectiveRoutes } from './routes/retrospective.js';
 import { roleRoutes } from './routes/roles.js';
 import { speechRoutes } from './routes/speech.js';
 import { strategyRoutes } from './routes/strategies.js';
+import { switchRoutes, toldRoutes } from './routes/told.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { streamRoutes } from './stream.js';
 
@@ -29,6 +30,8 @@ const routeGroups: readonly RouteGroup[] = [
   healthRoutes,
   workspaceRoutes,
   streamRoutes,
+  toldRoutes,
+  switchRoutes,
   agentRoutes,
   messageRoutes,
   imageRoutes,

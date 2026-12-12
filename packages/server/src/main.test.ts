@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HealthResponse, MAX_MESSAGE_BODY_BYTES, PromptAnatomy, Retrospective, RoleOptions, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
+import { BlockSwitches, HealthResponse, MAX_MESSAGE_BODY_BYTES, PromptAnatomy, Retrospective, RoleOptions, RolePrompt, RolePromptList, ToldTurns, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main, type RunningDrums } from './main.js';
 import { fakeBackend } from './testing/fake-backend.js';
@@ -142,6 +142,25 @@ describe('main', () => {
     expect(orchestrator.parts.find((part) => part.id === 'model-rules')?.items?.map((item) => item.id)).toEqual(['model-rules:role']);
     expect((await get('/api/roles/coder/anatomy?modelAware=maybe')).status).toBe(400);
     expect((await get('/api/roles/nobody/anatomy')).status).toBe(404);
+  });
+
+  it('serves what an agent was told, and switches blocks per workspace', async () => {
+    const { ws, agent } = await createWorkspace('Tell me');
+    const told = ToldTurns.parse(await (await get(`/api/workspaces/${ws}/agents/${agent}/told`)).json());
+    expect(told.turns.map((turn) => turn.kind)).toEqual(['start', 'message']);
+    expect(told.turns[1]!.parts.find((part) => part.id === 'overview:goal')).toMatchObject({ switchable: false, sent: true });
+    expect(told.turns[1]!.parts.find((part) => part.id === 'user')).toMatchObject({ text: 'Tell me' });
+    expect((await get(`/api/workspaces/${ws}/agents/nobody/told`)).status).toBe(404);
+    expect((await get('/api/workspaces/nowhere/agents/nobody/told')).status).toBe(404);
+
+    expect(BlockSwitches.parse(await (await get(`/api/workspaces/${ws}/switches`)).json())).toEqual({ off: [] });
+    const off = await send('PUT', `/api/workspaces/${ws}/switches`, { id: 'overview:posts', on: false });
+    expect(BlockSwitches.parse(await off.json())).toEqual({ off: ['overview:posts'] });
+    expect((await send('PUT', `/api/workspaces/${ws}/switches`, { id: 'overview:goal', on: false })).status).toBe(400);
+    expect((await send('PUT', `/api/workspaces/${ws}/switches`, { id: 'approach', on: false })).status).toBe(400);
+    expect((await send('PUT', `/api/workspaces/${ws}/switches`, { id: 'overview:posts' })).status).toBe(400);
+    expect((await send('PUT', '/api/workspaces/nowhere/switches', { id: 'overview:posts', on: false })).status).toBe(404);
+    expect((await get('/api/workspaces/nowhere/switches')).status).toBe(404);
   });
 
   it('creates, edits and deletes a custom role, live and again after a restart', async () => {

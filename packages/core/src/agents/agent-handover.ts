@@ -7,6 +7,7 @@ import type { WorkspaceStore } from '../ports/store.js';
 import type { PostService, WithoutPlace } from '../posts/post-service.js';
 import type { RoleRegistry } from '../roles/registry.js';
 import { escapeXml } from '../text/escape-xml.js';
+import { toldWrapper, type Sayable } from '../told/told.js';
 import type { AgentClaims } from './agent-claims.js';
 import type { AgentPermissions } from './agent-permissions.js';
 import { refuseIfArchived, type AgentRecords } from './agent-records.js';
@@ -27,7 +28,7 @@ export const isHandoverRow = (request: PermissionRequest): request is HandoverRo
 /** How a new agent's thread and conversation begin. */
 export interface AgentOpening {
   post: WithoutPlace<PostDraft>;
-  text: string;
+  text: Sayable;
 }
 
 export interface AgentHandoverDeps {
@@ -41,7 +42,7 @@ export interface AgentHandoverDeps {
   /** Adds an agent of this role and opens it this way, after an overview. `delivered` is false if it could not take it. */
   startAgent(workspace: WorkspaceId, role: RoleId, opening: AgentOpening): Promise<{ agent: Agent; delivered: boolean }>;
   /** To an agent this module has claimed. False if it could not take it. */
-  deliver(workspace: WorkspaceId, agent: AgentId, text: string): Promise<boolean>;
+  deliver(workspace: WorkspaceId, agent: AgentId, text: Sayable): Promise<boolean>;
 }
 
 export type AgentHandover = ReturnType<typeof createAgentHandover>;
@@ -99,7 +100,7 @@ export function createAgentHandover({ store, ids, roles, posts, records, claims,
   const fire = async (workspace: WorkspaceId, sender: Agent, target: Agent | undefined, { role, instruction }: HandoverRequest) => {
     const opening: AgentOpening = {
       post: { kind: 'handover', direction: 'received', peer: sender.id, instruction },
-      text: handoverBlock(sender.name, instruction),
+      text: toldWrapper(handoverMessage, handoverBlock(sender.name, instruction)),
     };
     const { agent, delivered } = target ? await continueWith(workspace, target, opening) : await startAgent(workspace, role, opening);
     if (!delivered) throw new ConflictError(`${agent.name} could not be reached.`);

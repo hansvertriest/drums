@@ -73,6 +73,8 @@ export const Workspace = z.object({
   budget: Budget.optional(),
   /** How often you let it go past its budget: each time adds a quarter of the budget. */
   budgetLifts: z.number().int().nonnegative().optional(),
+  /** Per-turn blocks (overview sections, model rules, nudges) left out of this workspace's turns, by id. */
+  blocksOff: z.array(z.string()).optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 

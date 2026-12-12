@@ -2,11 +2,12 @@ import type { AgentId, HeldMessage, WorkspaceId } from '@drums/protocol';
 import { NotFoundError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { Clock } from '../ports/clock.js';
+import type { Sayable } from '../told/told.js';
 
 /** A message on its way to an agent, sent at once or held until its turn ends (spec §5.2). */
 export interface Outgoing {
-  /** What the agent gets. Held ones for the same agent are joined, in order, into one message. */
-  text: string;
+  /** What the agent gets, in parts where it has them. Held ones for the same agent are joined, in order, into one message. */
+  text: Sayable;
   /** What the thread and the API show while it is held. */
   shown: Omit<HeldMessage, 'id' | 'agent' | 'at'>;
   /** Right before it goes, such as its thread entry. */
