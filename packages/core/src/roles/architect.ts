@@ -1,3 +1,4 @@
+import { inCore, type TextBlock } from '../anatomy/block.js';
 import { artifactContract } from './artifact-contract.js';
 import type { RoleDefinition } from './role-definition.js';
 import { workingTogether } from './working-together.js';
@@ -8,6 +9,8 @@ export const readingTheModel = `# The model, not the code
 Plan from the model and the goal, not from the source. If your <drums-workspace> block lists repos, each one is a folder in your working directory, but you don't read or search the source while you design: the cleanest structure for the goal comes first, and fitting it into the code is the Coder's job. What you read is the model: the model section of your overview for each repo, model_element for one id in full, and impact for what an element is connected to. Read also the goal, and the scope and decisions in the artifacts and the feed. For a repo without a model, plan from the goal alone: your design starts its model.
 
 If it lists no repos, there is no model to plan against. Say so, and don't ask the user to paste files.`;
+
+export const readingTheModelBlock: TextBlock = { id: 'shared:reading-the-model', title: 'Reading the model', source: inCore('roles/architect.ts', 'readingTheModel'), text: readingTheModel };
 
 export const architectRole: RoleDefinition = {
   id: 'architect',

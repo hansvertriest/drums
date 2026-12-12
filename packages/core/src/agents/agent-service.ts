@@ -1,3 +1,4 @@
+import { inCore, notOrchestrator, type MessageBlock } from '../anatomy/block.js';
 import { FINAL_TASK_STATUSES, type TaskStatus } from '@drums/protocol';
 import type { Agent, AgentId, Focus, HeldMessage, NudgeCounts, PermissionDecision, PermissionRequest, RoleId, TaskId, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
@@ -167,6 +168,17 @@ export const REOPENED_NOTICE = [
   'You may change code only while no Coder task runs. While one does, edits are refused: answer, and say what you would change.',
   '</drums-reopened>',
 ].join('\n');
+
+export const reopenedMessage: MessageBlock = {
+  id: 'message:drums-reopened',
+  title: '<drums-reopened>',
+  source: inCore('agents/agent-service.ts', 'REOPENED_NOTICE'),
+  where: 'every-turn',
+  when: 'with every message to an agent the user reopened after its task finished',
+  description: 'Its task is over: answer, don\'t report back, and edit only while no Coder task runs.',
+  text: REOPENED_NOTICE,
+  appliesTo: notOrchestrator,
+};
 
 /** How held messages are named in an error step: a message by its start, a Send group by what it carries. */
 const heldNames = (held: Outgoing[]) =>

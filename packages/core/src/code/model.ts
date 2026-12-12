@@ -5,6 +5,7 @@
  * @interface a `CodeModel` in; model lines, unbuilt ids, design counts, owners and Markdown out, plus the model rules for agents.
  * @dependsOn code-model
  */
+import { inCore, type BlockSource } from '../anatomy/block.js';
 import type { CodeModel, ModelElement } from '../ports/code-model.js';
 
 export const EMPTY_MODEL: CodeModel = { mechanisms: [], entities: [], warnings: [] };
@@ -72,6 +73,14 @@ export const MODEL_BUILDING_RULES = [
   'Keep @dependsOn true: it lists what the code uses, no more, no less.',
   MODEL_TAG_EXAMPLE,
 ];
+
+/** The model rules as the anatomy lists them. A role's own rules are `modelRules` in its role file. */
+export const modelRuleBlocks = {
+  reading: { id: 'model-rules:reading', title: 'Reading', source: inCore('code/model.ts', 'MODEL_READING_RULES') },
+  building: { id: 'model-rules:building', title: 'Building', source: inCore('code/model.ts', 'MODEL_BUILDING_RULES') },
+  tagExample: { id: 'model-rules:tag-example', title: 'Tag syntax example', source: inCore('code/model.ts', 'MODEL_TAG_EXAMPLE') },
+  role: { id: 'model-rules:role', title: 'This role\'s own', source: inCore('roles/<role>.ts', '<role>Role.modelRules') },
+} satisfies Record<string, BlockSource>;
 
 /** Elements owning at least one of `symbols`, each with the symbols it owns, in model order. */
 export function owners(model: CodeModel, symbols: readonly string[]): Array<{ element: ModelElement; symbols: string[] }> {

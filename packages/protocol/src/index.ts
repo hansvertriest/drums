@@ -20,3 +20,4 @@ export * from './task.js';
 export * from './usage.js';
 export * from './workspace.js';
 export * from './speech.js';
+export * from './anatomy.js';

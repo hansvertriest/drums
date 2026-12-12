@@ -1,9 +1,20 @@
+import { inCore, orchestratorOnly, type MessageBlock } from '../anatomy/block.js';
 import type { Decision, Task } from '@drums/protocol';
 import { escapeXml } from '../text/escape-xml.js';
 import { taskBoard } from './task-board.js';
 
 /** How many recent decisions a fresh session of the orchestrator reads. */
 export const BRIEFING_DECISIONS = 30;
+
+export const briefingMessage: MessageBlock = {
+  id: 'message:drums-briefing',
+  title: '<drums-briefing>',
+  source: inCore('orchestration/briefing.ts', 'formatBriefing'),
+  where: 'on-event',
+  when: 'after the orchestrator\'s session starts fresh',
+  description: `The task board and its last ${BRIEFING_DECISIONS} decisions.`,
+  appliesTo: orchestratorOnly,
+};
 
 /**
  * What the orchestrator needs after its session starts fresh, having lost its conversation: where every

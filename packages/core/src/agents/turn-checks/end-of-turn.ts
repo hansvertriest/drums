@@ -1,4 +1,5 @@
 /** @mechanic turn-checks */
+import { inCore, type BlockSource } from '../../anatomy/block.js';
 import type { AgentId, NudgeCounts, RoleId, WorkspaceId } from '@drums/protocol';
 import { NotFoundError } from '../../errors.js';
 import type { Clock } from '../../ports/clock.js';
@@ -35,6 +36,9 @@ export interface EndOfTurnDeps {
 }
 
 export type EndOfTurn = ReturnType<typeof createEndOfTurn>;
+
+/** The anatomy's group for the checks: their nudges arrive together in one message. */
+export const nudgesBlock: BlockSource = { id: 'nudges', title: 'End-of-turn nudges <drums-system>', source: inCore('agents/turn-checks/end-of-turn.ts', 'createEndOfTurn') };
 
 const asSystemMessage = (lines: readonly string[]) => `<drums-system>\n${lines.join('\n')}\n</drums-system>`;
 

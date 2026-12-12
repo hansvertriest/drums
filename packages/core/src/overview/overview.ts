@@ -1,4 +1,5 @@
 import type { Agent, AgentId, Artifact, WorkspaceId } from '@drums/protocol';
+import { inCore, type BlockSource } from '../anatomy/block.js';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
 import { designCounts, isModelAware, modelElements, modelLine, MODEL_BUILDING_RULES, MODEL_READING_RULES } from '../code/model.js';
@@ -60,6 +61,25 @@ function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>
     ...section('working in the model', rules),
   ];
 }
+
+/** The overview's rules section as the agent reads it, for the anatomy. */
+export const modelRulesText = (rules: readonly string[]) => section('working in the model', rules).join('\n');
+
+export const overviewBlock: BlockSource = { id: 'overview', title: 'Overview <drums-workspace>', source: inCore('overview/overview.ts', 'formatOverview') };
+
+/** The overview's sections in order, for the anatomy. `role` says which readers get one, `needsModel` that it needs a repo with a model. */
+export const overviewSections: ReadonlyArray<{ id: string; title: string; when: string; role?: (role: Pick<RoleDefinition, 'writesDesigns'>) => boolean; needsModel?: boolean }> = [
+  { id: 'overview:goal', title: 'goal', when: 'always, up to 500 characters' },
+  { id: 'overview:you', title: 'you', when: 'always: the agent\'s own name' },
+  { id: 'overview:branch', title: 'branch', when: 'a workspace with repos' },
+  { id: 'overview:repos', title: 'repos', when: 'a workspace with repos: each with its base and how far the branch got' },
+  { id: 'overview:model', title: 'model of each repo', when: 'a repo with tags or a design: a line per mechanic and entity', needsModel: true },
+  { id: 'overview:designs', title: 'designs', when: 'roles that write designs: where each repo\'s dyffle.design.json goes', role: (role) => role.writesDesigns === true },
+  { id: 'overview:agents', title: 'other agents', when: 'always: name, role and status' },
+  { id: 'overview:roles', title: 'roles you can hand over or delegate to', when: 'not for agents started by a task in an orchestrated workspace' },
+  { id: 'overview:artifacts', title: 'artifacts', when: 'always: id, title, latest version and who posted it' },
+  { id: 'overview:posts', title: 'recent posts', when: `always: the last ${RECENT_POSTS}` },
+];
 
 /** Spec §4.2: pointers, not content. Agents fetch the detail with their tools. Everything here was typed by someone else. */
 export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code, modelRules = MODEL_READING_RULES, modelElementTool = false, designs = [] }: OverviewData): string {

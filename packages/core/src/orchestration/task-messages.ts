@@ -1,3 +1,4 @@
+import { inCore, notOrchestrator, orchestratorOnly, type MessageBlock } from '../anatomy/block.js';
 import type { PermissionDecision, PermissionRequest, Retrospective, RoleId, Task, TaskUsage } from '@drums/protocol';
 
 const attr = (value: string) => value.replace(/["<>\n]/g, ' ');
@@ -87,3 +88,64 @@ export const TURN_LIMIT = 'You hit the limit for this turn. Post what you found 
 /** What the orchestrator writes a retrospective from, on request or after finishing the job. */
 export const retroRequest = (data: Retrospective) =>
   `<drums-retro-request>\n${JSON.stringify(data)}\n</drums-retro-request>\n\nWrite the retrospective artifact as your approach describes, then call request_input.`;
+
+const TASK_MESSAGES = 'orchestration/task-messages.ts';
+
+/** The orchestration messages, for the anatomy: what a task agent gets, then what the orchestrator gets. */
+export const taskMessages: readonly MessageBlock[] = [
+  {
+    id: 'message:drums-task',
+    title: '<drums-task>',
+    source: inCore(TASK_MESSAGES, 'taskOpening'),
+    where: 'on-event',
+    when: 'the first message of an agent started for a task in an orchestrated workspace',
+    description: 'The task\'s id, title, who delegated it and its instruction, then a fixed line on reporting back.',
+    appliesTo: notOrchestrator,
+  },
+  {
+    id: 'message:drums-task-answer',
+    title: '<drums-task-answer>',
+    source: inCore(TASK_MESSAGES, 'taskAnswer'),
+    where: 'on-event',
+    when: 'the orchestrator answers the task agent\'s request_input',
+    description: 'The answer, and who gave it.',
+    appliesTo: notOrchestrator,
+  },
+  {
+    id: 'message:task-wrap-up',
+    title: 'Task wrap-up',
+    source: inCore(TASK_MESSAGES, 'WRAP_UP'),
+    where: 'on-event',
+    when: 'a task agent reached its task\'s size: one extra turn',
+    description: 'Commit what works and report what is done and left.',
+    text: WRAP_UP,
+    appliesTo: notOrchestrator,
+  },
+  {
+    id: 'message:drums-task-update',
+    title: '<drums-task-update>',
+    source: inCore(TASK_MESSAGES, 'taskUpdate'),
+    where: 'on-event',
+    when: 'a delegated task is done, failed, cancelled or waits on a question',
+    description: 'The task\'s id, status and title, its result, failure or question, and what it cost so far.',
+    appliesTo: orchestratorOnly,
+  },
+  {
+    id: 'message:drums-gate',
+    title: '<drums-gate>',
+    source: inCore(TASK_MESSAGES, 'gateAnswer'),
+    where: 'on-event',
+    when: 'the user approved or denied a plan or a delegation',
+    description: 'The kind of gate, the decision and what to do next.',
+    appliesTo: orchestratorOnly,
+  },
+  {
+    id: 'message:drums-retro-request',
+    title: '<drums-retro-request>',
+    source: inCore(TASK_MESSAGES, 'retroRequest'),
+    where: 'on-event',
+    when: 'the user asks for a retrospective',
+    description: 'The job\'s data as JSON, then a line asking for the retrospective artifact and request_input.',
+    appliesTo: orchestratorOnly,
+  },
+];

@@ -2,6 +2,7 @@
 import { useRolePrompts } from '../../stores/role-prompts';
 import { useUi } from '../../stores/ui';
 import type { CustomRoleSettings } from '@drums/protocol';
+import RoleAnatomy from './RoleAnatomy.vue';
 import RoleDefinitionFields from './RoleDefinitionFields.vue';
 import RoleVersions from './RoleVersions.vue';
 
@@ -56,30 +57,28 @@ const reset = () => {
           Save details
         </button>
       </div>
-      <h3>Approach</h3>
     </section>
 
-    <template v-if="prompts.viewing">
-      <div class="viewing">
-        <span>Version {{ prompts.viewing.version }}, read-only</span>
-        <button type="button" class="action-button" @click="prompts.stopViewing()">Back to editing</button>
-        <button type="button" class="action-button primary" :disabled="prompts.busy" @click="run(prompts.restore)">Restore</button>
-      </div>
-      <textarea class="approach" :value="prompts.viewing.approach" readonly aria-label="Saved approach" />
-    </template>
-    <textarea v-else v-model="prompts.draft" class="approach" spellcheck="false" aria-label="Approach" />
+    <RoleAnatomy :role="prompts.current.id" :version="prompts.current.version">
+      <template #approach>
+        <template v-if="prompts.viewing">
+          <div class="viewing">
+            <span>Version {{ prompts.viewing.version }}, read-only</span>
+            <button type="button" class="action-button" @click="prompts.stopViewing()">Back to editing</button>
+            <button type="button" class="action-button primary" :disabled="prompts.busy" @click="run(prompts.restore)">Restore</button>
+          </div>
+          <textarea class="approach" :value="prompts.viewing.approach" readonly aria-label="Saved approach" />
+        </template>
+        <textarea v-else v-model="prompts.draft" class="approach" spellcheck="false" aria-label="Approach" />
 
-    <div v-if="!prompts.viewing" class="actions">
-      <button type="button" class="action-button" :disabled="prompts.busy || prompts.current.version === 0" @click="reset">{{ prompts.current.builtIn ? 'Reset to built-in' : 'Reset to original' }}</button>
-      <button type="button" class="action-button primary" :disabled="prompts.busy || !prompts.dirty || !prompts.draft.trim()" @click="run(prompts.save)">Save</button>
-    </div>
+        <div v-if="!prompts.viewing" class="actions">
+          <button type="button" class="action-button" :disabled="prompts.busy || prompts.current.version === 0" @click="reset">{{ prompts.current.builtIn ? 'Reset to built-in' : 'Reset to original' }}</button>
+          <button type="button" class="action-button primary" :disabled="prompts.busy || !prompts.dirty || !prompts.draft.trim()" @click="run(prompts.save)">Save</button>
+        </div>
 
-    <RoleVersions />
-
-    <details class="shared">
-      <summary>Shared by every role</summary>
-      <pre>{{ prompts.current.shared }}</pre>
-    </details>
+        <RoleVersions />
+      </template>
+    </RoleAnatomy>
   </div>
 </template>
 
@@ -141,10 +140,6 @@ h2 {
   padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
-.details h3 {
-  margin: 4px 0 0;
-  font-size: 14px;
-}
 .details .actions .side {
   margin-right: auto;
 }
@@ -155,20 +150,5 @@ h2 {
   .action-button {
     min-height: 44px;
   }
-}
-.shared summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 13px;
-}
-.shared pre {
-  max-height: 360px;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  font-family: var(--mono);
-  font-size: 12px;
-  white-space: pre-wrap;
 }
 </style>

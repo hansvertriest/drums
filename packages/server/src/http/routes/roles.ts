@@ -1,4 +1,4 @@
-import { CreateRoleRequest, CustomRoleSettings, PromptVersion, RoleId, SaveRolePromptRequest, type RoleOptions, type RolePrompt, type RolePromptList, type RolePromptText, type RolePromptVersions } from '@drums/protocol';
+import { CreateRoleRequest, CustomRoleSettings, PromptVersion, RoleId, SaveRolePromptRequest, type PromptAnatomy, type RoleOptions, type RolePrompt, type RolePromptList, type RolePromptText, type RolePromptVersions } from '@drums/protocol';
 import { InvalidError } from '@drums/core';
 import { Hono, type Context } from 'hono';
 import type { RouteGroup } from '../route-group.js';
@@ -37,6 +37,12 @@ export const roleRoutes: RouteGroup = {
         return c.body(null, 204);
       })
       .get('/:id', async (c) => c.json((await prompts.get(roleParam(c))) satisfies RolePrompt))
+      // `modelAware=false` previews a repo without tags or design: the model rules are listed but not sent.
+      .get('/:id/anatomy', async (c) => {
+        const flag = c.req.query('modelAware');
+        if (flag !== undefined && flag !== 'true' && flag !== 'false') throw new InvalidError('modelAware is true or false.');
+        return c.json((await services.promptAnatomy.of(roleParam(c), flag !== 'false')) satisfies PromptAnatomy);
+      })
       .get('/:id/versions', async (c) => c.json((await prompts.history(roleParam(c))) satisfies RolePromptVersions))
       .get('/:id/versions/:v', async (c) => c.json((await prompts.version(roleParam(c), versionParam(c))) satisfies RolePromptText))
       .put('/:id', async (c) => {

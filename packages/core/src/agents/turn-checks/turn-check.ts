@@ -32,7 +32,14 @@ export interface TurnCheckServices {
  * Add a check: one new file in this folder, one line in `registry.ts`.
  */
 export interface TurnCheck {
+  /** Stable: the anatomy lists it as `nudge:<id>`. */
   id: string;
+  /** For the anatomy in Settings: a few words, when it nudges, and where it is defined. */
+  title: string;
+  when: string;
+  source: string;
+  /** The roles it can nudge at all. Every role without it. `detect` checks it too. */
+  appliesTo?(role: RoleDefinition): boolean;
   /** One or two short sentences to the agent. */
   nudge: string;
   /** Whether the turn left something undone. Lines it returns go under the nudge, saying what exactly. */

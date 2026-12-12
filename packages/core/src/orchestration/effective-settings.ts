@@ -1,3 +1,4 @@
+import { inCore, orchestratorOnly, type BlockSource, type MessageBlock } from '../anatomy/block.js';
 import type { Autonomy, Budget, ReviewPolicy, StrategySettings, TaskSize, Workspace } from '@drums/protocol';
 
 /** The strategy version a workspace runs, as orchestration gets it: through a narrow dep, never from `strategies/`. */
@@ -47,6 +48,19 @@ const AUTONOMY: Record<Autonomy, string> = {
   1: '1: the user approves the plan and each Coder task, and you stop after each finished task to tell them',
   2: '2: the user approves the plan',
   3: '3: no approvals; you go on by yourself',
+};
+
+/** In the orchestrating role's prompt, after its approach. */
+export const strategyPart: BlockSource = { id: 'strategy', title: 'Strategy <drums-strategy>', source: inCore('orchestration/effective-settings.ts', 'strategyBlock') };
+
+export const strategyChangedMessage: MessageBlock = {
+  id: 'message:drums-strategy-changed',
+  title: '<drums-strategy-changed>',
+  source: inCore('orchestration/effective-settings.ts', 'strategyBlock'),
+  where: 'on-event',
+  when: 'the user switches the workspace to another strategy',
+  description: 'The new strategy, as in the prompt.',
+  appliesTo: orchestratorOnly,
 };
 
 /** The strategy as the orchestrator reads it: its settings in words, then its playbook. */

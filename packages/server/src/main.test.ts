@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HealthResponse, MAX_MESSAGE_BODY_BYTES, Retrospective, RoleOptions, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
+import { HealthResponse, MAX_MESSAGE_BODY_BYTES, PromptAnatomy, Retrospective, RoleOptions, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main, type RunningDrums } from './main.js';
 import { fakeBackend } from './testing/fake-backend.js';
@@ -127,6 +127,21 @@ describe('main', () => {
     expect((await get('/api/roles/nobody')).status).toBe(404);
     const reset = RolePrompt.parse(await (await send('POST', '/api/roles/reviewer/reset', {})).json());
     expect(reset.version).toBe(0);
+  });
+
+  it('serves what each role gets, with the model rules sent only for a model-aware preview', async () => {
+    const coder = PromptAnatomy.parse(await (await get('/api/roles/coder/anatomy')).json());
+    expect(coder.modelAware).toBe(true);
+    const rules = coder.parts.find((part) => part.id === 'model-rules');
+    expect(rules?.items?.map((item) => item.id)).toEqual(['model-rules:reading', 'model-rules:building', 'model-rules:tag-example', 'model-rules:role']);
+    const plain = PromptAnatomy.parse(await (await get('/api/roles/coder/anatomy?modelAware=false')).json());
+    expect(plain.parts.find((part) => part.id === 'model-rules')?.sent).toBe(false);
+    const architect = PromptAnatomy.parse(await (await get('/api/roles/architect/anatomy')).json());
+    expect(architect.parts.map((part) => part.id)).toContain('shared:reading-the-model');
+    const orchestrator = PromptAnatomy.parse(await (await get('/api/roles/orchestrator/anatomy')).json());
+    expect(orchestrator.parts.find((part) => part.id === 'model-rules')?.items?.map((item) => item.id)).toEqual(['model-rules:role']);
+    expect((await get('/api/roles/coder/anatomy?modelAware=maybe')).status).toBe(400);
+    expect((await get('/api/roles/nobody/anatomy')).status).toBe(404);
   });
 
   it('creates, edits and deletes a custom role, live and again after a restart', async () => {

@@ -1,3 +1,4 @@
+import { inCore, type MessageBlock } from '../anatomy/block.js';
 import type { Artifact, Focus, Task } from '@drums/protocol';
 import { NotFoundError } from '../errors.js';
 import { escapeXml } from '../text/escape-xml.js';
@@ -9,6 +10,15 @@ export function focusBlock(focus: Focus | undefined, artifact: Artifact | undefi
   const lines = [...(focus && artifact ? [artifactLine(focus, artifact, nameOf)] : []), ...(task ? [`  task: ${task.id} "${escapeXml(task.title)}", ${task.status}`] : [])];
   return lines.length > 0 ? ['<drums-focus>', ...lines, '</drums-focus>'].join('\n') : undefined;
 }
+
+export const focusMessage: MessageBlock = {
+  id: 'message:drums-focus',
+  title: '<drums-focus>',
+  source: inCore('focus/focus-block.ts', 'focusBlock'),
+  where: 'every-turn',
+  when: 'in front of a message from the user who was looking at an artifact or a task',
+  description: 'The artifact and version, or the task, on the user\'s screen when they wrote.',
+};
 
 /** Refuses a version that doesn't exist. */
 function artifactLine(focus: Focus, artifact: Artifact, nameOf: NameOf): string {

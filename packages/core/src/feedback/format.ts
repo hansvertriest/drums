@@ -1,3 +1,4 @@
+import { inCore, type MessageBlock } from '../anatomy/block.js';
 import type { Answer, VersionNumber } from '@drums/protocol';
 import { escapeXml } from '../text/escape-xml.js';
 
@@ -19,6 +20,15 @@ const overallLine = (overall: string | undefined) => (overall ? [`  <overall>${e
 
 /** Markdown stays as it is, code included. Only a closing tag could end the block early. */
 const safeMarkdown = (markdown: string) => markdown.trim().replace(/<\/(drums-feedback)/gi, '&lt;/$1');
+
+export const feedbackMessage: MessageBlock = {
+  id: 'message:drums-feedback',
+  title: '<drums-feedback>',
+  source: inCore('feedback/format.ts', 'formatFeedback'),
+  where: 'on-event',
+  when: 'the user presses Send with answers in an artifact or review comments on code',
+  description: 'One block per artifact with the answers the user changed, or per repo with the code comments as Markdown.',
+};
 
 /** The one message a recipient gets (spec §5.2). The overall note goes in the first block. */
 export function formatFeedback(groups: FeedbackGroup[], overall?: string, code: readonly CodeFeedback[] = []): string {

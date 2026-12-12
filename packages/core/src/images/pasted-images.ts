@@ -1,3 +1,4 @@
+import { inCore, type MessageBlock } from '../anatomy/block.js';
 import { imageExtension, type ImageName, type ImageType, type WorkspaceId } from '@drums/protocol';
 import type { Ids } from '../ports/ids.js';
 import type { ImageStore } from '../ports/store.js';
@@ -20,6 +21,15 @@ export const savePastedImages = (store: ImageStore, ids: Ids, workspace: Workspa
       return { name, path: await store.saveImage(workspace, name, bytes) };
     }),
   );
+
+export const imagesMessage: MessageBlock = {
+  id: 'message:drums-images',
+  title: '<drums-images>',
+  source: inCore('images/pasted-images.ts', 'imagesBlock'),
+  where: 'every-turn',
+  when: 'after a message the user pasted images into',
+  description: 'The paths of the saved images, for the agent to read.',
+};
 
 /** What follows the user's text, so the agent knows to look. Nothing without images. */
 export function imagesBlock(saved: readonly SavedImage[]): string {

@@ -1,4 +1,5 @@
 /** @mechanic turn-checks */
+import { inCore } from '../../anatomy/block.js';
 import type { TurnCheck } from './turn-check.js';
 
 /**
@@ -8,6 +9,10 @@ import type { TurnCheck } from './turn-check.js';
  */
 export const taskNotReported: TurnCheck = {
   id: 'task-not-reported',
+  title: 'Task not reported',
+  when: 'an agent started for a task, ending a turn without report_back; after a second miss drums reports for it',
+  source: inCore('agents/turn-checks/task-not-reported.ts', 'taskNotReported'),
+  appliesTo: (role) => !role.orchestrates,
   nudge: 'You work on a delegated task and did not call report_back. Call it now with what you did and what came out of it: that summary is all the agent that delegated it gets.',
   detect: async ({ workspace, agent }, services) => agent.task !== undefined && !agent.reopened && services.tasks.owesReport(workspace.id, agent.id),
 };

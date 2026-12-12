@@ -1,3 +1,5 @@
+import { inCore, type TextBlock } from '../anatomy/block.js';
+
 /** Goes into every role prompt: what it takes to be one of several agents in a workspace. */
 export const workingTogether = `# Working with the other agents
 
@@ -28,3 +30,7 @@ export const readingTheCode = `# The code
 If your <drums-workspace> block lists repos, each one is a folder in your working directory. You can read and search the code there, run commands, use git and gh, and fetch branches or pull requests to look at, so look rather than guess. Changing the code is the Coder's job: when it needs changing, hand over to a Coder, or call request_input if the user should decide first.
 
 If it lists no repos, there is no code to read in this workspace. Say so, and don't ask the user to paste files.`;
+
+export const workingTogetherBlock: TextBlock = { id: 'shared:working-together', title: 'Working together', source: inCore('roles/working-together.ts', 'workingTogether'), text: workingTogether };
+
+export const readingTheCodeBlock: TextBlock = { id: 'shared:reading-the-code', title: 'Reading the code', source: inCore('roles/working-together.ts', 'readingTheCode'), text: readingTheCode };

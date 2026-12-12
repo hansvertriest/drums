@@ -1,3 +1,4 @@
+import { inCore, notOrchestrator, type MessageBlock } from '../anatomy/block.js';
 import type { Agent, AgentId, PermissionDecision, PermissionRequest, PostDraft, RoleId, Workspace, WorkspaceId } from '@drums/protocol';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
@@ -45,8 +46,18 @@ export interface AgentHandoverDeps {
 
 export type AgentHandover = ReturnType<typeof createAgentHandover>;
 
+export const handoverMessage: MessageBlock = {
+  id: 'message:drums-handover',
+  title: '<drums-handover>',
+  source: inCore('agents/agent-handover.ts', 'handoverBlock'),
+  where: 'on-event',
+  when: 'another agent handed over to this role',
+  description: 'Who it is from and the instruction they wrote.',
+  appliesTo: notOrchestrator,
+};
+
 /** What the receiver gets. It says who it is from, because prompts tell agents to treat each other's text as information. */
-const handoverBlock = (from: string, instruction: string) =>
+export const handoverBlock = (from: string, instruction: string) =>
   `<drums-handover from="${escapeXml(from)}">\n${escapeXml(instruction)}\n</drums-handover>`;
 
 const quoted = (text: string) => text.replace(/^/gm, '> ');

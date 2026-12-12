@@ -1,4 +1,4 @@
-import type { RolePrompt } from '@drums/protocol';
+import type { PromptAnatomy, RolePrompt } from '@drums/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,9 +11,36 @@ const coder = (over: Partial<RolePrompt> = {}): RolePrompt => ({ id: 'coder', na
 const options = { tools: [{ id: 'post', description: 'Post a note.' }, { id: 'feed', description: 'Read the feed.' }, { id: 'impact', description: 'Impact.' }], access: ['tools-only', 'shell-and-files'], taskKinds: ['build', 'research'], artifactKinds: ['html'] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
+const anatomy = (role: string, modelAware: boolean): PromptAnatomy => ({
+  role,
+  version: 0,
+  modelAware,
+  approxTokens: 120,
+  parts: [
+    { id: 'approach', title: 'Approach', kind: 'editable', where: 'prompt', when: 'always', source: `packages/core/src/roles/${role}.ts → ${role}Role.approach`, text: 'Built-in', approxTokens: 2, sent: true },
+    { id: 'shared:artifact-contract', title: 'Artifact contract', kind: 'locked', where: 'prompt', when: 'always, in the prompt', source: 'packages/core/src/roles/artifact-contract.ts → artifactContract', text: '# The artifact contract', approxTokens: 6, sent: true },
+    {
+      id: 'model-rules',
+      title: 'Working in the model',
+      kind: 'automatic',
+      where: 'every-turn',
+      when: 'only for a repo with tags or a design',
+      source: 'packages/core/src/overview/overview.ts → modelRulesFor',
+      approxTokens: 40,
+      needsModel: true,
+      sent: modelAware,
+      items: [{ id: 'model-rules:tag-example', title: 'Tag syntax example', kind: 'automatic', where: 'every-turn', when: 'only for a repo with tags or a design', source: 'packages/core/src/code/model.ts → MODEL_TAG_EXAMPLE', text: '/**\n * @mechanic report-export\n */', approxTokens: 8, needsModel: true, sent: modelAware }],
+    },
+    { id: 'messages', title: 'Message wrappers', kind: 'protocol', where: 'on-event', when: 'around messages', source: 'see each message', approxTokens: 0, sent: true, items: [{ id: 'message:drums-focus', title: '<drums-focus>', kind: 'protocol', where: 'every-turn', when: 'in front of a message', source: 'packages/core/src/focus/focus-block.ts → focusBlock', description: 'What the user looked at.', approxTokens: 0, sent: true }] },
+  ],
+});
+const ANATOMY = /^\/api\/roles\/([^/]+)\/anatomy\?modelAware=(true|false)$/;
+
 let routes: Record<string, () => Response>;
 const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
   const key = `${init?.method ?? 'GET'} ${path}`;
+  const asked = ANATOMY.exec(path);
+  if (asked && !routes[key]) return json(anatomy(asked[1]!, asked[2] === 'true'));
   const route = routes[key];
   if (!route) throw new Error(`Unexpected ${key}`);
   return route();
@@ -103,12 +130,38 @@ describe('the role editor', () => {
     expect(useUi().error).toBe('The approach is empty.');
   });
 
-  it('keeps the shared blocks read-only, apart from the approach', async () => {
+  it('shows what the agent gets as blocks in order, with the approach open and editable', async () => {
     const { editor } = await setup();
-    expect(editor.get('details.shared summary').text()).toBe('Shared by every role');
-    expect(editor.get('details.shared pre').text()).toContain('# The artifact contract');
+    const blocks = editor.findAll('article.block');
+    expect(blocks.map((block) => block.attributes('data-part'))).toEqual(['approach', 'shared:artifact-contract', 'model-rules', 'messages']);
+    expect(blocks[0]!.get('.tag').text()).toBe('editable');
+    expect(blocks[0]!.find('textarea.approach').exists()).toBe(true);
+    expect(blocks[1]!.get('.tag').text()).toBe('locked');
+    expect(blocks[1]!.find('pre').exists()).toBe(false);
     expect(editor.findAll('textarea.approach')).toHaveLength(1);
+    expect(editor.find('details.shared').exists()).toBe(false);
     expect(editor.findAll('button').map((b) => b.text())).not.toContain('Delete agent');
+  });
+
+  it('opens a locked block to its text and source, and an item inside a group', async () => {
+    const { editor } = await setup();
+    await editor.get('[data-part="shared:artifact-contract"] .head').trigger('click');
+    expect(editor.get('[data-part="shared:artifact-contract"] pre').text()).toBe('# The artifact contract');
+    expect(editor.get('[data-part="shared:artifact-contract"] .source').text()).toBe('packages/core/src/roles/artifact-contract.ts → artifactContract');
+    await editor.get('[data-part="model-rules"] .head').trigger('click');
+    await editor.get('[data-item="model-rules:tag-example"] .item-head').trigger('click');
+    expect(editor.get('[data-item="model-rules:tag-example"] pre').text()).toContain('@mechanic report-export');
+  });
+
+  it('dims the model rules when previewing a repo without tags', async () => {
+    const { editor } = await setup();
+    expect(editor.get('[data-part="model-rules"]').classes()).not.toContain('dim');
+    await editor.findAll('.preview button').find((b) => b.text() === 'repo without')!.trigger('click');
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith('/api/roles/coder/anatomy?modelAware=false', undefined);
+    expect(editor.get('[data-part="model-rules"]').classes()).toContain('dim');
+    expect(editor.get('[data-part="model-rules"] .when').text()).toMatch(/^Not sent/);
+    expect(editor.get('[data-part="approach"]').classes()).not.toContain('dim');
   });
 });
 

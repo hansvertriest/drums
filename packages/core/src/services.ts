@@ -1,3 +1,4 @@
+import { createPromptAnatomy, type PromptAnatomyService } from './anatomy/anatomy.js';
 import { createAgentService, type AgentService } from './agents/agent-service.js';
 import type { TurnCheckRegistry } from './agents/turn-checks/registry.js';
 import { createArtifactService, type ArtifactService } from './artifacts/artifact-service.js';
@@ -98,6 +99,8 @@ export interface Services {
   rolePrompts: RolePromptService;
   /** Roles made in Settings: created, edited and deleted while drums runs. */
   customRoles: CustomRoleService;
+  /** What an agent of each role gets, in order: Settings → Role prompts shows it. */
+  promptAnatomy: PromptAnatomyService;
   strategies: StrategyService;
   /** Changes proposed from retrospectives, applied only from the user's sent answers. */
   proposals: ProposalService;
@@ -114,6 +117,7 @@ export function createServices(deps: ServiceDeps): Services {
   const tracking = createTrackingService({ store, events, clock, autonomyOf: async (workspace) => (await guards.settings(workspace)).autonomy });
   const rolePrompts = createRolePromptService({ roles, prompts: deps.rolePrompts });
   const customRoles = createCustomRoleService({ roles, store: deps.customRoles, tools, artifactKinds, rolePrompts });
+  const promptAnatomy = createPromptAnatomy({ roles, tools, turnChecks, rolePrompts });
   const strategies = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store: deps.strategies });
   const proposals = createProposalService({
     store,
@@ -210,6 +214,7 @@ export function createServices(deps: ServiceDeps): Services {
     tracking,
     rolePrompts,
     customRoles,
+    promptAnatomy,
     strategies,
     proposals,
     orchestrator,

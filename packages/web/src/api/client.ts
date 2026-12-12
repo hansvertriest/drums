@@ -4,6 +4,7 @@ import {
   ApiError as ApiErrorBody,
   Artifact,
   MapState,
+  PromptAnatomy,
   ProjectList,
   RoleOptions,
   RolePrompt,
@@ -106,6 +107,8 @@ export const api = {
   saveRole: (role: string, approach: string) => request(rolePath(role), RolePrompt, withBody('PUT', { approach })),
   resetRole: (role: string) => request(`${rolePath(role)}/reset`, RolePrompt, { method: 'POST' }),
   roleOptions: () => request('/api/roles/options', RoleOptions),
+  /** Everything an agent of the role gets, previewed for a repo with or without a model. */
+  roleAnatomy: (role: string, modelAware: boolean) => request(`${rolePath(role)}/anatomy?modelAware=${modelAware}`, PromptAnatomy),
   createRole: (body: CreateRoleRequest) => request('/api/roles', RolePrompt, withBody('POST', body)),
   saveRoleDefinition: (role: string, settings: CustomRoleSettings) => request(`${rolePath(role)}/definition`, RolePrompt, withBody('PUT', settings)),
   resetRoleDefinition: (role: string) => request(`${rolePath(role)}/definition/reset`, RolePrompt, { method: 'POST' }),
