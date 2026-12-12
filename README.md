@@ -47,7 +47,7 @@ drums keeps your own roles (agents) and strategies in `<home>` (`~/.drums`, or `
 
 ### Roles: `<home>/roles/<id>/role.json`
 
-The folder name is the role's id (Settings makes it from the name: "Tech Writer" → `tech-writer`): lowercase letters, digits and dashes, not `options`, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `architect`, `coder`, `reviewer`, `orchestrator`): in a built-in's folder, `role.json` holds only the fields that override it, such as `{ "tools": [...] }`, never `approach`; `null` takes away a default (`"defaultTaskKind": null`).
+The folder name is the role's id (Settings makes it from the name: "Tech Writer" → `tech-writer`): lowercase letters, digits and dashes, not `options`, and not the id of a built-in role (`scoper`, `researcher`, `designer`, `architect`, `coder`, `reviewer`, `review-buddy`, `orchestrator`): in a built-in's folder, `role.json` holds only the fields that override it, such as `{ "tools": [...] }`, never `approach`; `null` takes away a default (`"defaultTaskKind": null`).
 
 ```json
 {
