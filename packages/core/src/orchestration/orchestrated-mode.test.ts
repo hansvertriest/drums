@@ -121,4 +121,10 @@ describe('formatBriefing', () => {
   it('says when there is nothing yet', () => {
     expect(formatBriefing([], [], (id) => id)).toContain('tasks:\n    none yet\n  recent decisions:\n    none yet');
   });
+
+  it('marks a running task whose agent waits on the user', () => {
+    const task = { id: 't1', title: 'Review', role: 'review-buddy', status: 'running', agent: 'a2', by: 'a1', instruction: 'x', createdAt: '' } as unknown as Parameters<typeof formatBriefing>[0][number];
+    expect(formatBriefing([task], [], () => 'Buddy', (t) => t.id === 't1')).toContain('- t1 [running] Review (review-buddy, by Buddy, waits on the user)');
+    expect(formatBriefing([task], [], () => 'Buddy')).not.toContain('waits on the user');
+  });
 });

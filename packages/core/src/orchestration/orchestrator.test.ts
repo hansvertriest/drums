@@ -181,7 +181,6 @@ describe('questions', () => {
     await endTurn(session);
     expect((await agentOf(agent)).status).toBe('input');
     expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'running' });
-    expect(services.orchestrator.owesReport(ws, agent)).toBe(false);
     expect(session.received.some((text) => text.includes('did not call report_back'))).toBe(false);
     expect(updates()).toEqual([]);
     expect((await services.posts.list(ws)).at(-1)).toMatchObject({ kind: 'note', title: 'Needs input', agent });

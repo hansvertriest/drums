@@ -112,19 +112,17 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   const lastUntil = new Map<string, string | undefined>();
   const lastOutcome = new Map<string, TurnOutcome>();
   const asking = new Set<string>();
-  /** Task agents of a `talksToUser` role that asked the user and wait for the answer. Their task stays running. */
-  const withUser = new Set<string>();
   /** Task agents in their wrap-up turn, after reaching their task's size. */
   const wrapping = new Set<string>();
   /** Orchestrating agents whose context grew too big: their session starts fresh once their turn is over. */
   const rollover = new Set<string>();
   const orchestrates = (role: RoleId) => roles.has(role) && roles.get(role).orchestrates === true;
+  const talksToUser = (role: RoleId) => roles.has(role) && roles.get(role).talksToUser === true;
   const limits = { maxParallel, exclusive: (role: RoleId) => roles.has(role) && roles.get(role).needsRepo === true };
 
   const forget = (k: string) => {
     for (const map of [reports, lastText, lastError, lastOutcome]) map.delete(k);
     asking.delete(k);
-    withUser.delete(k);
   };
 
   const log = (workspace: WorkspaceId, agent: AgentId, task: Task, event: TaskPost['event'], text?: string) =>
@@ -210,8 +208,6 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
   };
 
   const onStatus = async (workspace: WorkspaceId, agent: AgentId, status: AgentStatus) => {
-    // The user answered an agent that talks to them: it works again, and owes its report as usual.
-    if (status === 'running') withUser.delete(key(workspace, agent));
     if (status !== 'review' && status !== 'idle') return;
     try {
       if (status === 'idle' && lastOutcome.get(key(workspace, agent)) === 'limited' && (await pausesOnLimit(workspace, agent))) {
@@ -242,6 +238,20 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     const names = new Map<string, string>();
     for (const id of new Set(all.flatMap((task) => (task.agent ? [task.agent] : [])))) names.set(id, (await runner.find(workspace, id))?.name ?? id);
     return (id: AgentId) => names.get(id) ?? id;
+  };
+
+  /**
+   * Which running tasks wait on the user: their agent talks to the user and needs input. Read from the agent
+   * records, so it holds after a restart and clears when the agent is stopped or answered.
+   */
+  const waitsOnUser = async (workspace: WorkspaceId, all: readonly Task[]) => {
+    const waiting = new Set<string>();
+    for (const task of all) {
+      if (task.status !== 'running' || !task.agent) continue;
+      const agent = await runner.find(workspace, task.agent);
+      if (agent && talksToUser(agent.role) && agent.status === 'input') waiting.add(task.id);
+    }
+    return (task: Task) => waiting.has(task.id);
   };
 
   /** Creates the task and logs it in the caller's thread; the scheduler starts it. */
@@ -326,10 +336,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       if (!found?.task) return false;
       const task = await tasks.get(workspace, found.task);
       if (task.status !== 'running') return false;
-      if (roles.has(found.role) && roles.get(found.role).talksToUser === true) {
-        withUser.add(key(workspace, agent));
-        return false;
-      }
+      if (talksToUser(found.role)) return false;
       asking.add(key(workspace, agent));
       await tell(workspace, await tasks.wait(workspace, task.id), 'waiting', text);
       return true;
@@ -377,8 +384,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     /** The board as the orchestrator reads it, with the names agents know each other by. */
     async board(workspace: WorkspaceId) {
       const all = await tasks.list(workspace);
-      const waitsOnUser = (task: Task) => task.status === 'running' && task.agent !== undefined && withUser.has(key(workspace, task.agent));
-      return taskBoard(all, await namesOf(workspace, all), await taskUsage(workspace), waitsOnUser);
+      return taskBoard(all, await namesOf(workspace, all), await taskUsage(workspace), await waitsOnUser(workspace, all));
     },
     decide: (workspace: WorkspaceId, agent: AgentId, request: DecideRequest) => decisions.decide(workspace, agent, request),
     /** For an orchestrating agent whose session starts fresh: the board and its recent decisions. Empty for any other agent. */
@@ -386,7 +392,7 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       const found = await runner.find(workspace, agent);
       if (!found || !orchestrates(found.role)) return '';
       const [all, logged] = await Promise.all([tasks.list(workspace), decisions.list(workspace)]);
-      return formatBriefing(all, logged, await namesOf(workspace, all));
+      return formatBriefing(all, logged, await namesOf(workspace, all), await waitsOnUser(workspace, all));
     },
     /** For the orchestrating agent's prompt: the strategy its workspace runs. Empty for any other agent, or without one. */
     async strategyPrompt(workspace: WorkspaceId, agent: AgentId): Promise<string> {
@@ -422,10 +428,10 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       if (!orchestrator || !strategy) return;
       await inbox.add(workspace, orchestrator.id, strategyBlock(strategy, await guards.settings(workspace), 'drums-strategy-changed'));
     },
-    /** For the end-of-turn check: a task agent that reported, or asked and waits for the answer (the orchestrator's or the user's), owes nothing. */
+    /** For the end-of-turn check: a task agent that reported, or asked and waits for the orchestrator's answer, owes nothing. A turn that asks the user runs no checks. */
     owesReport: (workspace: WorkspaceId, agent: AgentId) => {
       const k = key(workspace, agent);
-      return !reports.has(k) && !asking.has(k) && !withUser.has(k);
+      return !reports.has(k) && !asking.has(k);
     },
     /** Updates still waiting for an agent that runs. */
     pendingFor: inbox.pendingFor,

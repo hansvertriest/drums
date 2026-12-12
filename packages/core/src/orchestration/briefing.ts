@@ -9,9 +9,14 @@ export const BRIEFING_DECISIONS = 30;
  * What the orchestrator needs after its session starts fresh, having lost its conversation: where every
  * task stands and what it decided lately. The overview has the rest.
  */
-export function formatBriefing(tasks: readonly Task[], decisions: readonly Decision[], nameOf: (agent: string) => string): string {
-  const board = taskBoard(tasks, nameOf).map((entry) => {
-    const extra = [entry.parent && `under ${entry.parent}`, entry.agent && `by ${entry.agent}`, entry.retryOf && `retries ${entry.retryOf}`].filter(Boolean).join(', ');
+export function formatBriefing(
+  tasks: readonly Task[],
+  decisions: readonly Decision[],
+  nameOf: (agent: string) => string,
+  waitsOnUser: (task: Task) => boolean = () => false,
+): string {
+  const board = taskBoard(tasks, nameOf, [], waitsOnUser).map((entry) => {
+    const extra = [entry.parent && `under ${entry.parent}`, entry.agent && `by ${entry.agent}`, entry.retryOf && `retries ${entry.retryOf}`, entry.withUser && 'waits on the user'].filter(Boolean).join(', ');
     const outcome = entry.result ?? entry.failure;
     return `    - ${entry.id} [${entry.status}] ${escapeXml(entry.title)} (${escapeXml(entry.role)}${extra ? `, ${escapeXml(extra)}` : ''})${outcome ? `: ${escapeXml(outcome.replace(/\s+/g, ' '))}` : ''}`;
   });
