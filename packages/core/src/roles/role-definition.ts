@@ -36,6 +36,11 @@ export interface RoleDefinition {
    * An orchestrating role builds nothing, so for it these replace the shared ones.
    */
   modelRules?: readonly string[];
+  /**
+   * Talks to the user even on a delegated task: its `request_input` asks the user (Needs input) instead of the
+   * agent that delegated the task, and its task stays running while it waits. Code-only, like `writesDesigns`.
+   */
+  talksToUser?: boolean;
 }
 
 /** A custom role's role.json fields besides its approach. */

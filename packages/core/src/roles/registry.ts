@@ -4,13 +4,14 @@ import { coderRole } from './coder.js';
 import { designerRole } from './designer.js';
 import { orchestratorRole } from './orchestrator.js';
 import { researcherRole } from './researcher.js';
+import { reviewBuddyRole } from './review-buddy.js';
 import { reviewerRole } from './reviewer.js';
 import type { RoleDefinition } from './role-definition.js';
 import { scoperRole } from './scoper.js';
 import { standardShared } from './shared.js';
 
 /** Add a role: one new file in this folder, one line here. */
-export const roles: readonly RoleDefinition[] = [scoperRole, researcherRole, designerRole, architectRole, coderRole, reviewerRole, orchestratorRole];
+export const roles: readonly RoleDefinition[] = [scoperRole, researcherRole, designerRole, architectRole, coderRole, reviewerRole, reviewBuddyRole, orchestratorRole];
 
 /**
  * Built-in roles are fixed; custom ones (from `<home>/roles/<id>/role.json`) come and go while drums runs,

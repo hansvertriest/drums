@@ -227,7 +227,7 @@ describe('adding an agent', () => {
     const added = await services.agents.add(ws, 'Review the scope');
     expect(added).toMatchObject({ role: 'reviewer', name: 'Reviewer' });
     expect(picker.asked.at(-1)).toMatchObject({ goal: 'Review the scope', exactlyOne: true, hasRepos: false });
-    expect(picker.asked.at(-1)?.candidates.map((c) => c.id)).toEqual(['scoper', 'researcher', 'designer', 'reviewer']);
+    expect(picker.asked.at(-1)?.candidates.map((c) => c.id)).toEqual(['scoper', 'researcher', 'designer', 'reviewer', 'review-buddy']);
     expect(picker.asked.at(-1)?.overview).toContain('a1 "Scope: Checkout"');
     expect(backend.last().options.prompt).toContain('You are the Reviewer');
     expect(seen).toContainEqual({ type: 'agent.added', workspace: ws, agent: expect.objectContaining({ id: added.id }) });
