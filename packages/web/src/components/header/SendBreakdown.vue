@@ -2,7 +2,7 @@
 import type { AgentId } from '@drums/protocol';
 import { computed, ref } from 'vue';
 import { api } from '../../api/client';
-import { insertInto } from '../../composables/dictation';
+import { useLiveDictation } from '../../composables/dictation';
 import { useSendGroups } from '../../composables/useSendGroups';
 import { DELIVERY_TEXT, deliveryOf } from '../../orchestration/send';
 import { useAgents } from '../../stores/agents';
@@ -27,6 +27,7 @@ const recipients = ref<Record<AgentId, AgentId>>({});
 const skipped = ref(new Set<AgentId>());
 const overall = ref('');
 const noteField = ref<HTMLTextAreaElement>();
+const dictation = useLiveDictation(noteField, overall);
 const sending = ref(false);
 const { groups } = useSendGroups(recipients);
 
@@ -132,8 +133,8 @@ const cancel = (id: string) => {
     </section>
     <p v-if="groups.length === 0" class="hint">Nothing new to send. A note goes to {{ recipient.agent?.name }}.</p>
     <div class="note">
-      <textarea ref="noteField" v-model="overall" aria-label="Overall note" placeholder="Anything else…" />
-      <MicButton @heard="(said) => (overall = insertInto(noteField, overall, said))" />
+      <textarea ref="noteField" v-model="overall" :class="{ dictating: dictation.live.value }" aria-label="Overall note" placeholder="Anything else…" />
+      <MicButton @partial="dictation.partial" @piece="dictation.piece" @heard="dictation.heard" />
     </div>
     <div class="acts">
       <button type="button" @click="ui.sendOpen = false">Close</button>
@@ -245,6 +246,10 @@ textarea {
   color: inherit;
   font: inherit;
   resize: vertical;
+}
+/* Muted while Whisper's live preview is in the box, until it is final. */
+textarea.dictating {
+  color: var(--muted);
 }
 .acts {
   display: flex;

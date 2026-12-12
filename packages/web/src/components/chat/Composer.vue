@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { api } from '../../api/client';
-import { insertInto } from '../../composables/dictation';
+import { useLiveDictation } from '../../composables/dictation';
 import { usePastedImages } from '../../composables/usePastedImages';
 import { DELIVERY_TEXT, deliveryOf } from '../../orchestration/send';
 import { useFocus } from '../../stores/focus';
@@ -67,10 +67,8 @@ const send = async () => {
   }
 };
 
-/** Dictated text goes where the cursor is, without focusing the box. */
-const heard = (said: string) => {
-  text.value = insertInto(field.value, text.value, said);
-};
+/** Dictated text goes where the cursor is, live while speaking, without focusing the box. */
+const dictation = useLiveDictation(field, text);
 
 const stop = () => {
   if (workspaces.currentId && agent.value) void api.stop(workspaces.currentId, agent.value.id).catch(ui.report);
@@ -102,10 +100,11 @@ const stop = () => {
         aria-label="Message"
         :placeholder="placeholder"
         :disabled="!agent"
+        :class="{ dictating: dictation.live.value }"
         @keydown.enter.exact.prevent="send"
         @paste="paste"
       />
-      <MicButton :disabled="!agent" @heard="heard" />
+      <MicButton :disabled="!agent" @partial="dictation.partial" @piece="dictation.piece" @heard="dictation.heard" />
       <button class="round" type="submit" aria-label="Send" title="Send" :disabled="!canSend">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" /></svg>
       </button>
@@ -208,6 +207,10 @@ textarea {
   font: inherit;
   line-height: 1.45;
   resize: none;
+}
+/* Muted while Whisper's live preview is in the box, until it is final. */
+textarea.dictating {
+  color: var(--muted);
 }
 .round {
   flex: none;

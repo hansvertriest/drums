@@ -106,7 +106,7 @@ The folder name is the strategy's id, under the same rule as roles. A folder wit
 
 ## Dictation with Whisper
 
-A mic button next to the message box (and the Send panel's note) lets you speak instead of type: tap to record, tap again to stop (it stops by itself after 3 minutes), and the text lands in the box without focusing it, so an iPad's keyboard stays down. Speech goes to a [whisper.cpp](https://github.com/ggml-org/whisper.cpp) `whisper-server` you run yourself; nothing leaves your machines.
+A mic button next to the message box (and the Send panel's note) lets you speak instead of type: tap to record, tap again to stop (it stops by itself after 3 minutes). The text appears in the box live while you speak, updated about every 2 s (muted until it is final), and lands without focusing the box, so an iPad's keyboard stays down. Speech goes to a [whisper.cpp](https://github.com/ggml-org/whisper.cpp) `whisper-server` you run yourself; nothing leaves your machines.
 
 Point drums at it in `config.json`, or with `DRUMS_WHISPER_URL`, which wins:
 
@@ -126,6 +126,7 @@ Use a multilingual model (one without `.en` in its name): this setup uses `ggml-
 
 - The button only shows when drums reaches the server: `GET /api/speech` probes it (any HTTP answer counts, 2 s timeout, cached 30 s), on page load, whenever the window comes back, and every minute while it is unavailable. Without a URL, dictation is off.
 - `POST /api/speech/transcribe` takes the raw recording (up to 25 MB) and forwards it to `<whisperUrl>/inference` with `language` and `suppress_nst=true`; a transcript of only tags such as `[BLANK_AUDIO]` comes back empty ("Nothing was heard."). It answers 503 when Whisper isn't configured or reachable, 502 when Whisper fails.
+- While recording, the browser sends the whole recording so far to `POST /api/speech/transcribe` about every 2 s, one request at a time, and not while the tab is hidden; a failed preview is skipped. Past about 25 s the piece is made final and a new recording starts, so previews stay quick; on stop the last piece is transcribed once more and replaces the preview.
 - **Browsers only give the microphone to secure pages.** `http://127.0.0.1` counts, but an iPad reaching drums over the network needs it on **https**, e.g. behind `tailscale serve` with `DRUMS_ALLOWED_HOSTS` set. On a plain-http page the button stays hidden.
 
 ## dyffle
