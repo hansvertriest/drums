@@ -8,7 +8,8 @@ import type { Clock } from '../ports/clock.js';
 import type { ArtifactStore, WorkspaceStore } from '../ports/store.js';
 import type { PostService } from '../posts/post-service.js';
 import type { RoleRegistry } from '../roles/registry.js';
-import { formatFeedback, type CodeFeedback, type FeedbackGroup } from './format.js';
+import { toldWrapper } from '../told/told.js';
+import { feedbackMessage, formatFeedback, type CodeFeedback, type FeedbackGroup } from './format.js';
 
 export interface FeedbackService {
   saveAnswers(workspace: WorkspaceId, artifact: ArtifactId, version: VersionNumber, answers: Answer[]): Promise<AnswerSet>;
@@ -202,7 +203,7 @@ export function createFeedbackService(deps: FeedbackServiceDeps): FeedbackServic
           const note = remaining;
           remaining = undefined;
           const result = await agents.dispatch(workspace, agent, {
-            text: formatFeedback(items, note, code),
+            text: toldWrapper(feedbackMessage, formatFeedback(items, note, code)),
             shown: {
               kind: 'feedback',
               ...(note ? { text: note } : {}),

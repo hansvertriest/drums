@@ -9,6 +9,7 @@ import { feedbackMessage } from '../feedback/format.js';
 import { focusMessage } from '../focus/focus-block.js';
 import { imagesMessage } from '../images/pasted-images.js';
 import { briefingMessage } from '../orchestration/briefing.js';
+import { carryOnMessage } from '../orchestration/limit-pause.js';
 import { strategyChangedMessage, strategyPart } from '../orchestration/effective-settings.js';
 import { taskMessages } from '../orchestration/task-messages.js';
 import { modelRuleGroupsFor, modelRulesFor, modelRulesText, overviewBlock, overviewSections } from '../overview/overview.js';
@@ -21,7 +22,7 @@ import { isPerTurn, isSwitchable } from '../told/switchable.js';
 import { inCore, type MessageBlock } from './block.js';
 
 /** The messages every role may get as it works, then the orchestration ones. */
-const messages: readonly MessageBlock[] = [focusMessage, imagesMessage, feedbackMessage, handoverMessage, reopenedMessage];
+const messages: readonly MessageBlock[] = [focusMessage, imagesMessage, feedbackMessage, handoverMessage, reopenedMessage, carryOnMessage];
 const orchestrationMessages: readonly MessageBlock[] = [...taskMessages, briefingMessage, strategyChangedMessage];
 
 const camel = (id: string) => id.replace(/[-_]([a-z])/g, (_, letter: string) => letter.toUpperCase());

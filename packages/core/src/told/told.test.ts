@@ -64,8 +64,19 @@ describe('what an agent was told', () => {
       await services.agents.send(ws, agent.id, `Message ${i}`);
     }
     const turns = await told();
-    expect(turns).toHaveLength(30);
+    // The 30 latest, and the start with the system prompt before them.
+    expect(turns).toHaveLength(31);
+    expect(turns[0]).toMatchObject({ seq: 1, kind: 'start' });
+    expect(turns[1]).toMatchObject({ seq: 5, kind: 'message' });
     expect(turns.at(-1)).toMatchObject({ seq: 34 });
+  });
+
+  it('records feedback under its block in the anatomy', async () => {
+    const { told, services, ws, agent, endTurn } = await setup();
+    await endTurn();
+    await services.feedback.send(ws, { overall: 'Looks good', to: agent.id });
+    await settle();
+    expect((await told()).at(-1)!.parts).toEqual([expect.objectContaining({ id: 'message:drums-feedback', kind: 'wrapper', sent: true })]);
   });
 
   it('refuses an agent that is not in the workspace', async () => {

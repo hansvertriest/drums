@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FIXED_BLOCKS, type AgentId, type ToldKind, type ToldPart, type ToldTurn } from '@drums/protocol';
+import { BLOCK_CAUTIONS, FIXED_BLOCKS, type AgentId, type ToldKind, type ToldPart, type ToldTurn } from '@drums/protocol';
 import { computed, nextTick, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { useAgents } from '../../stores/agents';
@@ -26,7 +26,7 @@ const selected = ref<number>();
 const off = ref(new Set<string>());
 /** Switches being saved, by id. */
 const saving = ref(new Set<string>());
-/** Open parts, by id. */
+/** Open parts, by `index:id`: one message can hold several parts with the same id, such as two batched task updates. */
 const open = ref(new Set<string>());
 const picker = ref<HTMLElement>();
 
@@ -42,11 +42,8 @@ const TONE: Record<ToldKind, string> = {
   message: 'editable',
 };
 
-/** Start for a session's start; the turns after it counted from 1. */
-const labelled = computed(() => {
-  let n = 0;
-  return turns.value.map((turn) => ({ turn, label: turn.kind === 'start' ? 'Start' : `Turn ${++n}` }));
-});
+/** By `seq`, so a turn keeps its label as older ones are dropped. */
+const labelled = computed(() => turns.value.map((turn) => ({ turn, label: turn.kind === 'start' ? 'Start' : `Turn ${turn.seq}` })));
 const turn = computed(() => turns.value.find((t) => t.seq === selected.value));
 
 const latest = () => turns.value.at(-1)?.seq;
@@ -86,6 +83,8 @@ watch(
   () => agents.agents.find((agent) => agent.id === props.agent)?.status,
   () => void load(),
 );
+
+const partKey = (index: number, part: ToldPart) => `${index}:${part.id}`;
 
 const toggle = (id: string) => {
   const next = new Set(open.value);
@@ -150,14 +149,14 @@ const time = (at: string) => new Date(at).toLocaleString([], { month: 'short', d
         <p v-if="turn.kind !== 'start'" class="caption">Switches apply to this workspace from the next turn.</p>
 
         <article
-          v-for="part in turn.parts"
-          :key="part.id"
+          v-for="(part, index) in turn.parts"
+          :key="partKey(index, part)"
           class="block"
-          :class="[TONE[part.kind], { dim: !part.sent, open: open.has(part.id) }]"
+          :class="[TONE[part.kind], { dim: !part.sent, open: open.has(partKey(index, part)) }]"
           :data-part="part.id"
         >
           <div class="row">
-            <button type="button" class="head" :aria-expanded="open.has(part.id)" @click="toggle(part.id)">
+            <button type="button" class="head" :aria-expanded="open.has(partKey(index, part))" @click="toggle(partKey(index, part))">
               <span class="tag" :class="TONE[part.kind]">{{ part.kind }}</span>
               <b>{{ part.title }}</b>
               <span v-if="!part.sent" class="off">off</span>
@@ -175,7 +174,8 @@ const time = (at: string) => new Date(at).toLocaleString([], { month: 'short', d
             </label>
           </div>
           <p v-if="hasSwitch(part) && fixed(part)" class="reason">Always sent: drums needs it.</p>
-          <pre v-if="open.has(part.id)">{{ part.text || '(empty)' }}</pre>
+          <p v-else-if="hasSwitch(part) && BLOCK_CAUTIONS[part.id]" class="reason caution">{{ BLOCK_CAUTIONS[part.id] }}</p>
+          <pre v-if="open.has(partKey(index, part))">{{ part.text || '(empty)' }}</pre>
         </article>
       </template>
     </div>

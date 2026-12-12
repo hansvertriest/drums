@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FakeSession } from '../testing/fake-backend.js';
 import { createHarness, settle } from '../testing/harness.js';
-import { CARRY_ON } from './limit-pause.js';
+import { CARRY_ON, carryOnMessage } from './limit-pause.js';
 import { nextToStart } from './scheduler.js';
 
 const UNTIL = '2026-01-02T06:00:00.000Z';
@@ -44,6 +44,8 @@ describe('the usage limit', () => {
     await settle();
     expect(session.received.at(-1)).toBe(CARRY_ON);
     expect(backend.sessions.length).toBe(sessions);
+    const carried = (await services.told.list(ws, agent)).turns.at(-1)!;
+    expect(carried.parts).toEqual([expect.objectContaining({ id: carryOnMessage.id, kind: 'wrapper', text: CARRY_ON })]);
     expect((await services.tasks.get(ws, 't1')).status).toBe('running');
   });
 

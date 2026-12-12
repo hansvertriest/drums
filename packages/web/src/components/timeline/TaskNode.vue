@@ -204,7 +204,8 @@ header {
   padding: 1px 7px;
   color: var(--muted);
 }
-@media (max-width: 900px) {
+/* 44px on any touch screen, and on a narrow one however it is driven. */
+@media (max-width: 900px), (pointer: coarse) {
   .told {
     min-height: 44px;
     padding: 0 10px;

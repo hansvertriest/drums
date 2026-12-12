@@ -1,11 +1,23 @@
 import type { AgentId, Task, WorkspaceId } from '@drums/protocol';
+import { inCore, type MessageBlock } from '../anatomy/block.js';
 import type { Clock } from '../ports/clock.js';
 import type { Timers } from '../ports/timers.js';
 import type { AgentRunner } from './agent-runner.js';
+import { toldWrapper } from '../told/told.js';
 import type { TaskService } from './task-service.js';
 
 /** What a paused agent is told when the limit has reset: in the same session, so it keeps its context. */
 export const CARRY_ON = 'The usage limit has reset. Carry on where you stopped.';
+
+export const carryOnMessage: MessageBlock = {
+  id: 'message:carry-on',
+  title: 'Carry on',
+  source: inCore('orchestration/limit-pause.ts', 'CARRY_ON'),
+  where: 'on-event',
+  when: 'the usage limit paused the agent mid-turn and has reset',
+  description: 'Tells it, in the same session, to carry on where it stopped.',
+  text: CARRY_ON,
+};
 
 /** A minute's slack after the reset time the CLI gave. */
 const AFTER_RESET_MS = 60_000;
@@ -55,7 +67,7 @@ export function createLimitPause({ tasks, runner, timers, clock, lifted }: Limit
     // A closed agent is never resumed: retrying it would hold the workspace forever.
     const found = await runner.find(workspace, agent);
     if (found && !found.closed) {
-      const delivery = await runner.deliver(workspace, agent, CARRY_ON);
+      const delivery = await runner.deliver(workspace, agent, toldWrapper(carryOnMessage, CARRY_ON));
       if (delivery === 'busy') return retry(workspace, agent, BUSY_RETRY_MS);
       if (delivery === 'failed') return retry(workspace, agent, RETRY_MS);
       const task = await limitTask(workspace, agent);

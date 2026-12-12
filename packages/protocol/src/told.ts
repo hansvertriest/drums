@@ -49,6 +49,12 @@ export type BlockSwitches = z.infer<typeof BlockSwitches>;
 /** Overview sections drums' own flow needs, so they can't be switched off: the agent must know the goal, who it is and its branch. */
 export const FIXED_BLOCKS: readonly string[] = ['overview:goal', 'overview:you', 'overview:branch'];
 
+/** What switching a block off costs, for those whose loss isn't obvious: shown under the block's switch. */
+export const BLOCK_CAUTIONS: Readonly<Record<string, string>> = {
+  'overview:roles': 'Agents use this to hand work over.',
+  'nudge:uncommitted-changes': 'Agents may leave work uncommitted.',
+};
+
 /** `PUT /api/workspaces/:ws/switches`: one block on or off. */
 export const SetBlockSwitch = z.object({ id: z.string().min(1), on: z.boolean() });
 export type SetBlockSwitch = z.infer<typeof SetBlockSwitch>;

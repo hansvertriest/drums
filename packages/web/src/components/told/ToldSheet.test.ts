@@ -20,9 +20,10 @@ const turns: ToldTurn[] = [
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 let off: string[];
+let shown: ToldTurn[];
 const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
   const key = `${init?.method ?? 'GET'} ${path}`;
-  if (key === 'GET /api/workspaces/w1/agents/coder-1/told') return json({ agent: 'coder-1', turns });
+  if (key === 'GET /api/workspaces/w1/agents/coder-1/told') return json({ agent: 'coder-1', turns: shown });
   if (key === 'GET /api/workspaces/w1/switches') return json({ off });
   if (key === 'PUT /api/workspaces/w1/switches') {
     const { id, on } = JSON.parse(init!.body as string) as { id: string; on: boolean };
@@ -42,6 +43,7 @@ const setup = async () => {
 beforeEach(() => {
   setActivePinia(createPinia());
   off = ['nudge:commit'];
+  shown = turns;
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -50,7 +52,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('ToldSheet', () => {
   it('lists the turns, the newest picked, with its parts', async () => {
     const sheet = await setup();
-    expect(sheet.findAll('[data-turn]').map((b) => b.text())).toEqual(['Start', 'Turn 1', 'Turn 2']);
+    expect(sheet.findAll('[data-turn]').map((b) => b.text())).toEqual(['Start', 'Turn 2', 'Turn 3']);
     expect(sheet.get('[data-turn="3"]').attributes('aria-pressed')).toBe('true');
     const nudge = sheet.get('[data-part="nudge:commit"]');
     expect(nudge.classes()).toContain('dim');
@@ -91,5 +93,28 @@ describe('ToldSheet', () => {
     expect(JSON.parse(put[1]!.body as string)).toEqual({ id: 'overview:posts', on: false });
     expect(off).toEqual(['nudge:commit', 'overview:posts']);
     expect((sheet.get('[data-part="overview:posts"] input[role="switch"]').element as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('labels turns by their number, which stays as older ones are dropped', async () => {
+    shown = turns.slice(2);
+    const sheet = await setup();
+    expect(sheet.findAll('[data-turn]').map((b) => b.text())).toEqual(['Turn 3']);
+  });
+
+  it('opens one of two parts that share an id, and leaves the other closed', async () => {
+    shown = [{ seq: 4, at: '2026-12-12T10:03:00.000Z', kind: 'message', approxTokens: 2, parts: [part('user', { kind: 'user', text: 'first' }), part('user', { kind: 'user', text: 'second' })] }];
+    const sheet = await setup();
+    const [first, second] = sheet.findAll('[data-part="user"]');
+    await second!.get('.head').trigger('click');
+    expect(first!.find('pre').exists()).toBe(false);
+    expect(first!.get('.head').attributes('aria-expanded')).toBe('false');
+    expect(second!.get('pre').text()).toBe('second');
+  });
+
+  it('cautions under the switches whose loss is not obvious', async () => {
+    shown = [{ seq: 4, at: '2026-12-12T10:03:00.000Z', kind: 'message', approxTokens: 2, parts: [part('overview:roles', { switchable: true }), part('overview:posts', { switchable: true })] }];
+    const sheet = await setup();
+    expect(sheet.get('[data-part="overview:roles"] .caution').text()).toBe('Agents use this to hand work over.');
+    expect(sheet.find('[data-part="overview:posts"] .caution').exists()).toBe(false);
   });
 });

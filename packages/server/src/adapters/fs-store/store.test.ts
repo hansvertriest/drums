@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Store } from '@drums/core';
 import type { Workspace } from '@drums/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFsStore } from './store.js';
 
 const at = '2026-01-01T00:00:00.000Z';
@@ -141,6 +141,28 @@ describe('what agents were told', () => {
     expect((await store.listTold('w1', 'a')).map((turn) => turn.seq)).toEqual([2, 3]);
     expect(await store.listTold('w1', 'b')).toEqual([{ seq: 1, at, kind: 'start', parts: [], approxTokens: 0 }]);
     expect(await store.listTold('w1', 'c')).toEqual([]);
+  });
+
+  it('keeps the latest start past the turns it keeps', async () => {
+    await store.appendTold('w1', 'a', { at, kind: 'start', parts: [], approxTokens: 0 }, 2);
+    for (let i = 0; i < 3; i++) await store.appendTold('w1', 'a', { at, kind: 'message', parts: [part], approxTokens: 1 }, 2);
+    expect((await store.listTold('w1', 'a')).map((turn) => [turn.seq, turn.kind])).toEqual([[1, 'start'], [3, 'message'], [4, 'message']]);
+  });
+
+  it('reads a corrupt file as empty, says so once, and writes over it on the next turn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      mkdirSync(data('told'), { recursive: true });
+      writeFileSync(data('told', 'a.json'), '{"last": 7, "turns": [{"seq": "x"');
+      expect(await store.listTold('w1', 'a')).toEqual([]);
+      const turn = await store.appendTold('w1', 'a', { at, kind: 'message', parts: [part], approxTokens: 1 }, 2);
+      expect(turn.seq).toBe(8);
+      expect((await store.listTold('w1', 'a')).map((entry) => entry.seq)).toEqual([8]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('a.json is not valid');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

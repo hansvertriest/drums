@@ -84,8 +84,8 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       // Stop was pressed while the checks ran.
       if (!nudge || state.stopping) return false;
       state.turn = newTurn(nudge.checks);
-      await told.record(workspace, agent, 'nudge', nudge.message.parts);
       await state.session.send(nudge.message.text);
+      await told.record(workspace, agent, 'nudge', nudge.message.parts);
       return true;
     } catch (error) {
       await records.addError(workspace, agent, error instanceof Error ? error.message : String(error));
@@ -212,8 +212,9 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   const send = async (workspace: WorkspaceId, agent: AgentId, state: Live, message: Told) => {
     state.turn = newTurn();
     state.sent = message;
-    await told.record(workspace, agent, 'message', message.parts);
     await state.session.send(message.text);
+    // Only once the session took it: a send that fails and is retried in a new session is recorded once.
+    await told.record(workspace, agent, 'message', message.parts);
   };
 
   /** Forgets the stored session, so a session that can't resume never wedges its agent. Its message goes to a new one. */
