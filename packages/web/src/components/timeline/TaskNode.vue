@@ -110,6 +110,7 @@ const close = () => {
       >
         Reopen
       </button>
+      <button v-if="open && agentId" type="button" class="pill told" title="What drums sent this agent, turn by turn" @click="sheet.openTold(agentId)">What it was told</button>
       <button v-if="open && agent && !task" type="button" class="close" :aria-label="`Close ${agent.name}`" title="Close agent" @click="close">×</button>
     </header>
     <div v-if="open" class="body">
@@ -198,6 +199,16 @@ header {
 }
 .reopened {
   font-style: italic;
+}
+.told {
+  padding: 1px 7px;
+  color: var(--muted);
+}
+@media (max-width: 900px) {
+  .told {
+    min-height: 44px;
+    padding: 0 10px;
+  }
 }
 .pending {
   min-width: 16px;

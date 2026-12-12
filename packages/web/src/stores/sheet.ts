@@ -1,11 +1,11 @@
-import type { ArtifactId, VersionNumber } from '@drums/protocol';
+import type { AgentId, ArtifactId, VersionNumber } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import type { LiveModuleFactory } from '../live/registry';
 import { useArtifacts } from './artifacts';
 
 /** What the side sheet can show (spec §2). */
-export type SheetLayer = { kind: 'artifact'; id: ArtifactId } | { kind: 'map' } | { kind: 'all' };
+export type SheetLayer = { kind: 'artifact'; id: ArtifactId } | { kind: 'map' } | { kind: 'all' } | { kind: 'told'; agent: AgentId };
 
 /**
  * The side sheet and its Esc stack. The top layer is on screen; Esc takes it off and shows the
@@ -60,6 +60,11 @@ export const useSheet = defineStore('sheet', () => {
   const openAll = () => {
     if (top.value?.kind !== 'all') push({ kind: 'all' });
   };
+  /** What an agent was told: replaces another agent's on top. */
+  const openTold = (agent: AgentId) => {
+    if (top.value?.kind === 'told') layers.value = [...layers.value.slice(0, -1), { kind: 'told', agent }];
+    else push({ kind: 'told', agent });
+  };
   /** `m` and the pill: the map on top goes, anything else gets it on top. */
   const toggleMap = () => (top.value?.kind === 'map' ? back() : openMap());
   const toggleAll = () => (top.value?.kind === 'all' ? back() : openAll());
@@ -103,7 +108,7 @@ export const useSheet = defineStore('sheet', () => {
     { flush: 'sync' },
   );
 
-  return { layers, top, isOpen, expanded, mapStarted, branchMap, openArtifact, openMap, openAll, toggleMap, toggleAll, back, close, reset };
+  return { layers, top, isOpen, expanded, mapStarted, branchMap, openArtifact, openMap, openAll, openTold, toggleMap, toggleAll, back, close, reset };
 });
 
 export const sheetLive: LiveModuleFactory = () => {

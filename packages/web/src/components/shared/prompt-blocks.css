@@ -1,0 +1,78 @@
+/*
+ * Prompt blocks: the look shared by the prompt anatomy in Settings and "What it was told" in a workspace.
+ * A block's tone class colours its left edge and its tag: editable, locked, automatic, protocol.
+ */
+.block {
+  padding: 4px 12px 8px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 10px;
+}
+.block.editable {
+  border-left-color: var(--add);
+}
+.block.locked,
+.block.protocol {
+  border-left-color: var(--muted);
+}
+.block.automatic {
+  border-left-color: var(--mod);
+}
+.dim {
+  opacity: 0.5;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.head b {
+  font-size: 14px;
+}
+.size {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.tag.editable {
+  border-color: var(--add);
+  color: var(--add);
+}
+.tag.locked {
+  color: var(--muted);
+}
+.tag.automatic {
+  border-color: var(--mod);
+  color: var(--mod);
+}
+.tag.protocol {
+  border-style: dashed;
+  color: var(--muted);
+}
+pre {
+  max-height: 360px;
+  margin: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

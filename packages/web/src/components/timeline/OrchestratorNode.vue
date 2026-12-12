@@ -63,6 +63,7 @@ const waiting = computed(() => {
           {{ row.card.artifact.title }} <span class="pending">{{ row.pending }}</span>
         </button>
       </template>
+      <button v-if="open" type="button" class="told" title="What drums sent the orchestrator, turn by turn" @click="sheet.openTold(agent.id)">What it was told</button>
       <span v-if="waiting" class="you">You · {{ waiting }}</span>
     </div>
     <NodeArtifacts v-if="open && artifacts" :node="artifacts" class="cards" />
@@ -100,6 +101,22 @@ const waiting = computed(() => {
 }
 .count {
   color: var(--muted);
+}
+.told {
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .told {
+    min-height: 44px;
+    padding: 0 10px;
+  }
 }
 .chip {
   display: inline-flex;

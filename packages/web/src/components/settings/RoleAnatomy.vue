@@ -91,6 +91,7 @@ const tokens = (block: PromptPart | PromptPartItem) => (block.approxTokens > 0 ?
   </section>
 </template>
 
+<style scoped src="../shared/prompt-blocks.css"></style>
 <style scoped>
 .anatomy {
   display: flex;
@@ -133,26 +134,6 @@ const tokens = (block: PromptPart | PromptPartItem) => (block.approxTokens > 0 ?
   background: var(--accent-soft);
   color: var(--accent);
 }
-.block {
-  padding: 4px 12px 8px;
-  border: 1px solid var(--line);
-  border-left-width: 4px;
-  border-radius: 10px;
-}
-.block.editable {
-  border-left-color: var(--add);
-}
-.block.locked,
-.block.protocol {
-  border-left-color: var(--muted);
-}
-.block.automatic {
-  border-left-color: var(--mod);
-}
-.dim {
-  opacity: 0.5;
-}
-.head,
 .item-head {
   display: flex;
   align-items: center;
@@ -167,33 +148,8 @@ const tokens = (block: PromptPart | PromptPartItem) => (block.approxTokens > 0 ?
   text-align: left;
   cursor: pointer;
 }
-.head b {
-  font-size: 14px;
-}
 .where {
   margin-left: auto;
-}
-.tag {
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  font-size: 11px;
-  white-space: nowrap;
-}
-.tag.editable {
-  border-color: var(--add);
-  color: var(--add);
-}
-.tag.locked {
-  color: var(--muted);
-}
-.tag.automatic {
-  border-color: var(--mod);
-  color: var(--mod);
-}
-.tag.protocol {
-  border-style: dashed;
-  color: var(--muted);
 }
 .when {
   margin: -6px 0 4px;
@@ -208,18 +164,6 @@ const tokens = (block: PromptPart | PromptPartItem) => (block.approxTokens > 0 ?
 .description {
   margin: 0;
   font-size: 13px;
-}
-pre {
-  max-height: 360px;
-  margin: 0;
-  overflow: auto;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
 }
 .source {
   margin: 0;

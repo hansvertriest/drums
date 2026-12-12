@@ -1,5 +1,6 @@
-/** Overview sections drums' own flow needs: the agent must know the goal, who it is and its branch. */
-export const FIXED_BLOCKS: readonly string[] = ['overview:goal', 'overview:you', 'overview:branch'];
+import { FIXED_BLOCKS } from '@drums/protocol';
+
+export { FIXED_BLOCKS };
 
 /** Only blocks drums adds per turn can be switched off; the system prompt is fixed when a session starts. */
 const SWITCHABLE_PREFIXES = ['overview:', 'model-rules:', 'nudge:'];

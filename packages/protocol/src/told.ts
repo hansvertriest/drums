@@ -46,6 +46,9 @@ export type ToldTurns = z.infer<typeof ToldTurns>;
 export const BlockSwitches = z.object({ off: z.array(z.string()) });
 export type BlockSwitches = z.infer<typeof BlockSwitches>;
 
+/** Overview sections drums' own flow needs, so they can't be switched off: the agent must know the goal, who it is and its branch. */
+export const FIXED_BLOCKS: readonly string[] = ['overview:goal', 'overview:you', 'overview:branch'];
+
 /** `PUT /api/workspaces/:ws/switches`: one block on or off. */
 export const SetBlockSwitch = z.object({ id: z.string().min(1), on: z.boolean() });
 export type SetBlockSwitch = z.infer<typeof SetBlockSwitch>;

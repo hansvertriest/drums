@@ -1,6 +1,7 @@
 import {
   Agent,
   AnswerSet,
+  BlockSwitches,
   ApiError as ApiErrorBody,
   Artifact,
   MapState,
@@ -18,6 +19,7 @@ import {
   StrategyList,
   StrategySuggestion,
   StrategyVersion,
+  ToldTurns,
   TranscriptionResponse,
   VersionResponse,
   Workspace,
@@ -100,6 +102,11 @@ export const api = {
   /** Takes a held message or Send group back; a Send's answers are pending again. */
   cancelHeld: (ws: string, id: string) => request<void>(`${workspacePath(ws)}/held/${encodeURIComponent(id)}`, undefined, { method: 'DELETE' }),
   /** Stop and send now: the agent stops, and what was held for it goes at once. */
+  /** What drums sent the agent, turn by turn, in labelled parts. */
+  told: (ws: string, agent: string) => request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/told`, ToldTurns),
+  switches: (ws: string) => request(`${workspacePath(ws)}/switches`, BlockSwitches),
+  /** One per-turn block on or off in this workspace, from the next turn. */
+  setSwitch: (ws: string, id: string, on: boolean) => request(`${workspacePath(ws)}/switches`, BlockSwitches, withBody('PUT', { id, on })),
   sendNow: (ws: string, agent: string) => request<void>(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/send-now`, undefined, { method: 'POST' }),
   roles: () => request('/api/roles', RolePromptList),
   roleVersions: (role: string) => request(`${rolePath(role)}/versions`, RolePromptVersions),
