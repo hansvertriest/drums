@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FakeSession } from '../testing/fake-backend.js';
 import { createHarness, settle } from '../testing/harness.js';
-import { WRAP_UP } from './task-messages.js';
+import { TURN_LIMIT, WRAP_UP } from './task-messages.js';
 
 const setup = async () => {
   const harness = createHarness();
@@ -13,8 +13,8 @@ const setup = async () => {
     session.emit({ type: 'turn.ended', outcome });
     await settle();
   };
-  const delegate = async (size?: 'S' | 'M' | 'L') => {
-    await harness.services.orchestrator.delegate(ws, parent.id, { role: 'reviewer', title: 'Review', instruction: 'Review it', ...(size ? { size } : {}) });
+  const delegate = async (size?: 'S' | 'M' | 'L', role = 'reviewer') => {
+    await harness.services.orchestrator.delegate(ws, parent.id, { role, title: 'Review', instruction: 'Review it', ...(size ? { size } : {}) });
     await settle();
     const task = await harness.services.tasks.get(ws, 't1');
     const session = harness.backend.last();
@@ -55,6 +55,23 @@ describe('the ceiling on model calls', () => {
     await end(wrapUp);
     expect(await services.tasks.get(ws, 't1')).toMatchObject({ status: 'done', partial: true, result: 'Paging API done; the UI is left.' });
     expect(parentSession.received.at(-1)).toContain('status="done" partial="true"');
+  });
+
+  it('keeps a Review Buddy reviewing when a turn hits its ceiling: it checks in with the user, with its full calls', async () => {
+    const { delegate, end, backend, services, ws, parentSession } = await setup();
+    await end(parentSession);
+    const { session } = await delegate(undefined, 'review-buddy');
+    const sessions = backend.sessions.length;
+    for (let turn = 1; turn <= 2; turn++) {
+      await end(session, 'ceiling');
+      expect(session.received.filter((text) => text === TURN_LIMIT)).toHaveLength(turn);
+      expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+    }
+    // No wrap-up: the same session goes on, and its per-turn calls are not cut down.
+    expect(backend.sessions).toHaveLength(sessions);
+    expect(session.options.maxTurns).toBe(40);
+    expect(session.received).not.toContain(WRAP_UP);
+    expect(parentSession.received.some((text) => text.includes('status="done"'))).toBe(false);
   });
 
   it('ends with what there is when the wrap-up turn reaches its ceiling too', async () => {

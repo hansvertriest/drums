@@ -81,6 +81,9 @@ export function gateAnswer(row: PermissionRequest, decision: PermissionDecision,
 export const WRAP_UP =
   "You've reached this task's size. Commit what works, then call report_back with what's done and exactly what's left.";
 
+/** A turn of a role that talks to the user hit its ceiling: it checks in with the user, and its task goes on. */
+export const TURN_LIMIT = 'You hit the limit for this turn. Post what you found so far, then call request_input.';
+
 /** What the orchestrator writes a retrospective from, on request or after finishing the job. */
 export const retroRequest = (data: Retrospective) =>
   `<drums-retro-request>\n${JSON.stringify(data)}\n</drums-retro-request>\n\nWrite the retrospective artifact as your approach describes, then call request_input.`;

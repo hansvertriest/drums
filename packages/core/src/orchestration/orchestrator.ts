@@ -16,7 +16,7 @@ import type { Timers } from '../ports/timers.js';
 import { createInbox } from './inbox.js';
 import { nextToStart } from './scheduler.js';
 import { taskBoard } from './task-board.js';
-import { designLines, gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskUpdate, WRAP_UP, type DesignPending } from './task-messages.js';
+import { designLines, gateAnswer, planText, retroRequest, taskAnswer, taskOpening, taskUpdate, TURN_LIMIT, WRAP_UP, type DesignPending } from './task-messages.js';
 import type { TaskService } from './task-service.js';
 import { isFinal } from './task-transitions.js';
 
@@ -179,6 +179,11 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
       inbox.forget(workspace, agent);
       await runner.close(workspace, agent);
       await tell(workspace, done, 'done', result);
+      return true;
+    }
+    if (status === 'idle' && lastOutcome.get(k) === 'ceiling' && talksToUser(found.role)) {
+      // A role that talks to the user has no size to reach: its turn ends, and it checks in with them. Its review goes on.
+      if ((await runner.deliver(workspace, agent, TURN_LIMIT)) === 'busy') await inbox.add(workspace, agent, TURN_LIMIT);
       return true;
     }
     if (status === 'idle' && lastOutcome.get(k) === 'ceiling') {
