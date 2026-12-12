@@ -3,6 +3,7 @@ export { createTurns } from './concurrency/turns.js';
 export { createRegistry, type Registry } from './registry/registry.js';
 export type { RoleDefinition } from './roles/role-definition.js';
 export { composePrompt } from './roles/compose-prompt.js';
+export type { CustomRoleService } from './roles/custom-role-service.js';
 export type { ResolvedPrompt, RolePromptService } from './roles/role-prompt-service.js';
 export { createRoleRegistry, roles, type RoleRegistry } from './roles/registry.js';
 export { standardShared } from './roles/shared.js';

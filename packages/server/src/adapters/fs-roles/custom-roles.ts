@@ -1,25 +1,9 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { standardShared, type RoleDefinition } from '@drums/core';
-import { MAX_APPROACH_LENGTH, TaskKind } from '@drums/protocol';
+import { standardShared, type CustomRoles, type RoleDefinition } from '@drums/core';
+import { CustomRoleFile, CustomRoleId, MAX_APPROACH_LENGTH } from '@drums/protocol';
 import { z } from 'zod';
-import { readText } from '../fs-store/files.js';
-
-/** Same rule as the prompt-override folders: the folder name is the role id. */
-const RoleFolder = /^[a-z0-9][a-z0-9-]{0,63}$/;
-
-/** `<home>/roles/<id>/role.json`. `approach` may live in `approach.md` beside it instead. */
-const RoleFile = z.strictObject({
-  name: z.string().trim().min(1),
-  summary: z.string().trim().min(1),
-  approach: z.string().trim().min(1).max(MAX_APPROACH_LENGTH).optional(),
-  tools: z.array(z.string().min(1)).min(1),
-  access: z.enum(['tools-only', 'shell-and-files']).optional(),
-  needsRepo: z.boolean().optional(),
-  handoverNeedsOk: z.boolean().optional(),
-  defaultArtifactKind: z.string().min(1).optional(),
-  defaultTaskKind: TaskKind.optional(),
-});
+import { readText, toJson, writeAtomic } from '../fs-store/files.js';
 
 export interface CustomRoleChecks {
   /** Ids already taken by built-in roles. */
@@ -46,7 +30,7 @@ export async function loadCustomRoles(home: string, checks: CustomRoleChecks): P
   });
   const found: RoleDefinition[] = [];
   for (const id of names.sort()) {
-    if (!RoleFolder.test(id)) continue;
+    if (!CustomRoleId.safeParse(id).success) continue;
     const file = join(root, id, 'role.json');
     const text = await readText(file).catch(() => undefined);
     if (text === undefined) continue;
@@ -55,14 +39,14 @@ export async function loadCustomRoles(home: string, checks: CustomRoleChecks): P
       skip(`"${id}" is a built-in role; pick another folder name.`);
       continue;
     }
-    let parsed: z.infer<typeof RoleFile>;
+    let parsed: CustomRoleFile;
     try {
       const raw: unknown = JSON.parse(text);
       if (typeof raw === 'object' && raw !== null && 'id' in raw) {
         skip(`remove "id": the folder name is the role's id, here "${id}".`);
         continue;
       }
-      parsed = RoleFile.parse(raw);
+      parsed = CustomRoleFile.parse(raw);
     } catch (error) {
       skip(error instanceof z.ZodError ? z.prettifyError(error) : message(error));
       continue;
@@ -88,4 +72,25 @@ export async function loadCustomRoles(home: string, checks: CustomRoleChecks): P
     found.push({ id, ...parsed, approach, shared: standardShared });
   }
   return found;
+}
+
+/**
+ * Writes the roles made in Settings as the same role.json `loadCustomRoles` reads, so they are there
+ * again after a restart. Deleting renames the folder to `<id>.deleted-<time>`: nothing is lost, and the
+ * loader skips it because a dot can't be in a role id.
+ */
+export function createFsCustomRoles(home: string, now: () => Date = () => new Date()): CustomRoles {
+  const folder = (id: string) => join(home, 'roles', CustomRoleId.parse(id));
+  return {
+    async save(id, role) {
+      // A hand-written role that keeps its approach in approach.md keeps it there.
+      const beside = (await readText(join(folder(id), 'approach.md')))?.trim();
+      const { approach, ...rest } = CustomRoleFile.parse(role);
+      const file: CustomRoleFile = beside !== undefined && beside === approach ? rest : { ...rest, approach };
+      await writeAtomic(join(folder(id), 'role.json'), toJson(file));
+    },
+    async remove(id) {
+      await rename(folder(id), `${folder(id)}.deleted-${now().toISOString().replace(/[:.]/g, '-')}`);
+    },
+  };
 }

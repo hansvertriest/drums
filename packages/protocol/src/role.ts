@@ -1,11 +1,40 @@
 import { z } from 'zod';
 import { RoleId } from './ids.js';
+import { TaskKind } from './task.js';
 
 /** 0 is the built-in approach; saved overrides count up from 1. */
 export const PromptVersion = z.number().int().nonnegative();
 export type PromptVersion = z.infer<typeof PromptVersion>;
 
 export const MAX_APPROACH_LENGTH = 20_000;
+
+/** A custom role's id is its folder under `<home>/roles`. */
+export const CustomRoleId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'Lowercase letters, digits and dashes, starting with a letter or digit.');
+
+export const RoleAccess = z.enum(['tools-only', 'shell-and-files']);
+export type RoleAccess = z.infer<typeof RoleAccess>;
+
+/** What a custom role is besides its approach: the fields of role.json that `PUT /api/roles/:id/definition` edits. */
+export const CustomRoleSettings = z.strictObject({
+  name: z.string().trim().min(1),
+  summary: z.string().trim().min(1),
+  tools: z.array(z.string().min(1)).min(1),
+  access: RoleAccess.optional(),
+  needsRepo: z.boolean().optional(),
+  handoverNeedsOk: z.boolean().optional(),
+  defaultArtifactKind: z.string().min(1).optional(),
+  defaultTaskKind: TaskKind.optional(),
+});
+export type CustomRoleSettings = z.infer<typeof CustomRoleSettings>;
+
+const Approach = z.string().trim().min(1).max(MAX_APPROACH_LENGTH);
+
+/**
+ * `<home>/roles/<id>/role.json`. `approach` may live in `approach.md` beside it instead. `id` and
+ * `orchestrates` are not fields: the folder name is the id, and only the built-in orchestrator leads.
+ */
+export const CustomRoleFile = z.strictObject({ ...CustomRoleSettings.shape, approach: Approach.optional() });
+export type CustomRoleFile = z.infer<typeof CustomRoleFile>;
 
 /** `GET /api/roles`: a role's prompt as the settings page shows it. */
 export const RolePrompt = z.object({
@@ -17,6 +46,10 @@ export const RolePrompt = z.object({
   approach: z.string(),
   /** The blocks every role shares, read-only. */
   shared: z.string(),
+  /** Defined in code. Only custom roles can be edited beyond their approach, or deleted. */
+  builtIn: z.boolean(),
+  /** A custom role's role.json fields besides the approach. */
+  definition: CustomRoleSettings.optional(),
 });
 export type RolePrompt = z.infer<typeof RolePrompt>;
 export const RolePromptList = z.array(RolePrompt);
@@ -40,3 +73,16 @@ export type RolePromptText = z.infer<typeof RolePromptText>;
 /** `PUT /api/roles/:id`: saves a new version and makes it current. */
 export const SaveRolePromptRequest = z.object({ approach: z.string().trim().min(1).max(MAX_APPROACH_LENGTH) });
 export type SaveRolePromptRequest = z.infer<typeof SaveRolePromptRequest>;
+
+/** `POST /api/roles`. The id comes from the name when left out. */
+export const CreateRoleRequest = z.strictObject({ ...CustomRoleSettings.shape, id: CustomRoleId.optional(), approach: Approach });
+export type CreateRoleRequest = z.infer<typeof CreateRoleRequest>;
+
+/** `GET /api/role-options`: what a custom role may be made of. */
+export const RoleOptions = z.object({
+  tools: z.array(z.object({ id: z.string(), description: z.string() })),
+  access: z.array(RoleAccess),
+  taskKinds: z.array(TaskKind),
+  artifactKinds: z.array(z.string()),
+});
+export type RoleOptions = z.infer<typeof RoleOptions>;

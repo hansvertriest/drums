@@ -3,7 +3,7 @@ import { InvalidError, NotFoundError } from '../errors.js';
 import type { RolePrompts } from '../ports/role-prompts.js';
 import { composePrompt } from './compose-prompt.js';
 import type { RoleRegistry } from './registry.js';
-import type { RoleDefinition } from './role-definition.js';
+import { settingsOf, type RoleDefinition } from './role-definition.js';
 
 /** The prompt an agent runs with. `missing` when its saved version is gone, and the built-in one stands in. */
 export interface ResolvedPrompt {
@@ -31,6 +31,8 @@ export function createRolePromptService({ roles, prompts }: { roles: RoleRegistr
       version,
       approach: (await approachAt(definition, version)) ?? definition.approach,
       shared: definition.shared.join('\n\n'),
+      builtIn: roles.isBuiltIn(definition.id),
+      ...(roles.isBuiltIn(definition.id) ? {} : { definition: settingsOf(definition) }),
     };
   };
 

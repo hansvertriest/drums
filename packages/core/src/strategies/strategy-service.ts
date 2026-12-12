@@ -10,15 +10,16 @@ const BUILT_IN_SAVED_AT = new Date(0).toISOString();
 
 const draftOf = ({ name, whenToUse, playbook, settings }: StrategyDraft): StrategyDraft => ({ name, whenToUse, playbook, settings });
 
-/** An id from a name: "Lean build!" → "lean-build". */
-export const slugOf = (name: string) =>
+/** An id from a name: "Lean build!" → "lean-build". `fallback` when nothing of the name is left. */
+export const slugOf = (name: string, fallback = 'strategy') =>
   name
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 64) || 'strategy';
+    .slice(0, 64)
+    .replace(/-+$/, '') || fallback;
 
 export type StrategyService = ReturnType<typeof createStrategyService>;
 

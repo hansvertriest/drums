@@ -1,4 +1,4 @@
-import { PromptVersion, RoleId, SaveRolePromptRequest, type RolePrompt, type RolePromptList, type RolePromptText, type RolePromptVersions } from '@drums/protocol';
+import { CreateRoleRequest, CustomRoleSettings, PromptVersion, RoleId, SaveRolePromptRequest, type RoleOptions, type RolePrompt, type RolePromptList, type RolePromptText, type RolePromptVersions } from '@drums/protocol';
 import { InvalidError } from '@drums/core';
 import { Hono, type Context } from 'hono';
 import type { RouteGroup } from '../route-group.js';
@@ -16,13 +16,25 @@ const versionParam = (c: Context) => {
   return parsed.data;
 };
 
-/** Each role's approach, for all workspaces. Changes apply to agents started from then on. */
+/**
+ * Each role's approach, for all workspaces, and the custom roles themselves. Changes apply to agents
+ * started from then on.
+ */
 export const roleRoutes: RouteGroup = {
   path: '/api/roles',
   create({ services }) {
     const prompts = services.rolePrompts;
+    const custom = services.customRoles;
     return new Hono()
       .get('/', async (c) => c.json((await prompts.list()) satisfies RolePromptList))
+      // Before `/:id`, which would take "options" for an id; no role can be called that.
+      .get('/options', (c) => c.json(custom.options() satisfies RoleOptions))
+      .post('/', async (c) => c.json((await custom.create(await parseBody(c, CreateRoleRequest))) satisfies RolePrompt, 201))
+      .put('/:id/definition', async (c) => c.json((await custom.update(roleParam(c), await parseBody(c, CustomRoleSettings))) satisfies RolePrompt))
+      .delete('/:id', async (c) => {
+        await custom.remove(roleParam(c));
+        return c.body(null, 204);
+      })
       .get('/:id', async (c) => c.json((await prompts.get(roleParam(c))) satisfies RolePrompt))
       .get('/:id/versions', async (c) => c.json((await prompts.history(roleParam(c))) satisfies RolePromptVersions))
       .get('/:id/versions/:v', async (c) => c.json((await prompts.version(roleParam(c), versionParam(c))) satisfies RolePromptText))

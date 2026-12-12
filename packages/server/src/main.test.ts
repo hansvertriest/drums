@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HealthResponse, MAX_MESSAGE_BODY_BYTES, Retrospective, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
+import { HealthResponse, MAX_MESSAGE_BODY_BYTES, Retrospective, RoleOptions, RolePrompt, RolePromptList, VersionResponse, WorkspaceList, WorkspaceMetrics, WorkspaceState } from '@drums/protocol';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main, type RunningDrums } from './main.js';
 import { fakeBackend } from './testing/fake-backend.js';
@@ -127,6 +127,38 @@ describe('main', () => {
     expect((await get('/api/roles/nobody')).status).toBe(404);
     const reset = RolePrompt.parse(await (await send('POST', '/api/roles/reviewer/reset', {})).json());
     expect(reset.version).toBe(0);
+  });
+
+  it('creates, edits and deletes a custom role, live and again after a restart', async () => {
+    const options = RoleOptions.parse(await (await get('/api/roles/options')).json());
+    expect(options.tools.find((t) => t.id === 'post')?.description).toMatch(/^Post a note/);
+    expect(options).toMatchObject({ access: ['tools-only', 'shell-and-files'], artifactKinds: ['html', 'branch-map'] });
+    const body = { name: 'Tech Writer', summary: 'Writes the docs.', approach: 'You write docs.', tools: ['post', 'artifact_create'], defaultTaskKind: 'research' };
+    const created = await send('POST', '/api/roles', body);
+    expect(created.status).toBe(201);
+    expect(RolePrompt.parse(await created.json())).toMatchObject({ id: 'tech-writer', builtIn: false, version: 0, approach: 'You write docs.', definition: { name: 'Tech Writer', tools: ['post', 'artifact_create'] } });
+    expect(HealthResponse.parse(await (await get('/api/health')).json()).roles).toContain('tech-writer');
+    expect((await send('POST', '/api/roles', body)).status).toBe(409);
+    expect((await send('POST', '/api/roles', { ...body, id: 'coder' })).status).toBe(409);
+    expect((await send('POST', '/api/roles', { ...body, name: 'X', tools: ['nope'] })).status).toBe(400);
+    expect((await send('POST', '/api/roles', { ...body, name: 'Y', orchestrates: true })).status).toBe(400);
+
+    const edited = await send('PUT', '/api/roles/tech-writer/definition', { name: 'Docs', summary: 'Docs.', tools: ['post'], needsRepo: true });
+    expect(RolePrompt.parse(await edited.json())).toMatchObject({ name: 'Docs', approach: 'You write docs.', definition: { tools: ['post'], needsRepo: true } });
+    expect((await send('PUT', '/api/roles/coder/definition', { name: 'C', summary: 'C', tools: ['post'] })).status).toBe(400);
+    expect((await get('/api/roles/coder', { method: 'DELETE' })).status).toBe(400);
+
+    const again = await main({ port: 0, webRoot, home: join(dir, 'home'), workspacesRoot: join(dir, 'ws2'), agentBackend: fake.backend, rolePicker: createKeywordRolePicker() });
+    try {
+      const reloaded = RolePromptList.parse(await (await fetch(new URL('/api/roles', again.url))).json());
+      expect(reloaded.find((role) => role.id === 'tech-writer')).toMatchObject({ name: 'Docs', approach: 'You write docs.', builtIn: false });
+    } finally {
+      await again.stop();
+    }
+
+    expect((await get('/api/roles/tech-writer', { method: 'DELETE' })).status).toBe(204);
+    expect(RolePromptList.parse(await (await get('/api/roles')).json()).map((role) => role.id)).not.toContain('tech-writer');
+    expect((await get('/api/roles/tech-writer')).status).toBe(404);
   });
 
   it('offers no dictation without a Whisper server, and guards it like the rest of the API', async () => {

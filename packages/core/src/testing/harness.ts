@@ -12,6 +12,7 @@ import { createFakeCode } from './fake-code.js';
 import { createFakeTimers } from './fake-timers.js';
 import { createMemoryRolePrompts } from './memory-role-prompts.js';
 import { createMemoryStore } from './memory-store.js';
+import { createMemoryCustomRoles } from './memory-custom-roles.js';
 import { createMemoryStrategies } from './memory-strategies.js';
 
 /** All of core against in-memory fakes, with the real registries. */
@@ -61,6 +62,7 @@ export function createHarness() {
   };
   const code = createFakeCode();
   const rolePrompts = createMemoryRolePrompts();
+  const customRoles = createMemoryCustomRoles();
   /** Wall-clock moments, such as a usage limit's reset: `wallClock.advanceTo(date)` lets them come. */
   const wallClock = createFakeTimers();
   const services = createServices({
@@ -77,6 +79,7 @@ export function createHarness() {
     timers: wallClock,
     strategies: createMemoryStrategies(),
     rolePrompts,
+    customRoles,
     git: code.git,
     dependencies: code.dependencies,
     projects: code.projects,
@@ -85,7 +88,7 @@ export function createHarness() {
     firstRole: 'scoper',
     sessionGraceMs: 60_000,
   });
-  return { store, backend, events, seen, services, picker, code, timers, rolePrompts, wallClock };
+  return { store, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
 }
 
 /** Lets the agent service's event loop catch up with what a test emitted. */

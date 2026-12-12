@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createArtifactKindRegistry, createRoleRegistry, createToolRegistry, standardShared } from '@drums/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadCustomRoles } from './custom-roles.js';
+import { createFsCustomRoles, loadCustomRoles } from './custom-roles.js';
 
 const roles = createRoleRegistry();
 const tools = createToolRegistry();
@@ -88,5 +88,37 @@ describe('custom roles from role.json', () => {
     expect(await load()).toEqual([]);
     expect(warnings.find((text) => text.includes(join('roles', 'mute', 'role.json')))).toBeDefined();
     expect(warnings.find((text) => text.includes(join('roles', 'named', 'role.json')))).toContain('the folder name is the role\'s id, here "named"');
+  });
+});
+
+describe('custom roles written from Settings', () => {
+  const stored = { name: 'Writer', summary: 'Writes the docs.', tools: ['post'], access: 'shell-and-files' as const, approach: 'You are the Writer.' };
+
+  it('writes role.json that loadCustomRoles reads back', async () => {
+    await createFsCustomRoles(home).save('writer', stored);
+    expect(JSON.parse(readFileSync(join(home, 'roles', 'writer', 'role.json'), 'utf8'))).toEqual(stored);
+    expect(await load()).toEqual([{ id: 'writer', ...stored, shared: standardShared }]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('leaves an approach.md that holds the approach where it is', async () => {
+    write('writer', 'approach.md', 'You are the Writer.\n');
+    await createFsCustomRoles(home).save('writer', stored);
+    expect(JSON.parse(readFileSync(join(home, 'roles', 'writer', 'role.json'), 'utf8'))).not.toHaveProperty('approach');
+    expect((await load())[0]?.approach).toBe('You are the Writer.');
+  });
+
+  it('deletes by renaming the folder, with its prompt versions, which the loader then skips', async () => {
+    const custom = createFsCustomRoles(home, () => new Date('2026-12-12T10:00:00.000Z'));
+    await custom.save('writer', stored);
+    write('writer', 'v1.md', 'Override');
+    await custom.remove('writer');
+    expect(readdirSync(join(home, 'roles'))).toEqual(['writer.deleted-2026-12-12T10-00-00-000Z']);
+    expect(readdirSync(join(home, 'roles', 'writer.deleted-2026-12-12T10-00-00-000Z')).sort()).toEqual(['role.json', 'v1.md']);
+    expect(await load()).toEqual([]);
+  });
+
+  it('refuses an id that is no folder name', async () => {
+    await expect(createFsCustomRoles(home).save('../x', stored)).rejects.toThrow();
   });
 });

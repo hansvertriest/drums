@@ -17,6 +17,7 @@ import type { Ids } from './ports/ids.js';
 import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
+import type { CustomRoles } from './ports/custom-roles.js';
 import type { Strategies } from './ports/strategies.js';
 import { createBuiltInStrategyRegistry, createProposalService, createStrategyService, type ProposalService, type StrategyService } from './strategies/index.js';
 import type { Store } from './ports/store.js';
@@ -24,6 +25,7 @@ import { createAgentRunner, createDecisions, createGuards, createOrchestrator, c
 import { createTrackingService, type TrackingService } from './tracking/index.js';
 import { createPostService, type PostService } from './posts/post-service.js';
 import type { RoleRegistry } from './roles/registry.js';
+import { createCustomRoleService, type CustomRoleService } from './roles/custom-role-service.js';
 import { createRolePromptService, type RolePromptService } from './roles/role-prompt-service.js';
 import type { ToolRegistry } from './tools/registry.js';
 import { createWorkspaceService, type WorkspaceService } from './workspaces/workspace-service.js';
@@ -52,6 +54,8 @@ export interface ServiceDeps {
   rolePicker: RolePicker;
   /** Saved overrides of each role's approach. */
   rolePrompts: RolePrompts;
+  /** Where roles made in Settings are written. */
+  customRoles: CustomRoles;
   /** Saved strategies and versions of built-in ones. */
   strategies: Strategies;
   git: Git;
@@ -88,6 +92,8 @@ export interface Services {
   tracking: TrackingService;
   /** Each role's approach: the built-in one or a saved override. */
   rolePrompts: RolePromptService;
+  /** Roles made in Settings: created, edited and deleted while drums runs. */
+  customRoles: CustomRoleService;
   strategies: StrategyService;
   /** Changes proposed from retrospectives, applied only from the user's sent answers. */
   proposals: ProposalService;
@@ -103,6 +109,7 @@ export function createServices(deps: ServiceDeps): Services {
   const tasks = createTaskService({ store, events, clock });
   const tracking = createTrackingService({ store, events, clock, autonomyOf: async (workspace) => (await guards.settings(workspace)).autonomy });
   const rolePrompts = createRolePromptService({ roles, prompts: deps.rolePrompts });
+  const customRoles = createCustomRoleService({ roles, store: deps.customRoles, tools, artifactKinds, rolePrompts });
   const strategies = createStrategyService({ builtIns: createBuiltInStrategyRegistry(), store: deps.strategies });
   const proposals = createProposalService({
     store,
@@ -173,6 +180,7 @@ export function createServices(deps: ServiceDeps): Services {
     tasks,
     tracking,
     rolePrompts,
+    customRoles,
     strategies,
     proposals,
     orchestrator,

@@ -2,7 +2,7 @@ import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createS
 import { createClaudeBackend } from './adapters/claude/backend.js';
 import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
-import { loadCustomRoles } from './adapters/fs-roles/custom-roles.js';
+import { createFsCustomRoles, loadCustomRoles } from './adapters/fs-roles/custom-roles.js';
 import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
 import { createFsStore } from './adapters/fs-store/store.js';
 import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
@@ -51,7 +51,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   const events = createEventBus();
   const tools = createToolRegistry();
   const artifactKinds = createArtifactKindRegistry();
-  // Roles the user wrote in <home>/roles/<id>/role.json, read once: a new one needs a restart.
+  // Roles in <home>/roles/<id>/role.json. Ones made in Settings join the live registry; hand-written ones need a restart.
   const builtIn = createRoleRegistry();
   const custom = await loadCustomRoles(config.home, { builtIn: builtIn.has, tool: tools.has, artifactKind: artifactKinds.has });
   const roles = createRoleRegistry([...builtInRoles, ...custom]);
@@ -72,6 +72,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     // The key goes to the SDK's client and nowhere else. Without one, the picker runs on the machine's Claude Code login.
     rolePicker: rolePicker ?? createClaudeRolePicker({ model: config.models.rolePicker, apiKey: process.env.ANTHROPIC_API_KEY }),
     rolePrompts: createFsRolePrompts(config.home),
+    customRoles: createFsCustomRoles(config.home),
     strategies: createFsStrategies(config.home),
     git: git ?? createExecaGit(),
     dependencies: createLockfileDependencies(),
