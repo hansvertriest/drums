@@ -1,4 +1,5 @@
 import { createRegistry, type Registry } from '../registry/registry.js';
+import { architectRole } from './architect.js';
 import { coderRole } from './coder.js';
 import { designerRole } from './designer.js';
 import { orchestratorRole } from './orchestrator.js';
@@ -9,7 +10,7 @@ import { scoperRole } from './scoper.js';
 import { standardShared } from './shared.js';
 
 /** Add a role: one new file in this folder, one line here. */
-export const roles: readonly RoleDefinition[] = [scoperRole, researcherRole, designerRole, coderRole, reviewerRole, orchestratorRole];
+export const roles: readonly RoleDefinition[] = [scoperRole, researcherRole, designerRole, architectRole, coderRole, reviewerRole, orchestratorRole];
 
 /**
  * Built-in roles are fixed; custom ones (from `<home>/roles/<id>/role.json`) come and go while drums runs,

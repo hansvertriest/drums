@@ -31,6 +31,14 @@ export const AgentClosedEvent = z.object({
 });
 export type AgentClosedEvent = z.infer<typeof AgentClosedEvent>;
 
+/** A finished task's agent, open again for follow-up questions: it resumes its session with the next message. */
+export const AgentReopenedEvent = z.object({
+  type: z.literal('agent.reopened'),
+  workspace: WorkspaceId,
+  agent: Agent,
+});
+export type AgentReopenedEvent = z.infer<typeof AgentReopenedEvent>;
+
 export const AgentStepEvent = z.object({
   type: z.literal('agent.step'),
   workspace: WorkspaceId,
@@ -129,6 +137,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   AgentAddedEvent,
   AgentStatusEvent,
   AgentClosedEvent,
+  AgentReopenedEvent,
   AgentStepEvent,
   AgentTurnEvent,
   TaskChangedEvent,

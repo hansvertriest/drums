@@ -60,7 +60,7 @@ describe('main', () => {
     const response = await get('/api/health');
     expect(response.status).toBe(200);
     const body = HealthResponse.parse(await response.json());
-    expect(body.roles).toEqual(['scoper', 'researcher', 'designer', 'coder', 'reviewer', 'orchestrator']);
+    expect(body.roles).toEqual(['scoper', 'researcher', 'designer', 'architect', 'coder', 'reviewer', 'orchestrator']);
     expect(body.artifactKinds).toEqual(['html', 'branch-map']);
     expect(body.tools).toContain('artifact_update');
   });
@@ -235,11 +235,11 @@ describe('the API from request to agent and back', () => {
     const sent = await send('POST', `/api/workspaces/${ws}/send`, {});
     expect(sent.status).toBe(200);
     expect(await sent.json()).toEqual({ recipients: [agent], held: [agent] });
-    const message = await send('POST', `/api/workspaces/${ws}/agents/${agent}/messages`, { text: 'hi' });
+    const message = await send('POST', `/api/workspaces/${ws}/agents/${agent}/messages`, { text: 'cancelled-note' });
     expect(message.status).toBe(202);
     expect(await message.json()).toEqual({ held: true });
     const { held } = WorkspaceState.parse(await (await get(`/api/workspaces/${ws}`)).json());
-    expect(held).toMatchObject([{ agent, kind: 'feedback' }, { agent, kind: 'message', text: 'hi' }]);
+    expect(held).toMatchObject([{ agent, kind: 'feedback' }, { agent, kind: 'message', text: 'cancelled-note' }]);
 
     expect((await get(`/api/workspaces/${ws}/held/${held[1]!.id}`, { method: 'DELETE' })).status).toBe(204);
     expect((await get(`/api/workspaces/${ws}/held/${held[1]!.id}`, { method: 'DELETE' })).status).toBe(404);
@@ -247,7 +247,7 @@ describe('the API from request to agent and back', () => {
     session.emit({ type: 'turn.ended', outcome: 'error', error: 'aborted' });
     await settle();
     expect(session.received.at(-1)).toContain('<drums-feedback artifact="a1"');
-    expect(session.received.join('\n')).not.toContain('hi');
+    expect(session.received.join('\n')).not.toContain('cancelled-note');
     expect(WorkspaceState.parse(await (await get(`/api/workspaces/${ws}`)).json()).held).toEqual([]);
   });
 

@@ -15,7 +15,7 @@ export interface EndedTurn {
 
 /** What checks may call. Services only, as with tools. */
 export interface TurnCheckServices {
-  code: Pick<CodeService, 'uncommitted'>;
+  code: Pick<CodeService, 'uncommitted' | 'modelChecks'>;
   /** Whether an agent working on a task still owes a report: it neither reported back nor waits on an answer. */
   tasks: { owesReport(workspace: WorkspaceId, agent: AgentId): boolean };
 }
@@ -28,8 +28,8 @@ export interface TurnCheck {
   id: string;
   /** One or two short sentences to the agent. */
   nudge: string;
-  /** Whether the turn left something undone. */
-  detect(turn: EndedTurn, services: TurnCheckServices): Promise<boolean>;
+  /** Whether the turn left something undone. Lines it returns go under the nudge, saying what exactly. */
+  detect(turn: EndedTurn, services: TurnCheckServices): Promise<boolean | { lines: string[] }>;
   /** What drums does itself if `detect` still holds after the nudge's turn. Without it, the nudge is all there is. */
   whenIgnored?(turn: EndedTurn, services: TurnCheckServices): Promise<void>;
 }

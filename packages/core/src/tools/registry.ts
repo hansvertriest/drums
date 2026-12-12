@@ -11,6 +11,7 @@ import { feedTool } from './feed.js';
 import { finishJobTool } from './finish-job.js';
 import { handoverTool } from './handover.js';
 import { impactTool } from './impact.js';
+import { modelElementTool } from './model-element.js';
 import { postTool } from './post.js';
 import { applyChangesTool } from './apply-changes.js';
 import { proposeChangeTool } from './propose-change.js';
@@ -32,6 +33,7 @@ export const tools: readonly ToolDefinition[] = [
   handoverTool,
   feedTool,
   impactTool,
+  modelElementTool,
   delegateTool,
   reportBackTool,
   answerTaskTool,

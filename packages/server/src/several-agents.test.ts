@@ -145,6 +145,31 @@ describe('Send over HTTP', () => {
   });
 });
 
+describe('Reopen over HTTP', () => {
+  it('opens a finished task agent again, and refuses it once it is open', async () => {
+    const created = WorkspaceState.parse(await (await send('POST', '/api/workspaces', { goal: 'Goal', mode: 'orchestrated' })).json());
+    const ws = created.workspace.id;
+    const orchestrator = created.workspace.agents[0]!;
+    await endTurns(ws, [fake.sessions.at(-1)!]);
+    // Autonomy 3, so the delegation needs no approved plan.
+    expect((await send('PATCH', `/api/workspaces/${ws}`, { autonomy: 3 })).status).toBe(200);
+    await tool(fake.sessions.at(-1)!, 'delegate', { role: 'reviewer', title: 'Review it', instruction: 'Check it' });
+    await until(async () => (await stateOf(ws)).workspace.agents.length === 2);
+    const reviewer = (await stateOf(ws)).workspace.agents[1]!;
+    const session = fake.sessions.at(-1)!;
+    await tool(session, 'report_back', { summary: 'Looks good.' });
+    session.emit({ type: 'turn.ended', outcome: 'success' });
+    await until(async () => (await stateOf(ws)).workspace.agents.find((a) => a.id === reviewer.id)?.closed === true);
+
+    const path = `/api/workspaces/${ws}/agents/${reviewer.id}/reopen`;
+    const reopened = await send('POST', path, {});
+    expect(reopened.status).toBe(200);
+    expect(Agent.parse(await reopened.json())).toMatchObject({ id: reviewer.id, reopened: true, closed: false });
+    expect((await send('POST', path, {})).status).toBe(409);
+    expect((await send('POST', `/api/workspaces/${ws}/agents/${orchestrator.id}/reopen`, {})).status).toBe(409);
+  });
+});
+
 describe('simultaneous tool calls on the real file store', () => {
   it('allocates ids and places without loss or doubles, and only one update on a base wins', async () => {
     const { ws, sessions } = await workspaceWithTeam('Goal', ['Design the screen', 'Review the plan', 'Research the options']);

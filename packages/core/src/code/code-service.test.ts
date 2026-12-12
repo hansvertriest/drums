@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
+import type { CodeModel } from '../ports/code-model.js';
+import { workspaceOverview } from '../overview/overview.js';
+import { createRoleRegistry } from '../roles/registry.js';
+import { MODEL_BUILDING_RULES, MODEL_READING_RULES, modelLine } from './model.js';
 
 const repos = [
   { name: 'api', base: 'main' },
@@ -25,6 +29,7 @@ describe('attaching repos', () => {
     ]);
     expect(state.workspace.branch).toBe(`drums/${ws}`);
     expect(sessions[0]!.request.viewerUrl).toBe(`http://drums/map/${ws}/api/`);
+    expect(sessions.map((s) => s.request.design)).toEqual([`/workspaces/${ws}/designs/api.dyffle.design.json`, `/workspaces/${ws}/designs/web.dyffle.design.json`]);
   });
 
   it('starts a role that needs a repo, chosen by data, and shows the map, which has no versions of its own', async () => {
@@ -183,10 +188,185 @@ describe('impact through its tool', () => {
     const [api] = harness.code.state.sessions;
     api!.impact = async (target) => {
       asked.push(target);
-      return { status: 'found', markdown: 'hit' };
+      return { status: 'found', markdown: 'hit', symbols: [] };
     };
     await harness.backend.last().tool('impact', { target: 'api/src/a.ts' });
     expect(asked).toEqual(['src/a.ts']);
+  });
+});
+
+const MODEL = {
+  mechanisms: [
+    { kind: 'mechanic' as const, id: 'paging', responsibility: 'Cut lists into pages.', dependsOn: ['item'], home: 'src/p.ts#Pager', symbols: ['src/p.ts#Pager', 'src/p.ts#Pager.page'], files: ['src/p.ts'], implementations: [], uses: ['item'], undeclared: [], unused: [] },
+  ],
+  entities: [],
+  warnings: [],
+};
+
+describe('the model', () => {
+  it('puts a line per id and the rules in the overview of a tagged repo, and nothing for an untagged one', async () => {
+    const harness = createHarness();
+    const { ws } = await codeWorkspace(harness);
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    await harness.services.agents.add(ws, 'more');
+    const first = harness.backend.last().received[0]!;
+    expect(first).toMatch(/model of api\/.*\n {4}- mechanic paging: Cut lists into pages\. · dependsOn item/);
+    expect(first).toMatch(/working in the model:/);
+    expect(first).not.toMatch(/model of web/);
+    expect(await harness.services.code.modelAware(ws)).toEqual(['api']);
+  });
+
+  it('gives the orchestrator its own model rules, not the ones for building', async () => {
+    const harness = createHarness();
+    const { workspace } = await harness.services.workspaces.create({ goal: 'Add paging', mode: 'orchestrated', repos: repos.slice(0, 1) });
+    harness.code.state.models.set(`/workspaces/${workspace.id}/api`, MODEL);
+    const { services, store } = harness;
+    const view = await workspaceOverview({ store, artifacts: services.artifacts, posts: services.posts, roles: createRoleRegistry(), code: () => services.code }, workspace.id, workspace.agents[0]!.id);
+    expect(view).toMatch(/- mechanic paging/);
+    expect(view).toContain('Locate the goal in the model before you plan');
+    expect(view).not.toContain(MODEL_BUILDING_RULES[0]);
+  });
+
+  it('leaves the overview alone when nothing is tagged', async () => {
+    const { harness } = await codeWorkspace();
+    expect(harness.backend.last().received[0]).not.toMatch(/model of|working in the model/);
+  });
+
+  it('names the mechanism that owns each symbol impact mentions', async () => {
+    const { harness, ws } = await codeWorkspace(createHarness(), repos.slice(0, 1));
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    harness.code.state.impact = { status: 'found', markdown: '## impact', symbols: ['src/p.ts#Pager.page', 'src/q.ts#other'] };
+    const { text } = await harness.backend.last().tool('impact', {});
+    expect(text).toMatch(/\*\*Mechanisms\*\*/);
+    expect(text).toMatch(/- mechanic `paging`: `src\/p\.ts#Pager\.page`/);
+    expect(text).toMatch(/in no mechanism: 1 of them/);
+  });
+
+  it('model_element gives one id in full, from any repo when none is named', async () => {
+    const { harness, ws } = await codeWorkspace();
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    const { text, isError } = await harness.backend.last().tool('model_element', { id: 'paging' });
+    expect(isError).toBeUndefined();
+    expect(text).toMatch(/^## mechanic `paging` in api/);
+    expect(text).toMatch(/- responsibility: Cut lists into pages\./);
+  });
+
+  it('model_element says when an id is unknown, and lists the known ids', async () => {
+    const { harness, ws } = await codeWorkspace();
+    harness.code.state.models.set(`/workspaces/${ws}/api`, MODEL);
+    const missing = await harness.backend.last().tool('model_element', { id: 'paeging' });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toBe('No mechanic or entity "paeging". The known ids:\n- api: paging\n- web: (no model)');
+    const elsewhere = await harness.backend.last().tool('model_element', { repo: 'web', id: 'paging' });
+    expect(elsewhere.text).toMatch(/^No mechanic or entity "paging" in web\./);
+    const noRepo = await harness.backend.last().tool('model_element', { repo: 'nope', id: 'paging' });
+    expect(noRepo).toEqual({ text: 'No repo nope. The repos are: api, web.', isError: true });
+  });
+
+  it('model_element says when a design file does not read', async () => {
+    const { harness, ws } = await codeWorkspace();
+    harness.code.state.models.set(`/workspaces/${ws}/api`, { ...MODEL, designError: 'Unexpected end of JSON input' });
+    const { text } = await harness.backend.last().tool('model_element', { id: 'paging' });
+    expect(text).toMatch(/The design file can't be read.*\n- api: design unreadable: Unexpected end of JSON input$/);
+  });
+});
+
+const PLANNED_ONLY = {
+  mechanisms: [{ ...MODEL.mechanisms[0]!, symbols: [], files: [], uses: [], design: { status: 'planned' as const } }],
+  entities: [],
+  warnings: [],
+  design: { counts: { planned: 1, built: 0, differs: 0, untracked: 0 }, rules: [], openQuestions: [] },
+};
+
+async function agentOf(role: string, models: Record<string, CodeModel> = {}) {
+  const harness = createHarness();
+  const { ws } = await codeWorkspace(harness);
+  for (const [repo, model] of Object.entries(models)) harness.code.state.models.set(`/workspaces/${ws}/${repo}`, model);
+  harness.picker.answer = async () => [{ role, instruction: 'Go' }];
+  await harness.services.agents.add(ws, 'go');
+  return { ws, first: harness.backend.last().received[0]!, options: harness.backend.last().options };
+}
+
+describe('role rules in the model', () => {
+  it("adds the reader's role rules after the shared ones", async () => {
+    const coder = await agentOf('coder', { api: MODEL });
+    expect(coder.first).toMatch(/no more, no less\.\n {4}- Tag the pieces a commit builds/);
+    expect(coder.first).toMatch(/Never tag implementations/);
+    const reviewer = await agentOf('reviewer', { api: MODEL });
+    expect(reviewer.first).toMatch(/Flag every design element still planned or marked differs/);
+    expect(reviewer.first).not.toMatch(/Tag the pieces/);
+  });
+
+  it('gives them for a repo that only has a design, and not without a model or design', async () => {
+    expect((await agentOf('coder', { api: PLANNED_ONLY })).first).toMatch(/model of api\/[\s\S]*design: 1 planned[\s\S]*Tag the pieces a commit builds/);
+    expect((await agentOf('coder')).first).not.toMatch(/Tag the pieces/);
+  });
+});
+
+describe('reading and building rules (D3)', () => {
+  it('gives the Architect the reading rule but no building rules, and a Coder both', async () => {
+    const architect = await agentOf('architect', { api: MODEL });
+    expect(architect.first).toContain(MODEL_READING_RULES[0]);
+    for (const rule of MODEL_BUILDING_RULES) expect(architect.first).not.toContain(rule);
+    const coder = await agentOf('coder', { api: MODEL });
+    expect(coder.first).toContain(MODEL_READING_RULES[0]);
+    for (const rule of MODEL_BUILDING_RULES) expect(coder.first).toContain(rule);
+  });
+
+  it('names model_element in the model header only for a reader that has the tool', async () => {
+    const researcher = await agentOf('researcher', { api: MODEL });
+    expect(researcher.first).toContain('model of api/ (mechanics and entities):');
+    expect(researcher.first).not.toContain('model_element');
+    const coder = await agentOf('coder', { api: MODEL });
+    expect(coder.first).toContain('model of api/ (mechanics and entities; model_element gives one in full):');
+  });
+
+  it('shows one design-unreadable line for a repo with a broken design and no tags', async () => {
+    const { first } = await agentOf('coder', { api: { mechanisms: [], entities: [], warnings: [], designError: 'Unexpected end of JSON input' } });
+    expect(first).toMatch(/model of api\/ \(.*\):\n {4}- design unreadable: Unexpected end of JSON input\n/);
+    expect(first.match(/design unreadable/g)).toHaveLength(1);
+  });
+});
+
+describe('modelLine', () => {
+  const paging = MODEL.mechanisms[0]!;
+  it('says only planned and differs, never untracked or built', () => {
+    expect(modelLine({ ...paging, design: { status: 'planned' } })).toMatch(/ · planned, no code yet$/);
+    expect(modelLine({ ...paging, design: { status: 'differs' } })).toMatch(/ · differs from the design$/);
+    for (const status of ['untracked', 'built'] as const) {
+      const line = modelLine({ ...paging, design: { status } });
+      expect(line).toBe('mechanic paging: Cut lists into pages. · dependsOn item');
+      expect(line).not.toMatch(/untracked/);
+    }
+  });
+});
+
+describe('the designs section', () => {
+  it("lists each repo's design path for a role that writes designs, and for no other", async () => {
+    const { ws, first } = await agentOf('architect');
+    expect(first).toMatch(/designs \(write each repo's dyffle\.design\.json here, never in a worktree\):/);
+    expect(first).toContain(`- api/: /workspaces/${ws}/designs/api.dyffle.design.json`);
+    expect(first).toContain(`- web/: /workspaces/${ws}/designs/web.dyffle.design.json`);
+    expect((await agentOf('coder')).first).not.toMatch(/designs \(/);
+  });
+
+  it('tells the backend which session writes designs, so its edits keep to the designs folder (Q10)', async () => {
+    expect((await agentOf('architect')).options.writesDesigns).toBe(true);
+    expect((await agentOf('coder')).options.writesDesigns).toBeUndefined();
+  });
+});
+
+describe('the design files', () => {
+  it('lists the repos that have one, with when it was written, and removes them all', async () => {
+    const { harness, ws } = await codeWorkspace();
+    const path = `/workspaces/${ws}/designs/web.dyffle.design.json`;
+    expect(await harness.services.code.designs(ws)).toEqual([]);
+    const written = new Date('2026-01-02T00:00:00Z');
+    harness.code.state.designs.set(path, written);
+    expect(await harness.services.code.designs(ws)).toEqual([{ repo: 'web', path, writtenAt: written }]);
+    expect(await harness.services.code.removeDesigns(ws)).toEqual([{ repo: 'web', path, writtenAt: written }]);
+    expect(harness.code.state.designs.size).toBe(0);
+    expect(await harness.services.code.designs(ws)).toEqual([]);
   });
 });
 

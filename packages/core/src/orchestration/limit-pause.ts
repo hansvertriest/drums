@@ -52,11 +52,15 @@ export function createLimitPause({ tasks, runner, timers, clock, lifted }: Limit
   };
 
   async function resume(workspace: WorkspaceId, agent: AgentId) {
-    const delivery = await runner.deliver(workspace, agent, CARRY_ON);
-    if (delivery === 'busy') return retry(workspace, agent, BUSY_RETRY_MS);
-    if (delivery === 'failed') return retry(workspace, agent, RETRY_MS);
-    const task = await limitTask(workspace, agent);
-    if (task) await tasks.resume(workspace, task.id);
+    // A closed agent is never resumed: retrying it would hold the workspace forever.
+    const found = await runner.find(workspace, agent);
+    if (found && !found.closed) {
+      const delivery = await runner.deliver(workspace, agent, CARRY_ON);
+      if (delivery === 'busy') return retry(workspace, agent, BUSY_RETRY_MS);
+      if (delivery === 'failed') return retry(workspace, agent, RETRY_MS);
+      const task = await limitTask(workspace, agent);
+      if (task) await tasks.resume(workspace, task.id);
+    }
     const agents = paused.get(workspace);
     agents?.delete(agent);
     if (!agents || agents.size === 0) {

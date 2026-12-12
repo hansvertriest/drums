@@ -10,6 +10,7 @@ import { createLockfileDependencies } from './adapters/dependencies/lockfile.js'
 import { createExecaGit } from './adapters/git/git.js';
 import { createSystemClock } from './adapters/system/clock.js';
 import { createConfigProjects } from './adapters/system/config-projects.js';
+import { createFsDesignFiles } from './adapters/system/design-files.js';
 import { createUuidIds } from './adapters/system/ids.js';
 import { createSystemTimers } from './adapters/system/timers.js';
 import { createWhisper } from './adapters/whisper/whisper.js';
@@ -78,6 +79,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     dependencies: createLockfileDependencies(),
     projects: createConfigProjects(config.projects),
     codeReview: codeReview ?? createDyffleCodeReview({ baseCacheDir: config.baseCacheDir }),
+    designFiles: createFsDesignFiles(),
     viewerUrl: (workspace, repo) => `${origin}/map/${mapToken}/${workspace}/${repo}/`,
     firstRole: FIRST_ROLE,
     sessionGraceMs: config.sessionGraceMs,

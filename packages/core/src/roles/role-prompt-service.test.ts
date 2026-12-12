@@ -17,6 +17,7 @@ describe('role prompts', () => {
       ['scoper', 0],
       ['researcher', 0],
       ['designer', 0],
+      ['architect', 0],
       ['coder', 0],
       ['reviewer', 0],
       ['orchestrator', 0],

@@ -8,6 +8,8 @@ export interface StartOptions {
   baseRef: string;
   baseCacheDir: string;
   viewerUrl: string;
+  /** The design file drums keeps for this worktree; it may not exist. */
+  design: string;
 }
 
 /** What drums asks of the session; each method mirrors `LiveSession`'s. */
@@ -16,6 +18,11 @@ export type HostCall =
   | { method: 'tick'; args: [] }
   | { method: 'labels'; args: [] }
   | { method: 'index'; args: [number] }
+  /**
+   * The live index's `model`, `design` and `designLink` as JSON, so the whole index needn't cross over, with
+   * `designError` when the design file is not what the session runs: it doesn't read, or dyffle can't start with it.
+   */
+  | { method: 'model'; args: [] }
   | { method: 'views'; args: [] }
   | { method: 'source'; args: [string, string] }
   | { method: 'review'; args: [string] }

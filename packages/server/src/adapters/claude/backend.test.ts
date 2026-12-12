@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createClaudeBackend } from './backend.js';
 import { denyOtherTools } from './options.js';
-import { isWorkspaceEdit } from './permission-gate.js';
+import { isWorkspaceEdit, reopenedEditGuard } from './permission-gate.js';
 
 const tool: BoundTool = {
   id: 'post',
@@ -253,9 +253,9 @@ describe('a session with a shell and files', () => {
   const canUse = (options: Options) => options.canUseTool!;
   const callOptions = (extra: object = {}) => ({ signal: new AbortController().signal, toolUseID: 'tu-1', requestId: 'r', ...extra });
 
-  async function opened(mode: string, cwd = '/w') {
+  async function opened(mode: string, cwd = '/w', extra: Partial<AgentSessionOptions> = {}) {
     const query = openQuery(mode);
-    const agent = await createClaudeBackend({ model: 'm', runQuery: query.runQuery }).start({ ...coder, cwd });
+    const agent = await createClaudeBackend({ model: 'm', runQuery: query.runQuery }).start({ ...coder, cwd, ...extra });
     const events = agent.events[Symbol.asyncIterator]();
     expect((await events.next()).value).toMatchObject({ type: 'step', tool: 'permissions' });
     expect((await events.next()).value).toEqual({ type: 'session', sessionId: 's-1' });
@@ -312,6 +312,23 @@ describe('a session with a shell and files', () => {
     }
   });
 
+  it('without auto, a role that writes designs edits only the designs folder without asking', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'drums-gate-'));
+    try {
+      const { options, events, finish, agent } = await opened('default', dir, { writesDesigns: true });
+      const allow = canUse(options);
+      expect(await allow('Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') }, callOptions())).toMatchObject({ behavior: 'allow' });
+      const inWorktree = allow('Edit', { file_path: join(dir, 'api', 'a.ts') }, callOptions());
+      const request = (await events.next()).value as Extract<AgentEvent, { type: 'permission.requested' }>;
+      expect(request.tool).toBe('Edit');
+      await agent.respondPermission(request.id, 'deny');
+      expect(await inWorktree).toMatchObject({ behavior: 'deny' });
+      finish();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops waiting when the turn is cancelled, and on interrupt', async () => {
     const { options, events, agent, finish } = await opened('auto');
     const abort = new AbortController();
@@ -347,5 +364,65 @@ describe('isWorkspaceEdit', () => {
       rmSync(dir, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  it("lets the Architect write a design in the workspace's designs folder, without asking", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'drums-edit-')));
+    try {
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') })).toBe(true);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: 'designs/api.dyffle.design.json' })).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('lets a role that writes designs edit only in the designs folder without asking (Q10)', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'drums-edit-')));
+    const scope = { writesDesigns: true };
+    try {
+      mkdirSync(join(dir, 'api'));
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', 'api.dyffle.design.json') }, scope)).toBe(true);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: 'designs/api.dyffle.design.json' }, scope)).toBe(true);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: join(dir, 'api', 'src', 'a.ts') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'notes.md') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Write', { file_path: join(dir, 'designs', '..', 'api', 'a.ts') }, scope)).toBe(false);
+      expect(isWorkspaceEdit(dir, 'Edit', { file_path: join(dir, 'api', 'src', 'a.ts') })).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('reopenedEditGuard', () => {
+  const call = (tool_name: string) =>
+    ({ hook_event_name: 'PreToolUse', tool_name, tool_input: {}, tool_use_id: 'u1', session_id: 's', transcript_path: '', cwd: '/w' }) as Parameters<ReturnType<typeof reopenedEditGuard>>[0];
+  const run = (guard: ReturnType<typeof reopenedEditGuard>, tool: string) => guard(call(tool), 'u1', { signal: new AbortController().signal });
+
+  it('while a Coder task runs, denies file edits with the reason and asks the user for the shell', async () => {
+    const guard = reopenedEditGuard(async () => 'Task t3 is changing code.');
+    for (const tool of ['Edit', 'Write', 'NotebookEdit']) {
+      expect(await run(guard, tool)).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Task t3 is changing code.' } });
+    }
+    expect(await run(guard, 'Bash')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'Task t3 is changing code.' } });
+    expect(await run(guard, 'Read')).toEqual({});
+  });
+
+  it('lets everything through when nothing blocks, and asks only for edits and the shell', async () => {
+    const blocked = vi.fn(async () => undefined);
+    const guard = reopenedEditGuard(blocked);
+    expect(await run(guard, 'Edit')).toEqual({});
+    expect(await run(guard, 'Bash')).toEqual({});
+    expect(await run(guard, 'Grep')).toEqual({});
+    expect(blocked).toHaveBeenCalledTimes(2);
+  });
+
+  it('is a hook of a reopened session with a shell and files only', async () => {
+    const { backend, calls } = start([]);
+    const editsBlocked = async () => undefined;
+    await backend.start({ ...session, access: 'shell-and-files', editsBlocked });
+    await backend.start({ ...session, access: 'shell-and-files' });
+    expect(calls[0]!.options.hooks?.PreToolUse).toHaveLength(1);
+    expect(calls[1]!.options.hooks).toBeUndefined();
   });
 });

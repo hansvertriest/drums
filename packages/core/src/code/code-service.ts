@@ -1,11 +1,14 @@
 import type { MapState, ProjectList, Workspace, WorkspaceId, WorkspaceRepo } from '@drums/protocol';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { BranchChanges, Git } from '../ports/git.js';
+import type { CodeModel, ModelCheck } from '../ports/code-model.js';
 import type { CodeReview, ImpactResult, MapSource, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
+import type { DesignFiles } from '../ports/design-files.js';
 import type { Projects } from '../ports/projects.js';
 import type { WorkspaceStore } from '../ports/store.js';
-import { findRepo } from './code-sessions.js';
+import { DESIGNS_FOLDER, findRepo } from './code-sessions.js';
+import { EMPTY_MODEL, isModelAware, ownersMarkdown } from './model.js';
 import type { KeptSessions } from './session-keeper.js';
 
 export interface PendingCode extends PendingReview {
@@ -26,7 +29,20 @@ export interface CodeService {
   ): Promise<{ repos: WorkspaceRepo[]; failedInstalls: Array<{ repo: string; error: string }> }>;
   /** Starts the sessions now, so the map is ready when it is opened. Those that can't run try again on demand. */
   openAll(workspace: WorkspaceId): Promise<void>;
+  /** With the mechanism that owns each symbol it names, in a model-aware repo. */
   impact(workspace: WorkspaceId, target?: string): Promise<{ found: boolean; text: string }>;
+  /** Each repo's structural model; empty for a repo with no tags, or whose session can't run. */
+  models(workspace: WorkspaceId): Promise<Array<{ repo: string; model: CodeModel }>>;
+  /** The repos whose code tags at least one mechanic or entity (D2): the work there is model-aware. */
+  modelAware(workspace: WorkspaceId): Promise<string[]>;
+  /** Where the repo's design file goes: in the workspace folder, never in the worktree (spec §7). */
+  design(workspace: WorkspaceId, repo: string): string;
+  /** The repos that have a design file now, with when it was last written. Reads no model, so it is cheap. */
+  designs(workspace: WorkspaceId): Promise<KeptDesign[]>;
+  /** Removes every repo's design file (Q11): each session restarts without it, and the tags are the model from then on. */
+  removeDesigns(workspace: WorkspaceId): Promise<KeptDesign[]>;
+  /** `dyffle model check` per repo whose check found something; a repo whose session can't run is left out. */
+  modelChecks(workspace: WorkspaceId): Promise<Array<{ repo: string; check: ModelCheck }>>;
   /** Whether any repo's worktree has uncommitted changes. Needs no running session. */
   uncommitted(workspace: WorkspaceId): Promise<boolean>;
   mapState(workspace: WorkspaceId): Promise<MapState>;
@@ -41,6 +57,13 @@ export interface CodeService {
   markDelivered(workspace: WorkspaceId, repo: string, marks: readonly string[]): Promise<void>;
 }
 
+/** A design file drums keeps for a repo (spec §7). */
+export interface KeptDesign {
+  repo: string;
+  path: string;
+  writtenAt: Date;
+}
+
 export interface CodeServiceDeps {
   store: WorkspaceStore;
   git: Git;
@@ -48,13 +71,14 @@ export interface CodeServiceDeps {
   projects: Projects;
   codeReview: CodeReview;
   sessions: KeptSessions;
+  designFiles: DesignFiles;
 }
 
 const NONE: BranchChanges = { files: 0, additions: 0, deletions: 0 };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function createCodeService(deps: CodeServiceDeps): CodeService {
-  const { store, git, dependencies, projects, codeReview, sessions } = deps;
+  const { store, git, dependencies, projects, codeReview, sessions, designFiles } = deps;
 
   const load = async (id: WorkspaceId) => {
     const workspace = await store.getWorkspace(id);
@@ -83,6 +107,31 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
     return `Nothing matches "${target}". ${reasons.join(' ')}\nTry a Class.method, Class or function name, or a file path relative to its repo. A symbol in a file dyffle doesn't index can't be found; read the file instead. With no target you get a summary of the branch.`;
   };
 
+  const designs: CodeService['designs'] = async (id) => {
+    const { repos } = await load(id);
+    const kept = await Promise.all(
+      repos.map(async ({ name }) => {
+        const path = sessions.design(id, name);
+        const writtenAt = await designFiles.writtenAt(path);
+        return writtenAt ? [{ repo: name, path, writtenAt }] : [];
+      }),
+    );
+    return kept.flat();
+  };
+
+  const models: CodeService['models'] = async (id) => {
+    const { repos } = await load(id);
+    return Promise.all(
+      repos.map(async (repo) => ({
+        repo: repo.name,
+        model: await sessions
+          .session(id, repo)
+          .then((session) => session.model())
+          .catch(() => EMPTY_MODEL),
+      })),
+    );
+  };
+
   return {
     async projects() {
       const listed = await Promise.all(
@@ -98,6 +147,7 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       const known = projects.list();
       const names = new Set(requested.map((repo) => repo.name));
       if (names.size !== requested.length) throw new InvalidError('A repo can only be attached once.');
+      if (names.has(DESIGNS_FOLDER)) throw new InvalidError(`A repo can't be named ${DESIGNS_FOLDER}: the workspace keeps its designs in that folder.`);
       const wanted = requested.map(({ name, base }) => {
         const project = known.find((candidate) => candidate.name === name);
         if (!project) throw new InvalidError(`There is no project called ${name}.`);
@@ -141,7 +191,10 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
           const local = target?.startsWith(prefix) ? target.slice(prefix.length) : target;
           try {
             const session = await sessions.session(id, repo);
-            return { repo: repo.name, result: await session.impact(local) };
+            const result = await session.impact(local);
+            if (result.status === 'not-found' || result.symbols.length === 0) return { repo: repo.name, result };
+            const mechanisms = ownersMarkdown(await session.model().catch(() => EMPTY_MODEL), result.symbols);
+            return { repo: repo.name, result: mechanisms ? { ...result, markdown: `${result.markdown}\n\n${mechanisms}` } : result };
           } catch (error) {
             return { repo: repo.name, result: { status: 'not-found', message: message(error) } satisfies ImpactResult as ImpactResult };
           }
@@ -154,6 +207,30 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       }
       if (repos.length === 1) return { found: true, text: hits[0]!.markdown };
       return { found: true, text: hits.map(({ repo, markdown }) => `# ${repo}\n\n${markdown}`).join('\n\n') };
+    },
+    models,
+    design: (id, repo) => sessions.design(id, repo),
+    designs,
+    async removeDesigns(id) {
+      const kept = await designs(id);
+      await Promise.all(kept.map(({ path }) => designFiles.remove(path)));
+      return kept;
+    },
+    async modelChecks(id) {
+      const { repos } = await load(id);
+      const checks = await Promise.all(
+        repos.map(async (repo) => ({
+          repo: repo.name,
+          check: await sessions
+            .session(id, repo)
+            .then((session) => session.modelCheck())
+            .catch(() => undefined),
+        })),
+      );
+      return checks.flatMap(({ repo, check }) => (check && check.problems.length > 0 ? [{ repo, check }] : []));
+    },
+    async modelAware(id) {
+      return (await models(id)).filter(({ model }) => isModelAware(model)).map(({ repo }) => repo);
     },
     async mapState(id) {
       const { repos, branch } = await load(id);

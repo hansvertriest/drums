@@ -80,6 +80,8 @@ export const api = {
   imageUrl: (ws: string, name: string) => `${workspacePath(ws)}/images/${encodeURIComponent(name)}`,
   stop: (ws: string, agent: string) =>
     request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/stop`, undefined, { method: 'POST' }),
+  reopenAgent: (ws: string, agent: string) =>
+    request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/reopen`, Agent, { method: 'POST' }),
   closeAgent: (ws: string, agent: string) =>
     request<void>(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/close`, undefined, { method: 'POST' }),
   archive: (ws: string) => request<void>(`${workspacePath(ws)}/archive`, undefined, { method: 'POST' }),

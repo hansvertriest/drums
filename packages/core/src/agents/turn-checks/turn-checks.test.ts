@@ -84,6 +84,43 @@ describe('changes left uncommitted', () => {
   });
 });
 
+describe('errors in the model check', () => {
+  const problem = (severity: 'error' | 'warning', type: string, message: string) => ({ severity, type, id: 'paging', message });
+  const MODEL_NUDGE = /The model check found errors/;
+
+  it('nudges with the error lines, and leaves warnings out', async () => {
+    const { session, code, ws, status } = await setup();
+    code.state.checks.set(`/workspaces/${ws}/api`, {
+      errors: 1,
+      warnings: 1,
+      problems: [problem('error', 'conflict', 'paging has two homes: src/a.ts#A and src/b.ts#B'), problem('warning', 'unknown-id', 'paging-cache is tagged nowhere')],
+    });
+    await endTurn(session);
+    const nudge = session.received.at(-1)!;
+    expect(nudge).toMatch(MODEL_NUDGE);
+    expect(nudge).toMatch(/\n- api: conflict: paging has two homes: src\/a\.ts#A and src\/b\.ts#B\n/);
+    expect(nudge).not.toMatch(/unknown-id/);
+    expect(await status()).toBe('running');
+  });
+
+  it('never nudges for warnings alone', async () => {
+    const { session, code, ws, status } = await setup();
+    code.state.checks.set(`/workspaces/${ws}/api`, { errors: 0, warnings: 1, problems: [problem('warning', 'planned-dependency', 'reporting is planned')] });
+    await endTurn(session);
+    expect(session.received).toHaveLength(1);
+    expect(await status()).toBe('review');
+  });
+
+  it('nudges once and does not block: still there after the nudge, the turn ends anyway', async () => {
+    const { session, code, ws, status } = await setup();
+    code.state.checks.set(`/workspaces/${ws}/api`, { errors: 1, warnings: 0, problems: [problem('error', 'several-ids', 'two ids on src/a.ts#A')] });
+    await endTurn(session);
+    await endTurn(session);
+    expect(session.received.filter((text) => MODEL_NUDGE.test(text))).toHaveLength(1);
+    expect(await status()).toBe('review');
+  });
+});
+
 describe('an artifact file written without artifact_update', () => {
   const write = (session: FakeSession, path: string) => session.emit({ type: 'step', tool: 'Write', summary: path, writes: [path] });
 

@@ -1,5 +1,7 @@
+import type { CodeModel, ModelCheck } from '../ports/code-model.js';
 import type { CodeReview, CodeReviewEventType, CodeReviewSession, ImpactResult, OpenSessionRequest, PendingReview } from '../ports/code-review.js';
 import type { Dependencies } from '../ports/dependencies.js';
+import type { DesignFiles } from '../ports/design-files.js';
 import type { BranchChanges, Git, WorktreeRequest } from '../ports/git.js';
 import type { Project, Projects } from '../ports/projects.js';
 
@@ -21,8 +23,14 @@ export function createFakeCode() {
     changes: new Map<string, BranchChanges>(),
     /** Worktrees with uncommitted changes: add one to act as an edit, delete it to act as a commit. */
     uncommitted: new Set<string>(),
-    impact: { status: 'found', markdown: '## impact' } as ImpactResult,
+    impact: { status: 'found', markdown: '## impact', symbols: [] } as ImpactResult,
+    /** Per worktree; a worktree without one has nothing tagged. */
+    models: new Map<string, CodeModel>(),
+    /** Per worktree; a worktree without one has no problems. */
+    checks: new Map<string, ModelCheck>(),
     pending: new Map<string, PendingReview>(),
+    /** Design files by path, with when they were written: set one to act as the Architect writing it. */
+    designs: new Map<string, Date>(),
     failAdd: undefined as string | undefined,
     failOpen: undefined as string | undefined,
     failInstall: undefined as string | undefined,
@@ -49,6 +57,11 @@ export function createFakeCode() {
 
   const projects: Projects = { list: () => state.projectList };
 
+  const designFiles: DesignFiles = {
+    writtenAt: async (path) => state.designs.get(path),
+    remove: async (path) => void state.designs.delete(path),
+  };
+
   const codeReview: CodeReview = {
     async open(request) {
       if (state.failOpen && request.worktree.endsWith(state.failOpen)) throw new Error('missing object');
@@ -70,6 +83,8 @@ export function createFakeCode() {
           return () => listeners.delete(listener);
         },
         impact: async () => state.impact,
+        model: async () => state.models.get(request.worktree) ?? { mechanisms: [], entities: [], warnings: [] },
+        modelCheck: async () => state.checks.get(request.worktree) ?? { errors: 0, warnings: 0, problems: [] },
         async stop() {
           session.stopped = true;
         },
@@ -88,5 +103,5 @@ export function createFakeCode() {
     },
   };
 
-  return { ...state, state, git, dependencies, projects, codeReview };
+  return { ...state, state, git, dependencies, projects, codeReview, designFiles };
 }

@@ -1,11 +1,14 @@
 import type { Agent, AgentId, Artifact, WorkspaceId } from '@drums/protocol';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import type { CodeService } from '../code/code-service.js';
+import { designCounts, isModelAware, modelElements, modelLine, MODEL_BUILDING_RULES, MODEL_READING_RULES } from '../code/model.js';
+import type { CodeModel } from '../ports/code-model.js';
 import { NotFoundError } from '../errors.js';
 import type { WorkspaceStore } from '../ports/store.js';
 import type { PostService } from '../posts/post-service.js';
 import type { FeedEntry } from '../posts/feed.js';
 import type { RoleRegistry } from '../roles/registry.js';
+import type { RoleDefinition } from '../roles/role-definition.js';
 import { escapeXml } from '../text/escape-xml.js';
 
 const RECENT_POSTS = 5;
@@ -23,15 +26,41 @@ export interface OverviewData {
   artifacts: Artifact[];
   posts: FeedEntry[];
   /** On code: the branch and how far it got. */
-  code?: { branch: string; repos: Array<{ name: string; base: string; files: number; additions: number; deletions: number }> };
+  code?: { branch: string; repos: Array<{ name: string; base: string; files: number; additions: number; deletions: number; model?: CodeModel }> };
+  /** The rules under "working in the model": the reading rule, the building ones for a role that writes code, then the reader's role rules. */
+  modelRules?: readonly string[];
+  /** Whether the reader has `model_element`: only then does the model section point to it. */
+  modelElementTool?: boolean;
+  /** For a reader that writes designs: where each repo's design goes. */
+  designs?: Array<{ repo: string; path: string }>;
 }
 
 const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
-const section = (title: string, lines: string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
+const section = (title: string, lines: readonly string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
+
+/**
+ * Q8 and D3: a line per id of each repo that is model-aware or has a design (or one that does not read), then the rules once.
+ * Nothing for a repo with neither.
+ */
+function modelSections(repos: ReadonlyArray<{ name: string; model?: CodeModel }>, rules: readonly string[], modelElementTool: boolean): string[] {
+  const aware = repos.flatMap(({ name, model }) => (model && (isModelAware(model) || model.design || model.designError !== undefined) ? [{ name, model }] : []));
+  if (aware.length === 0) return [];
+  const pointer = modelElementTool ? '; model_element gives one in full' : '';
+  return [
+    ...aware.flatMap(({ name, model }) =>
+      section(`model of ${escapeXml(name)}/ (mechanics and entities${pointer})`, [
+        ...(model.designError !== undefined ? [`design unreadable: ${escapeXml(model.designError)}`] : []),
+        ...modelElements(model).map((element) => escapeXml(modelLine(element))),
+        ...(model.design ? [designCounts(model.design)] : []),
+      ]),
+    ),
+    ...section('working in the model', rules),
+  ];
+}
 
 /** Spec §4.2: pointers, not content. Agents fetch the detail with their tools. Everything here was typed by someone else. */
-export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code }: OverviewData): string {
+export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'handover', artifacts, posts, code, modelRules = MODEL_READING_RULES, modelElementTool = false, designs = [] }: OverviewData): string {
   const nameOf = (id: AgentId) => escapeXml(agents.find((agent) => agent.id === id)?.name ?? id);
   const others = agents.filter((agent) => agent.id !== reader?.id && !agent.closed);
   return [
@@ -44,6 +73,11 @@ export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'h
       (code?.repos ?? []).map(
         ({ name, base, files, additions, deletions }) => `${escapeXml(name)}/, from ${escapeXml(base)}: ${files} files changed, +${additions} -${deletions}`,
       ),
+    ),
+    ...modelSections(code?.repos ?? [], modelRules, modelElementTool),
+    ...section(
+      'designs (write each repo\'s dyffle.design.json here, never in a worktree)',
+      designs.map(({ repo, path }) => `${escapeXml(repo)}/: ${escapeXml(path)}`),
     ),
     ...section('other agents', others.map((agent) => `${escapeXml(agent.name)} (${escapeXml(agent.role)}), ${agent.status}`)),
     ...section(rolesFor === 'delegate' ? 'roles you can delegate to' : 'roles you can hand over to', roles.map(({ id, summary }) => `${escapeXml(id)}: ${escapeXml(summary)}`)),
@@ -65,12 +99,21 @@ export function formatOverview({ goal, reader, agents, roles = [], rolesFor = 'h
   ].join('\n');
 }
 
+/**
+ * D3: every role reads the model first; a role that writes code (`needsRepo`) also gets the building rules;
+ * its own rules follow. An orchestrating role builds nothing, so only its own.
+ */
+export function modelRulesFor(role?: Pick<RoleDefinition, 'orchestrates' | 'needsRepo' | 'modelRules'>): readonly string[] {
+  if (role?.orchestrates) return role.modelRules ?? [];
+  return [...MODEL_READING_RULES, ...(role?.needsRepo ? MODEL_BUILDING_RULES : []), ...(role?.modelRules ?? [])];
+}
+
 export interface OverviewDeps {
   store: Pick<WorkspaceStore, 'getWorkspace'>;
   artifacts: ArtifactService;
   posts: PostService;
   roles: Pick<RoleRegistry, 'list' | 'get'>;
-  code(): Pick<CodeService, 'mapState'>;
+  code(): Pick<CodeService, 'mapState' | 'models' | 'design'>;
 }
 
 /** The overview as it stands now, for the agent `reader`, or for the role picker if there is no agent yet. */
@@ -79,18 +122,24 @@ export async function workspaceOverview({ store, artifacts, posts, roles, code }
   if (!workspace) throw new NotFoundError(`No workspace ${id}.`);
   const [artifactViews, feed] = await Promise.all([artifacts.list(id), posts.feed(id, reader ?? '')]);
   const self = workspace.agents.find((agent) => agent.id === reader);
-  const map = workspace.branch ? await code().mapState(id) : undefined;
+  const [map, models] = workspace.branch ? await Promise.all([code().mapState(id), code().models(id)]) : [];
+  const modelOf = (repo: string) => models?.find((entry) => entry.repo === repo)?.model;
   const usable = roles.list().filter((role) => !role.orchestrates && (!role.needsRepo || workspace.repos.length > 0));
   // In an orchestrated workspace only the orchestrator passes work on, by delegating; its sub-agents report back instead.
   const orchestrated = workspace.mode === 'orchestrated';
   const delegates = orchestrated && self !== undefined && roles.get(self.role).orchestrates === true;
   const readerRoles = orchestrated && !delegates ? {} : { roles: usable, rolesFor: delegates ? ('delegate' as const) : ('handover' as const) };
+  const role = self ? roles.get(self.role) : undefined;
+  const designs = role?.writesDesigns && map ? map.repos.map(({ name }) => ({ repo: name, path: code().design(id, name) })) : [];
   return formatOverview({
     goal: workspace.goal,
     ...(self ? { reader: self, ...readerRoles } : {}),
+    modelRules: modelRulesFor(role),
+    modelElementTool: role?.tools.includes('model_element') ?? false,
+    designs,
     agents: workspace.agents,
     artifacts: artifactViews.filter((artifact) => !artifact.archived),
     posts: feed.posts.slice(-RECENT_POSTS),
-    ...(workspace.branch && map ? { code: { branch: workspace.branch, repos: map.repos } } : {}),
+    ...(workspace.branch && map ? { code: { branch: workspace.branch, repos: map.repos.map((repo) => ({ ...repo, model: modelOf(repo.name) })) } } : {}),
   });
 }

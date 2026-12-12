@@ -9,11 +9,14 @@ export interface PickRoleDeps {
   fallback: RoleId;
 }
 
-/** From the registry's summaries, so a new role is picked up by itself. A role that needs a repo only with repos attached; never the orchestrator. */
+/**
+ * From the registry's summaries, so a new role is picked up by itself. A role that needs a repo, or writes designs
+ * of a repo's model, only with repos attached; never the orchestrator.
+ */
 const candidatesFor = (roles: RoleRegistry, hasRepos: boolean): RoleCandidate[] =>
   roles
     .list()
-    .filter((role) => !role.orchestrates && (hasRepos || !role.needsRepo))
+    .filter((role) => !role.orchestrates && (hasRepos || (!role.needsRepo && !role.writesDesigns)))
     .map(({ id, summary }) => ({ id, summary }));
 
 /** Only candidates, one agent per role, and an instruction to work from whatever the model wrote. */

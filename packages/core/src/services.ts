@@ -3,6 +3,7 @@ import type { TurnCheckRegistry } from './agents/turn-checks/registry.js';
 import { createArtifactService, type ArtifactService } from './artifacts/artifact-service.js';
 import type { ArtifactKindRegistry } from './artifacts/registry.js';
 import { createCodeService, type CodeService } from './code/code-service.js';
+import { EMPTY_MODEL, unbuiltIds } from './code/model.js';
 import { createCodeSessions } from './code/code-sessions.js';
 import { createSessionKeeper } from './code/session-keeper.js';
 import type { EventBus } from './events/event-bus.js';
@@ -12,6 +13,7 @@ import type { Clock } from './ports/clock.js';
 import type { Timers } from './ports/timers.js';
 import type { CodeReview } from './ports/code-review.js';
 import type { Dependencies } from './ports/dependencies.js';
+import type { DesignFiles } from './ports/design-files.js';
 import type { Git } from './ports/git.js';
 import type { Ids } from './ports/ids.js';
 import type { Projects } from './ports/projects.js';
@@ -62,6 +64,8 @@ export interface ServiceDeps {
   dependencies: Dependencies;
   projects: Projects;
   codeReview: CodeReview;
+  /** The design files drums keeps next to each worktree: when they were written, and removing them after the build. */
+  designFiles: DesignFiles;
   /** Where the map's frame of a repo is served. */
   viewerUrl(workspace: string, repo: string): string;
   /** The role drums falls back on when the picker returns nothing usable. */
@@ -138,7 +142,13 @@ export function createServices(deps: ServiceDeps): Services {
     const version = await strategies.version(pinned.id, pinned.version).catch(() => undefined);
     return version && { id: pinned.id, version: version.version, name: version.name, playbook: version.playbook, settings: version.settings };
   };
-  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES, strategyOf, maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL });
+  const guards = createGuards({ workspaces: store, runner, roles, metrics: tracking.metrics, maxRetries: deps.maxRetries ?? DEFAULT_MAX_RETRIES, strategyOf,
+    maxParallel: deps.maxParallel ?? DEFAULT_MAX_PARALLEL,
+    designWrittenAt: async (workspace) => {
+      const times = (await code.designs(workspace)).map(({ writtenAt }) => writtenAt.getTime());
+      return times.length > 0 ? new Date(Math.max(...times)) : undefined;
+    },
+  });
   const orchestrator = createOrchestrator({
     tasks,
     runner,
@@ -157,9 +167,28 @@ export function createServices(deps: ServiceDeps): Services {
     retrospective: (workspace) => tracking.retrospective(workspace),
     markFinished: async (workspace) => void (await store.updateWorkspace(workspace, (w) => ({ ...w, finishedAt: clock.now().toISOString() }))),
     rolloverTokens: deps.rolloverTokens ?? DEFAULT_ROLLOVER_TOKENS,
+    designs: {
+      async pending(workspace) {
+        const kept = await code.designs(workspace);
+        if (kept.length === 0) return [];
+        const models = await code.models(workspace);
+        return kept.map(({ repo, path }) => {
+          const model = models.find((entry) => entry.repo === repo)?.model ?? EMPTY_MODEL;
+          return { repo, path, ...unbuiltIds(model), ...(model.designError !== undefined ? { error: model.designError } : {}) };
+        });
+      },
+      async questions(workspace) {
+        const found = await store.getWorkspace(workspace);
+        const writers = new Set((found?.agents ?? []).filter((agent) => roles.has(agent.role) && roles.get(agent.role).writesDesigns).map((agent) => agent.id));
+        if (writers.size === 0) return undefined;
+        const asked = (await artifacts.list(workspace)).filter((artifact) => !artifact.archived && writers.has(artifact.versions[0]?.by ?? ''));
+        return asked.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.title;
+      },
+      remove: async (workspace) => void (await code.removeDesigns(workspace)),
+    },
   });
   const sessions = createSessionKeeper(createCodeSessions({ codeReview, store, events, viewerUrl }), { store, events, clock, graceMs: sessionGraceMs });
-  const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions });
+  const code = createCodeService({ store, git, dependencies, projects, codeReview, sessions, designFiles: deps.designFiles });
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
   const workspaces = createWorkspaceService({
     strategies: {

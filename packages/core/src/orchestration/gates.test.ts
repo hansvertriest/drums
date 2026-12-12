@@ -2,6 +2,8 @@ import type { Autonomy, Budget } from '@drums/protocol';
 import { describe, expect, it } from 'vitest';
 import type { FakeSession } from '../testing/fake-backend.js';
 import { createHarness, settle } from '../testing/harness.js';
+import { DESIGN_AFTER_PLAN, DESIGN_FIRST } from './guard-service.js';
+import { planText } from './task-messages.js';
 
 const setup = async (autonomy: Autonomy, budget?: Budget) => {
   const harness = createHarness();
@@ -65,6 +67,148 @@ describe('autonomy 2', () => {
     await delegate('coder', 'Fix');
     await settle();
     expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+  });
+});
+
+const PLANNED_MODEL = {
+  mechanisms: [
+    { kind: 'mechanic' as const, id: 'paging', responsibility: 'Cut lists into pages.', dependsOn: [], symbols: [], files: [], implementations: [], uses: [], undeclared: [], unused: [], design: { status: 'planned' as const } },
+  ],
+  entities: [],
+  warnings: [],
+};
+
+describe('a design (Q3)', () => {
+  /** Writes api's design a moment after `at`, before anything the clock gives out next. */
+  const writeDesign = (harness: Awaited<ReturnType<typeof setup>>, at: string) =>
+    harness.code.state.designs.set(harness.services.code.design(harness.ws, 'api'), new Date(Date.parse(at) + 500));
+
+  it('written after the approved plan refuses a Coder until a new plan is approved, and never a Reviewer', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Design', role: 'architect' }, { title: 'Build', role: 'coder' }] });
+    await endTurn();
+    const [first] = await rows();
+    await answer(first!.id, 'allow');
+    writeDesign(harness, first!.at);
+    const refused = await delegate('coder', 'Build');
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('The design was written after the plan');
+    await delegate('reviewer', 'Review the design');
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows()).at(-1)!.id, 'allow');
+    expect((await delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('to write first refuses a Coder before the design exists, then until the build plan is approved', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Design', role: 'architect' }, { title: 'Build', role: 'coder' }] });
+    await endTurn();
+    const [first] = await rows();
+    await answer(first!.id, 'allow');
+    const refused = await delegate('coder', 'Build');
+    expect(refused).toEqual({ text: DESIGN_FIRST, isError: true });
+    expect((await delegate('architect', 'Design')).isError).toBeFalsy();
+    await settle();
+    expect((await services.tasks.get(ws, 't1')).status).toBe('running');
+    writeDesign(harness, first!.at);
+    expect((await delegate('coder', 'Build')).text).toBe(DESIGN_AFTER_PLAN);
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    await answer((await rows()).at(-1)!.id, 'allow');
+    expect((await delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('written after the plan refuses retrying a failed Coder task', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, backend, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    const [plan] = await rows();
+    await answer(plan!.id, 'allow');
+    await delegate('coder', 'Build');
+    await settle();
+    await endTurn(backend.last(), 'error');
+    expect((await services.tasks.get(ws, 't1')).status).toBe('failed');
+    writeDesign(harness, plan!.at);
+    expect(await session.tool('retry_task', { task: 't1' })).toEqual({ text: DESIGN_AFTER_PLAN, isError: true });
+    expect(await services.tasks.list(ws)).toHaveLength(1);
+  });
+
+  it('written while a Coder task is queued fails it when it would start', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, backend, services, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'One', role: 'coder' }, { title: 'Two', role: 'coder' }] });
+    await endTurn();
+    const [plan] = await rows();
+    await answer(plan!.id, 'allow');
+    await delegate('coder', 'One');
+    await delegate('coder', 'Two');
+    await settle();
+    expect((await services.tasks.list(ws)).map((t) => t.status)).toEqual(['running', 'queued']);
+    const first = backend.last();
+    writeDesign(harness, plan!.at);
+    await first.tool('report_back', { summary: 'Done.' });
+    await endTurn(first);
+    expect(await services.tasks.get(ws, 't2')).toMatchObject({ status: 'failed', failure: DESIGN_AFTER_PLAN });
+    await endTurn();
+    expect(session.received.join('\n')).toContain(DESIGN_AFTER_PLAN);
+  });
+
+  it('blocks nothing at autonomy 3', async () => {
+    const harness = await setup(3);
+    writeDesign(harness, new Date(Date.UTC(2030, 0, 1)).toISOString());
+    expect((await harness.delegate('coder', 'Build')).isError).toBeFalsy();
+  });
+
+  it('is named in the plan row, with the ids still planned', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, code, ws } = harness;
+    code.state.models.set(`/workspaces/${ws}/api`, PLANNED_MODEL);
+    writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    expect((await rows())[0]!.detail).toBe(`1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging (/workspaces/${ws}/designs/api.dyffle.design.json)`);
+  });
+
+  it("is named in the plan row with its path and the Architect's question artifact", async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, answer, delegate, backend, code, ws } = harness;
+    await session.tool('propose_plan', { tasks: [{ title: 'Design', role: 'architect' }] });
+    await endTurn();
+    await answer((await rows())[0]!.id, 'allow');
+    await delegate('architect', 'Design');
+    await settle();
+    const architect = backend.last();
+    await architect.tool('artifact_create', { title: 'Paging: open questions', html: '<p>?</p>', note: 'first' });
+    code.state.models.set(`/workspaces/${ws}/api`, PLANNED_MODEL);
+    writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
+    await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    await endTurn();
+    expect((await rows()).at(-1)!.detail).toBe(
+      `1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: planned paging (/workspaces/${ws}/designs/api.dyffle.design.json)\nThe Architect's questions: the artifact "Paging: open questions".`,
+    );
+  });
+
+  it('that does not read refuses the plan, rather than look all built', async () => {
+    const harness = await setup(2);
+    const { session, endTurn, rows, code, ws } = harness;
+    code.state.models.set(`/workspaces/${ws}/api`, { ...PLANNED_MODEL, designError: 'Unexpected end of JSON input' });
+    writeDesign(harness, new Date(Date.UTC(2025, 0, 1)).toISOString());
+    const refused = await session.tool('propose_plan', { tasks: [{ title: 'Build', role: 'coder' }] });
+    expect(refused).toEqual({ text: "A design file can't be read, so the plan can't name it. Fix it, then propose the plan again:\n- api: Unexpected end of JSON input", isError: true });
+    await endTurn();
+    expect(await rows()).toEqual([]);
+  });
+
+  it('that does not read is named so in the plan text', () => {
+    expect(planText([{ title: 'Build', role: 'coder' }], () => 'Coder', [{ repo: 'api', path: '/w/designs/api.dyffle.design.json', planned: [], differs: [], error: 'bad JSON' }])).toBe(
+      '1. Build (Coder)\n\nDesign (approving this plan approves it):\n- api: design unreadable: bad JSON (/w/designs/api.dyffle.design.json)',
+    );
   });
 });
 

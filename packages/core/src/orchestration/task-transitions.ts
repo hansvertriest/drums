@@ -2,7 +2,7 @@ import { FINAL_TASK_STATUSES, type TaskStatus } from '@drums/protocol';
 
 /** Where a task may go from each status. Anything not listed is refused. */
 const NEXT: Record<TaskStatus, readonly TaskStatus[]> = {
-  queued: ['running', 'cancelled'],
+  queued: ['running', 'failed', 'cancelled'],
   running: ['waiting', 'done', 'failed', 'cancelled'],
   waiting: ['running', 'cancelled'],
   done: [],

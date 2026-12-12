@@ -60,15 +60,20 @@ export function createEndOfTurn({ checks, store, clock, roles, posts, records, s
     };
   };
 
-  /** A check that can't tell (a worktree that is gone, say) must not hold up the agent. */
-  const holds = async (check: TurnCheck, ended: EndedTurn) => {
+  /**
+   * What a check found: nothing, or the lines that go under its nudge (none for most checks).
+   * A check that can't tell (a worktree that is gone, say) must not hold up the agent.
+   */
+  const finding = async (check: TurnCheck, ended: EndedTurn): Promise<string[] | undefined> => {
     try {
-      return await check.detect(ended, services());
+      const found = await check.detect(ended, services());
+      return found === false ? undefined : found === true ? [] : found.lines;
     } catch (error) {
       await note(ended.workspace.id, ended.agent.id, `${check.id} could not run: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
+      return undefined;
     }
   };
+  const holds = async (check: TurnCheck, ended: EndedTurn) => (await finding(check, ended)) !== undefined;
 
   const count = (workspace: WorkspaceId, role: RoleId, fired: readonly TurnCheck[]) =>
     store.updateWorkspace(workspace, (w) => {
@@ -98,13 +103,16 @@ export function createEndOfTurn({ checks, store, clock, roles, posts, records, s
         await settle(ended, turn.answering);
         return undefined;
       }
-      const fired: TurnCheck[] = [];
-      for (const check of checks.list()) if (await holds(check, ended)) fired.push(check);
+      const fired: Array<{ check: TurnCheck; lines: string[] }> = [];
+      for (const check of checks.list()) {
+        const lines = await finding(check, ended);
+        if (lines) fired.push({ check, lines });
+      }
       if (fired.length === 0) return undefined;
-      await count(workspace, ended.agent.role, fired);
-      const ids = fired.map((check) => check.id);
+      await count(workspace, ended.agent.role, fired.map(({ check }) => check));
+      const ids = fired.map(({ check }) => check.id);
       await note(workspace, agent, `Nudged: ${ids.join(', ')}`);
-      return { message: asSystemMessage(fired.map((check) => check.nudge)), checks: ids };
+      return { message: asSystemMessage(fired.flatMap(({ check, lines }) => [check.nudge, ...lines])), checks: ids };
     },
     /** Each role's nudges, over all workspaces. */
     async counts(): Promise<NudgeCounts> {

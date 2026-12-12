@@ -131,6 +131,13 @@ export const useWorkspaces = defineStore('workspaces', () => {
     agents.close(id);
   };
 
+  /** A finished task's agent, open again: it becomes the one the composer sends to. */
+  const reopenAgent = async (id: AgentId) => {
+    if (!currentId.value) return;
+    agents.reopen(await api.reopenAgent(currentId.value, id));
+    agents.currentId = id;
+  };
+
   const setArchived = async (archived: boolean) => {
     if (!currentId.value) return;
     await (archived ? api.archive(currentId.value) : api.restore(currentId.value));
@@ -167,5 +174,5 @@ export const useWorkspaces = defineStore('workspaces', () => {
     }
   };
 
-  return { workspaces, currentId, current, refreshList, open, create, addAgent, closeAgent, setArchived, setArtifactArchived, boot };
+  return { workspaces, currentId, current, refreshList, open, create, addAgent, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
 });
