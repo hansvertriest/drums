@@ -32,6 +32,9 @@ const Approach = z.string().trim().min(1).max(MAX_APPROACH_LENGTH);
 /**
  * `<home>/roles/<id>/role.json`. `approach` may live in `approach.md` beside it instead. `id` and
  * `orchestrates` are not fields: the folder name is the id, and only the built-in orchestrator leads.
+ * `writesDesigns` and `modelRules` are not fields either: writing designs widens the permission gate and
+ * turns on the design-first guard, so only the built-in Architect does it, and a custom role gets the
+ * shared model rules for its `needsRepo`.
  */
 export const CustomRoleFile = z.strictObject({ ...CustomRoleSettings.shape, approach: Approach.optional() });
 export type CustomRoleFile = z.infer<typeof CustomRoleFile>;
