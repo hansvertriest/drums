@@ -44,11 +44,33 @@ export const designCounts = ({ counts }: NonNullable<CodeModel['design']>) =>
 /** D3: for every role that works on a model-aware repo, reading or writing. */
 export const MODEL_READING_RULES = ['Locate every change in the model first: which mechanics and entities it touches.'];
 
-/** D3: for the roles that write code (`needsRepo`), after the reading rule. */
+/**
+ * How a tag looks, in dyffle's syntax and with only the fields dyffle reads (its README, "The model in the code").
+ * One rule of several lines: the overview indents the lines after the first under its bullet.
+ */
+export const MODEL_TAG_EXAMPLE = [
+  'Tags are JSDoc blocks right above a declaration, or first in a file. Only the home of an id has fields; other declarations of it carry just `/** @mechanic the-id */`. @hides, @interface, @rejected and @invariant (one per tag) are optional:',
+  '/**',
+  ' * @mechanic report-export',
+  ' * @responsibility Turn a report into a CSV file.',
+  ' * @hides The CSV dialect and the column order.',
+  ' * @interface a report in, a file path out',
+  ' * @dependsOn report',
+  ' * @rejected Each page writing its own CSV.',
+  ' */',
+  '/**',
+  ' * @entity report',
+  " * @holds A user's report: its title, rows and the date it was made.",
+  ' * @invariant rows are sorted by date',
+  ' */',
+].join('\n');
+
+/** D3: for the roles that write code (`needsRepo`), after the reading rule. The tag example comes last. */
 export const MODEL_BUILDING_RULES = [
   'Put new code in an existing mechanism, or tag a new one with @mechanic or @entity, with one home per id.',
   'Never patch locally what a mechanism owns: change it in its home.',
   'Keep @dependsOn true: it lists what the code uses, no more, no less.',
+  MODEL_TAG_EXAMPLE,
 ];
 
 /** Elements owning at least one of `symbols`, each with the symbols it owns, in model order. */

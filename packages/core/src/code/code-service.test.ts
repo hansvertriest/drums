@@ -3,7 +3,7 @@ import { createHarness } from '../testing/harness.js';
 import type { CodeModel } from '../ports/code-model.js';
 import { workspaceOverview } from '../overview/overview.js';
 import { createRoleRegistry } from '../roles/registry.js';
-import { MODEL_BUILDING_RULES, MODEL_READING_RULES, modelLine } from './model.js';
+import { MODEL_BUILDING_RULES, MODEL_READING_RULES, MODEL_TAG_EXAMPLE, modelLine } from './model.js';
 
 const repos = [
   { name: 'api', base: 'main' },
@@ -290,7 +290,7 @@ async function agentOf(role: string, models: Record<string, CodeModel> = {}) {
 describe('role rules in the model', () => {
   it("adds the reader's role rules after the shared ones", async () => {
     const coder = await agentOf('coder', { api: MODEL });
-    expect(coder.first).toMatch(/no more, no less\.\n {4}- Tag the pieces a commit builds/);
+    expect(coder.first).toMatch(/no more, no less\.\n {4}- Tags are JSDoc blocks[\s\S]*?\n {7}\*\/\n {4}- Tag the pieces a commit builds/);
     expect(coder.first).toMatch(/Never tag implementations/);
     const reviewer = await agentOf('reviewer', { api: MODEL });
     expect(reviewer.first).toMatch(/Flag every design element still planned or marked differs/);
@@ -310,7 +310,16 @@ describe('reading and building rules (D3)', () => {
     for (const rule of MODEL_BUILDING_RULES) expect(architect.first).not.toContain(rule);
     const coder = await agentOf('coder', { api: MODEL });
     expect(coder.first).toContain(MODEL_READING_RULES[0]);
-    for (const rule of MODEL_BUILDING_RULES) expect(coder.first).toContain(rule);
+    for (const rule of MODEL_BUILDING_RULES.filter((rule) => rule !== MODEL_TAG_EXAMPLE)) expect(coder.first).toContain(rule);
+  });
+
+  it('shows a Coder the tag syntax, indented under its bullet, and not the Architect', async () => {
+    const coder = await agentOf('coder', { api: MODEL });
+    const [lead, ...example] = MODEL_TAG_EXAMPLE.split('\n');
+    expect(coder.first).toContain(`    - ${lead}\n${example.map((line) => `      ${line}`).join('\n')}\n`);
+    expect(coder.first).toMatch(/ {7}\* @mechanic report-export\n {7}\* @responsibility /);
+    expect(coder.first).toMatch(/ {7}\* @entity report\n {7}\* @holds /);
+    expect((await agentOf('architect', { api: MODEL })).first).not.toContain('@mechanic report-export');
   });
 
   it('names model_element in the model header only for a reader that has the tool', async () => {

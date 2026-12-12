@@ -37,7 +37,9 @@ export interface OverviewData {
 
 const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
-const section = (title: string, lines: readonly string[]) => (lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line}`)] : []);
+/** A bullet per line; a line of several lines (such as the tag example) keeps its lines indented under its bullet. */
+const section = (title: string, lines: readonly string[]) =>
+  lines.length > 0 ? [`  ${title}:`, ...lines.map((line) => `    - ${line.split('\n').join('\n      ')}`)] : [];
 
 /**
  * Q8 and D3: a line per id of each repo that is model-aware or has a design (or one that does not read), then the rules once.
