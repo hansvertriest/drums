@@ -5,6 +5,7 @@ export type { RoleDefinition } from './roles/role-definition.js';
 export { composePrompt } from './roles/compose-prompt.js';
 export type { ResolvedPrompt, RolePromptService } from './roles/role-prompt-service.js';
 export { createRoleRegistry, roles, type RoleRegistry } from './roles/registry.js';
+export { standardShared } from './roles/shared.js';
 export { defineTool, type ToolContext, type ToolDefinition, type ToolResult, type ToolServices } from './tools/tool-definition.js';
 export { bindTool } from './tools/bind.js';
 export { createToolRegistry, tools, type ToolRegistry } from './tools/registry.js';

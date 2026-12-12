@@ -1,7 +1,8 @@
-import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createServices, createToolRegistry, createTurnCheckRegistry, type AgentBackend, type CodeReview, type Git, type RolePicker } from '@drums/core';
+import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createServices, roles as builtInRoles, createToolRegistry, createTurnCheckRegistry, type AgentBackend, type CodeReview, type Git, type RolePicker } from '@drums/core';
 import { createClaudeBackend } from './adapters/claude/backend.js';
 import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
+import { loadCustomRoles } from './adapters/fs-roles/custom-roles.js';
 import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
 import { createFsStore } from './adapters/fs-store/store.js';
 import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
@@ -47,9 +48,12 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   const clock = createSystemClock();
   const ids = createUuidIds();
   const events = createEventBus();
-  const roles = createRoleRegistry();
   const tools = createToolRegistry();
   const artifactKinds = createArtifactKindRegistry();
+  // Roles the user wrote in <home>/roles/<id>/role.json, read once: a new one needs a restart.
+  const builtIn = createRoleRegistry();
+  const custom = await loadCustomRoles(config.home, { builtIn: builtIn.has, tool: tools.has, artifactKind: artifactKinds.has });
+  const roles = createRoleRegistry([...builtInRoles, ...custom]);
   const mapToken = ids.next();
   /** Known once it listens. Nothing opens a code session before that. */
   let origin = '';
