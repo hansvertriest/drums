@@ -21,13 +21,12 @@ const orchestrated = async () => {
 };
 
 describe('an orchestrated workspace', () => {
-  it('starts exactly one Orchestrator on the goal, asking the picker only for a title and a strategy', async () => {
+  it('starts exactly one Orchestrator on the goal, on the default strategy, without asking the picker', async () => {
     const { state, orchestrator, session, picker } = await orchestrated();
     expect(state.workspace.mode).toBe('orchestrated');
     expect(state.workspace.agents).toHaveLength(1);
     expect(orchestrator.role).toBe('orchestrator');
-    expect(picker.asked).toHaveLength(1);
-    expect(picker.asked[0]!.strategies?.map((s) => s.id)).toEqual(['lean-build', 'deep-technical', 'explore']);
+    expect(picker.asked).toHaveLength(0);
     expect(state.workspace.strategy).toEqual({ id: 'default', version: 0 });
     expect(session.received[0]).toMatch(/roles you can delegate to:[\s\S]*reviewer: [\s\S]*Ship paging$/);
     expect(session.received[0]).not.toContain('orchestrator:');
@@ -45,6 +44,31 @@ describe('an orchestrated workspace', () => {
     expect(ids).not.toContain('handover');
     expect(sub.received[0]).not.toContain('roles you can hand over to');
     expect(sub.received[0]).toContain("You don't hand over");
+  });
+
+  it('opened by name, waits for the first message: it becomes the goal and starts the orchestrator on it', async () => {
+    const { services, backend, picker } = createHarness();
+    const { workspace } = await services.workspaces.create({ title: 'Paging', mode: 'orchestrated' });
+    expect(workspace).toMatchObject({ title: 'Paging', goal: '', agents: [], strategy: { id: 'default', version: 0 } });
+    expect(workspace.id).toMatch(/^paging-/);
+    expect(picker.asked).toHaveLength(0);
+    expect(backend.sessions).toHaveLength(0);
+    const orchestrator = await services.workspaces.begin(workspace.id, 'Ship paging');
+    expect(orchestrator.role).toBe('orchestrator');
+    const after = await services.workspaces.state(workspace.id);
+    expect(after.workspace.goal).toBe('Ship paging');
+    expect(after.workspace.agents.map((a) => a.id)).toEqual([orchestrator.id]);
+    expect(backend.last().received[0]).toMatch(/goal: Ship paging[\s\S]*Ship paging$/);
+    await expect(services.workspaces.begin(workspace.id, 'Again')).rejects.toThrow(InvalidError);
+  });
+
+  it('starts only from the first message in an orchestrated workspace opened without a goal', async () => {
+    const { services } = createHarness();
+    const peer = await services.workspaces.create({ title: 'Loose' });
+    expect(peer.workspace.agents).toEqual([]);
+    await expect(services.workspaces.begin(peer.workspace.id, 'Go')).rejects.toThrow(InvalidError);
+    const started = await services.workspaces.create({ goal: 'Ship paging', mode: 'orchestrated' });
+    await expect(services.workspaces.begin(started.workspace.id, 'Go')).rejects.toThrow(InvalidError);
   });
 
   it('refuses agents picked by the caller', async () => {

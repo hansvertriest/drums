@@ -1,3 +1,4 @@
+import { DEFAULT_STRATEGY } from '@drums/protocol';
 import { createPromptAnatomy, type PromptAnatomyService } from './anatomy/anatomy.js';
 import { createAgentService, type AgentService } from './agents/agent-service.js';
 import type { TurnCheckRegistry } from './agents/turn-checks/registry.js';
@@ -204,9 +205,8 @@ export function createServices(deps: ServiceDeps): Services {
   const feedback = createFeedbackService({ store, events, clock, artifacts, posts, agents: () => agents, code: () => code, roles });
   const workspaces = createWorkspaceService({
     strategies: {
-      offered: async () => (await strategies.list()).map((s) => ({ id: s.id, whenToUse: s.versions.find((v) => v.version === s.current)?.whenToUse ?? '' })),
       pin: async (id) => ({ id, version: (await strategies.current(id)).version }),
-      fallback: 'default',
+      fallback: DEFAULT_STRATEGY,
     },
     strategyChanged: (workspace) => orchestrator.strategyChanged(workspace),
     ...{ store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole },

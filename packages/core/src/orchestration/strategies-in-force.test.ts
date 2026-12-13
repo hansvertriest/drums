@@ -43,16 +43,11 @@ describe('a workspace running a strategy', () => {
     expect((await store.listTurns(ws))[0]!.strategy).toEqual({ id: 'careful', version: 1 });
   });
 
-  it('suggests a strategy when none is chosen, and falls back to default', async () => {
+  it('runs the default strategy when none is chosen, without asking the picker', async () => {
     const harness = createHarness();
-    await harness.services.strategies.create({ name: 'Quick', whenToUse: 'Quick work', playbook: 'Go fast.', settings: settings() });
-    harness.picker.answer = async () => [];
-    const original = harness.picker.pick.bind(harness.picker);
-    harness.picker.pick = async (request) => ({ ...(await original(request)), strategy: 'quick' });
     const { workspace } = await harness.services.workspaces.create({ goal: 'Fix a typo', mode: 'orchestrated' });
-    expect(workspace.strategy).toEqual({ id: 'quick', version: 1 });
-    harness.picker.pick = async (request) => ({ ...(await original(request)), strategy: 'invented' });
-    expect(await harness.services.workspaces.suggestStrategy('Anything')).toEqual({ strategy: 'default' });
+    expect(workspace.strategy).toEqual({ id: 'default', version: 0 });
+    expect(harness.picker.asked).toHaveLength(0);
   });
 
   it('switches: pins the new current version and tells the orchestrator, leaving running tasks alone', async () => {

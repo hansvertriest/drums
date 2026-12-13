@@ -17,7 +17,6 @@ import {
   SpeechStatus,
   Strategy,
   StrategyList,
-  StrategySuggestion,
   StrategyVersion,
   ToldTurns,
   TranscriptionResponse,
@@ -77,6 +76,7 @@ export const api = {
   metrics: (ws: string) => request(workspacePath(ws) + '/metrics', WorkspaceMetrics),
   requestRetrospective: (ws: string) => request<void>(`${workspacePath(ws)}/retrospective`, undefined, { method: 'POST' }),
   updateWorkspace: (ws: string, body: UpdateWorkspaceRequest) => request(workspacePath(ws), Workspace, withBody('PATCH', body)),
+  begin: (ws: string, goal: string) => request(`${workspacePath(ws)}/begin`, Agent, withBody('POST', { goal })),
   addAgent: (ws: string, instruction: string) => request(`${workspacePath(ws)}/agents`, Agent, withBody('POST', { instruction })),
   sendMessage: (ws: string, agent: string, text: string, focus?: Focus, images: Array<{ type: ImageType; data: string }> = [], about?: string) =>
     request(`${workspacePath(ws)}/agents/${encodeURIComponent(agent)}/messages`, SendMessageResponse, withBody('POST', { text, focus, ...(about ? { about } : {}), ...(images.length > 0 ? { images } : {}) })),
@@ -127,7 +127,6 @@ export const api = {
   deleteStrategy: (id: string) => request<void>(strategyPath(id), undefined, { method: 'DELETE' }),
   resetStrategy: (id: string) => request(`${strategyPath(id)}/reset`, Strategy, { method: 'POST' }),
   strategyVersion: (id: string, version: number) => request(`${strategyPath(id)}/versions/${version}`, StrategyVersion),
-  suggestStrategy: (goal: string) => request(`/api/strategies/suggest?goal=${encodeURIComponent(goal)}`, StrategySuggestion),
   speech: () => request('/api/speech', SpeechStatus),
   /** The recording goes as it is, with its own type; Whisper answers with the text. */
   transcribe: (audio: Blob) => request('/api/speech/transcribe', TranscriptionResponse, { method: 'POST', headers: { 'content-type': audio.type }, body: audio }),

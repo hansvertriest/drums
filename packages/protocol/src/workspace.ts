@@ -45,8 +45,9 @@ export type Budget = z.infer<typeof Budget>;
  */
 export const Workspace = z.object({
   id: WorkspaceId,
-  goal: z.string().min(1),
-  /** A short name for the work, made when it starts. Without one, the goal is shown. */
+  /** Empty in a workspace opened by name until its first message, in an orchestrated one, or for good otherwise. */
+  goal: z.string(),
+  /** Its name: typed when it was opened, or made from the goal. Without one, the goal is shown. */
   title: z.string().min(1).optional(),
   createdAt: z.iso.datetime(),
   agents: z.array(Agent),

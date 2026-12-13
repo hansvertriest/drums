@@ -210,7 +210,8 @@ export async function workspaceOverviewParts({ store, artifacts, posts, roles, c
   const role = self ? roles.get(self.role) : undefined;
   const designs = role?.writesDesigns && map ? map.repos.map(({ name }) => ({ repo: name, path: code().design(id, name) })) : [];
   return overviewParts({
-    goal: workspace.goal,
+    // A workspace opened by name and not orchestrated may have no goal: its name says what it is for.
+    goal: workspace.goal || (workspace.title ?? ''),
     ...(self ? { reader: self, ...readerRoles } : {}),
     modelRules: modelRuleGroupsFor(role),
     modelElementTool: role?.tools.includes('model_element') ?? false,

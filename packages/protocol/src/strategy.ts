@@ -47,6 +47,9 @@ export const StrategyVersion = StrategyDraft.extend({
 });
 export type StrategyVersion = z.infer<typeof StrategyVersion>;
 
+/** The built-in strategy a new orchestrated workspace runs unless another is picked. */
+export const DEFAULT_STRATEGY = 'default';
+
 export const Strategy = z.object({
   id: StrategyId,
   builtIn: z.boolean(),

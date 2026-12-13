@@ -140,24 +140,10 @@ describe('a hung call', () => {
 });
 
 describe('strategies', () => {
-  const request = { goal: 'Fix <b>it</b>', candidates: [{ id: 'coder', summary: 'Codes' }], hasRepos: true };
-
-  it('offers the strategies and asks for one when given', async () => {
+  it('never asks for a strategy: a new workspace runs the default until switched', async () => {
     const { pickCall } = await import('./role-pick-prompt.js');
-    const call = pickCall({ ...request, strategies: [{ id: 'lean', whenToUse: 'Small <builds>' }, { id: 'explore', whenToUse: 'Open questions' }] });
-    expect(call.user).toContain('<strategies>\n- lean: Small &lt;builds>\n- explore: Open questions\n</strategies>');
-    expect(call.system).toContain('Also choose how the work should be run');
-    expect(call.schema).toMatchObject({ required: ['picks', 'title', 'strategy'], properties: { strategy: { enum: ['lean', 'explore'] } } });
-  });
-
-  it('asks for no strategy without any, nor for Add agent', async () => {
-    const { pickCall } = await import('./role-pick-prompt.js');
-    expect(pickCall(request).user).not.toContain('<strategies>');
-    expect(pickCall({ ...request, exactlyOne: true, strategies: [{ id: 'lean', whenToUse: 'x' }] }).schema).not.toHaveProperty('properties.strategy');
-  });
-
-  it('reads the strategy from the answer', async () => {
-    const { parsePicks } = await import('./role-pick-prompt.js');
-    expect(parsePicks({ picks: [], title: 'T', strategy: 'lean' })).toEqual({ picks: [], title: 'T', strategy: 'lean' });
+    const call = pickCall({ goal: 'Fix it', candidates: [{ id: 'coder', summary: 'Codes' }], hasRepos: true });
+    expect(call.user).not.toContain('<strategies>');
+    expect(call.schema).not.toHaveProperty('properties.strategy');
   });
 });

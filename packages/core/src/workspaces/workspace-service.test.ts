@@ -69,6 +69,26 @@ describe('WorkspaceService', () => {
     expect((await services.workspaces.list())[0]?.lastRole).toBe('designer');
   });
 
+  it('opens by name alone with no agent and no model call, its folder and branch from the name', async () => {
+    const { services, picker, backend } = createHarness();
+    const { workspace } = await services.workspaces.create({ title: 'Checkout v2', repos: [{ name: 'api', base: 'main' }] });
+    expect(workspace).toMatchObject({ title: 'Checkout v2', goal: '', agents: [] });
+    expect(workspace.id).toMatch(/^checkout-v2-[a-z0-9]+$/);
+    expect(workspace.branch).toBe(`drums/${workspace.id}`);
+    expect(picker.asked).toHaveLength(0);
+    expect(backend.sessions).toHaveLength(0);
+    const named = await services.workspaces.create({ title: 'Other', repos: [{ name: 'api', base: 'main' }], branch: 'drums/other' });
+    expect(named.workspace.branch).toBe('drums/other');
+    await expect(services.workspaces.create({})).rejects.toThrow('Give the workspace a name.');
+  });
+
+  it('keeps loading a stored workspace that has a goal', async () => {
+    const { services } = createHarness();
+    const { workspace } = await services.workspaces.create({ goal: 'Scope checkout' });
+    expect((await services.workspaces.state(workspace.id)).workspace.goal).toBe('Scope checkout');
+    expect(await services.workspaces.list()).toMatchObject([{ goal: 'Scope checkout' }]);
+  });
+
   it('says so when a workspace does not exist', async () => {
     const { services } = createHarness();
     await expect(services.workspaces.state('nope')).rejects.toThrow('No workspace nope');

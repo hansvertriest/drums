@@ -1,4 +1,4 @@
-import { CreateWorkspaceRequest, UpdateWorkspaceRequest, type Workspace, type WorkspaceList, type WorkspaceState } from '@drums/protocol';
+import { BeginWorkspaceRequest, CreateWorkspaceRequest, type Agent, UpdateWorkspaceRequest, type Workspace, type WorkspaceList, type WorkspaceState } from '@drums/protocol';
 import { Hono } from 'hono';
 import type { RouteGroup } from '../route-group.js';
 import { parseBody, workspaceParam } from '../validate.js';
@@ -16,6 +16,10 @@ export const workspaceRoutes: RouteGroup = {
       .patch('/:ws', async (c) => {
         const change = await parseBody(c, UpdateWorkspaceRequest);
         return c.json((await services.workspaces.update(workspaceParam(c), change)) satisfies Workspace);
+      })
+      .post('/:ws/begin', async (c) => {
+        const { goal } = await parseBody(c, BeginWorkspaceRequest);
+        return c.json((await services.workspaces.begin(workspaceParam(c), goal)) satisfies Agent, 201);
       })
       .post('/:ws/archive', async (c) => {
         await services.workspaces.archive(workspaceParam(c));

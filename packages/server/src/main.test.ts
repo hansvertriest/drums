@@ -100,8 +100,20 @@ describe('main', () => {
     expect((await send('POST', '/api/strategies/lean-build/reset', {})).status).toBe(200);
     expect(await (await get('/api/strategies/default')).json()).toMatchObject({ hidden: true });
     expect((await get('/api/strategies/nope')).status).toBe(404);
-    expect(await (await get('/api/strategies/suggest?goal=Fix%20it')).json()).toEqual({ strategy: expect.any(String) });
-    expect((await get('/api/strategies/suggest')).status).toBe(400);
+    expect((await get('/api/strategies/suggest')).status).toBe(404);
+  });
+
+  it('opens an orchestrated workspace by name, and begins it with the first message', async () => {
+    const created = await send('POST', '/api/workspaces', { title: 'Paging', mode: 'orchestrated' });
+    expect(created.status).toBe(201);
+    const { workspace } = WorkspaceState.parse(await created.json());
+    expect(workspace).toMatchObject({ title: 'Paging', goal: '', agents: [], strategy: { id: 'default' } });
+    expect((await send('POST', `/api/workspaces/${workspace.id}/begin`, { goal: ' ' })).status).toBe(400);
+    const begun = await send('POST', `/api/workspaces/${workspace.id}/begin`, { goal: 'Ship paging' });
+    expect(begun.status).toBe(201);
+    expect(await begun.json()).toMatchObject({ role: 'orchestrator' });
+    expect(WorkspaceState.parse(await (await get(`/api/workspaces/${workspace.id}`)).json()).workspace.goal).toBe('Ship paging');
+    expect((await send('POST', `/api/workspaces/${workspace.id}/begin`, { goal: 'Again' })).status).toBe(400);
   });
 
   it('serves the retrospective of an orchestrated workspace, and refuses a peer one', async () => {

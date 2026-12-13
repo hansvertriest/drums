@@ -28,27 +28,31 @@ export const WorkspaceList = z.array(WorkspaceSummary);
 export type WorkspaceList = z.infer<typeof WorkspaceList>;
 
 /** `POST /api/workspaces` */
-export const CreateWorkspaceRequest = z.object({
-  goal: z.string().trim().min(1).max(20_000),
-  repos: z.array(z.object({ name: RepoName, base: BranchName })).max(20).default([]),
-  branch: BranchName.optional(),
-  /** Replaces the picker's title. */
-  title: z.string().trim().min(1).max(300).optional(),
-  /** Skips the role picker: exactly these agents start, with exactly this text. */
-  agents: z.array(z.object({ role: RoleId, instruction: z.string().trim().min(1).max(20_000) })).min(1).max(20).optional(),
-  /** `orchestrated` starts one orchestrator on the goal instead of the picked roles. */
-  mode: WorkspaceMode.optional(),
-  /** The strategy an orchestrated workspace runs. Without it, drums suggests one from the goal. */
-  strategy: z.string().min(1).optional(),
-});
+export const CreateWorkspaceRequest = z
+  .object({
+    /**
+     * Without one the workspace opens empty: an orchestrated one takes the first message as its goal, and another
+     * waits for Add agent. The New workspace dialog sends none.
+     */
+    goal: z.string().trim().min(1).max(20_000).optional(),
+    repos: z.array(z.object({ name: RepoName, base: BranchName })).max(20).default([]),
+    /** Without it, `drums/<id>`. */
+    branch: BranchName.optional(),
+    /** The workspace's name, as typed in the dialog; with a goal, replaces the picker's title. */
+    title: z.string().trim().min(1).max(300).optional(),
+    /** Skips the role picker: exactly these agents start, with exactly this text. */
+    agents: z.array(z.object({ role: RoleId, instruction: z.string().trim().min(1).max(20_000) })).min(1).max(20).optional(),
+    /** `orchestrated` starts one orchestrator on the goal instead of the picked roles. */
+    mode: WorkspaceMode.optional(),
+    /** The strategy an orchestrated workspace runs. Without it, the default one. */
+    strategy: z.string().min(1).optional(),
+  })
+  .refine((request) => request.goal !== undefined || request.title !== undefined, { message: 'Give the workspace a name.', path: ['title'] });
 export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequest>;
 
 /** `PATCH /api/workspaces/:ws`: how freely an orchestrated workspace may go on. `budget: null` removes it. */
 export const UpdateWorkspaceRequest = z.object({ autonomy: Autonomy.optional(), budget: Budget.nullable().optional(), strategy: z.string().min(1).optional() });
 
-/** `GET /api/strategies/suggest?goal=…` */
-export const StrategySuggestion = z.object({ strategy: z.string().min(1) });
-export type StrategySuggestion = z.infer<typeof StrategySuggestion>;
 export type UpdateWorkspaceRequest = z.infer<typeof UpdateWorkspaceRequest>;
 
 /** `GET /api/workspaces/:ws`: everything the page needs but version content. */
@@ -65,6 +69,10 @@ export const WorkspaceState = z.object({
   held: z.array(HeldMessage),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
+
+/** `POST /api/workspaces/:ws/begin`: an orchestrated workspace opened without a goal. Answers with the orchestrator, started on it. */
+export const BeginWorkspaceRequest = z.object({ goal: z.string().trim().min(1).max(20_000) });
+export type BeginWorkspaceRequest = z.infer<typeof BeginWorkspaceRequest>;
 
 /** `POST /api/workspaces/:ws/agents`: drums picks the role. Answers with the new `Agent`. */
 export const AddAgentRequest = z.object({ instruction: z.string().trim().min(1).max(20_000) });

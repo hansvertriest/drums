@@ -34,6 +34,12 @@ describe('CreateWorkspaceRequest', () => {
     expect(CreateWorkspaceRequest.parse({ goal: 'g' })).toEqual({ goal: 'g', repos: [] });
   });
 
+  it('opens by name alone, without a goal, but not with neither', () => {
+    expect(CreateWorkspaceRequest.parse({ title: ' Paging ', mode: 'orchestrated' })).toEqual({ title: 'Paging', repos: [], mode: 'orchestrated' });
+    expect(CreateWorkspaceRequest.safeParse({ repos: [] }).success).toBe(false);
+    expect(CreateWorkspaceRequest.safeParse({ goal: ' ', title: 'T' }).success).toBe(false);
+  });
+
   it.each([
     ['no agents', { agents: [] }],
     ['an empty instruction', { agents: [{ role: 'coder', instruction: '  ' }] }],
