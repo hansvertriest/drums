@@ -36,6 +36,15 @@ Agents use the machine's existing Claude Code login. The server binds to `127.0.
 
 The `drums` command itself lands in `node_modules/.bin` only if `packages/cli/dist` exists during an install, so on a fresh clone run `npm install` once more after the first build to use `npx drums`.
 
+## Starting a workspace
+
+**+ New workspace** asks for a **Name**, and that is all it needs. Optionally pick repos (each with its base branch); then a **Branch** field appears, filled from the name as `drums/<name>` until you edit it. **Orchestrate** is on, with the **Default** strategy preselected (switch it here or later in the workspace). Creating makes no model call: the name is the title, and the folder is the name's slug plus a short unique suffix.
+
+- **Orchestrated:** the workspace opens empty, and your first message becomes its goal and starts the orchestrator on it (`POST /api/workspaces/:ws/begin`). Later messages go to the orchestrator as usual.
+- **Not orchestrated:** it starts with no agents; add them with **+ Add agent**.
+
+The API still takes a `goal` (and `agents`) in `POST /api/workspaces`, as before: then the agents start on it straight away. Workspaces made with a goal load and run unchanged.
+
 ## Your own roles and strategies
 
 drums keeps your own roles (agents) and strategies in `<home>` (`~/.drums`, or `DRUMS_HOME`). Make them in Settings, or write the files by hand:

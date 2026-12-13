@@ -52,7 +52,7 @@ const listed = computed(() => artifacts.shown.filter((artifact) => artifact.rend
     </button>
     <strong v-if="!ready" class="brand">drums</strong>
     <template v-else>
-      <button type="button" class="title" data-details-trigger :title="workspaces.current?.goal" :aria-expanded="ui.detailsOpen" @click="ui.detailsOpen = !ui.detailsOpen">
+      <button type="button" class="title" data-details-trigger :title="workspaces.current?.goal || workspaces.current?.title" :aria-expanded="ui.detailsOpen" @click="ui.detailsOpen = !ui.detailsOpen">
         <strong>{{ name }}</strong>
         <small>{{ subline }}</small>
       </button>

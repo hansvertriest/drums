@@ -235,3 +235,29 @@ describe('the timeline with an orchestrator', () => {
     expect(app.findAll('.spine .node')).toHaveLength(20);
   });
 });
+
+describe('an orchestrated workspace opened by name', () => {
+  it('waits for the first message, which becomes the goal and starts the orchestrator', async () => {
+    const started: Agent = { id: 'o', role: 'orchestrator', name: 'Orchestrator', status: 'running' };
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path === '/api/workspaces/w1/begin') return new Response(JSON.stringify(started), { status: 201 });
+      if (path === '/api/workspaces') return new Response(JSON.stringify([{ id: 'w1', goal: 'Ship paging', title: 'Paging', status: 'running' }]));
+      throw new Error(`Unexpected ${path}`);
+    });
+    const app = orchestrated({ agents: [], tasks: [] });
+    useWorkspaces().workspaces = [{ id: 'w1', goal: '', title: 'Paging', status: 'idle' }];
+    await flushPromises();
+    expect(app.text()).toContain('Your first message becomes its goal and starts the orchestrator.');
+    expect(app.find('button.add').exists()).toBe(false);
+    const box = app.get('textarea[aria-label="Message"]');
+    expect(box.attributes('disabled')).toBeUndefined();
+    await box.setValue('Ship paging');
+    await app.get('form.composer').trigger('submit');
+    await flushPromises();
+    const [path, init] = fetchMock.mock.calls.find(([p]) => p === '/api/workspaces/w1/begin')!;
+    expect(path).toBe('/api/workspaces/w1/begin');
+    expect(JSON.parse(String(init.body))).toEqual({ goal: 'Ship paging' });
+    expect(useAgents().agents.map((a) => a.id)).toEqual(['o']);
+    expect(app.find('[data-node="orchestrator"]').exists()).toBe(true);
+  });
+});

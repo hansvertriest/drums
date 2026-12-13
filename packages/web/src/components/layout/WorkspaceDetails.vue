@@ -26,7 +26,7 @@ const archive = () => {
 
 <template>
   <ResponsivePanel label="Workspace details" dismiss-trigger="[data-details-trigger]" :style="{ top: '50px', left: '68px', width: '330px' }" @close="close">
-    <h4 class="phone-only">{{ workspaces.current?.goal }}</h4>
+    <h4 class="phone-only">{{ workspaces.current?.goal || workspaces.current?.title }}</h4>
     <dl>
       <dt>Status</dt>
       <dd>{{ statusLabel }}</dd>

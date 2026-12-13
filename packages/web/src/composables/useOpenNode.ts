@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useAgents } from '../stores/agents';
 import { useOrchestration } from '../stores/orchestration';
 import { useTasks } from '../stores/tasks';
+import { useWorkspaces } from '../stores/workspaces';
 
 /**
  * Which node of the timeline is open, and so who the composer talks to (spec §2). With an
@@ -13,9 +14,12 @@ export function useOpenNode() {
   const agents = useAgents();
   const tasks = useTasks();
   const orchestration = useOrchestration();
+  const workspaces = useWorkspaces();
 
   /** The one agent not started for a task, in an orchestrated workspace. */
   const orchestrator = computed(() => (orchestration.orchestrated ? agents.agents.find((agent) => !agent.task && !agent.closed) : undefined));
+  /** An orchestrated workspace opened without a goal: the first message becomes its goal and starts the orchestrator. */
+  const awaitingGoal = computed(() => orchestration.orchestrated && agents.agents.length === 0 && !workspaces.current?.goal);
   const taskAgent = computed(() => {
     const id = tasks.selected?.agent;
     return id ? agents.open.find((agent) => agent.id === id) : undefined;
@@ -35,5 +39,5 @@ export function useOpenNode() {
     tasks.selectedId = undefined;
   };
 
-  return { orchestrator, target, about, isOpen, toggle, home };
+  return { orchestrator, awaitingGoal, target, about, isOpen, toggle, home };
 }

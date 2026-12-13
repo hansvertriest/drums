@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
       <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen, 'map-on-top': sheet.top?.kind === 'map' }">
         <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
         <main v-else-if="!workspaces.current" class="centre">
-          <EmptyState logo title="No workspace yet" text="Start one with a goal, and the agents take it from there.">
+          <EmptyState logo title="No workspace yet" text="Open one with a name, and tell the agents what to do.">
             <button type="button" class="action-button primary" @click="ui.newWorkspaceOpen = true">New workspace</button>
           </EmptyState>
         </main>

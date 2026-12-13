@@ -57,7 +57,7 @@ describe('App without a workspace', () => {
     expect(app.get('aside').text()).toContain('New workspace');
     await app.get('aside .new').trigger('click');
     const dialog = app.get('form[aria-label="New workspace"]');
-    expect(dialog.text()).toContain('Goal');
+    expect(dialog.text()).toContain('Name');
     expect(dialog.text()).not.toMatch(/role|scoper/i);
   });
 

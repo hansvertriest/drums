@@ -140,6 +140,7 @@ watch(size, (now) => {
           <HeldRow v-for="message in orchestratorHeld" :key="message.id" :message="message" />
         </div>
       </template>
+      <p v-else-if="node.awaitingGoal.value" class="empty">Say what this workspace is for. Your first message becomes its goal and starts the orchestrator.</p>
       <div v-else class="nodes">
         <TaskNode v-for="agent in agents.open" :key="agent.id" :agent="agent" :artifacts="groups.get(agent.id)" />
         <button type="button" class="add" @click="ui.addAgentOpen = true">+ Add agent</button>
@@ -156,7 +157,7 @@ watch(size, (now) => {
         </template>
       </div>
     </div>
-    <Composer v-if="node.target.value" />
+    <Composer v-if="node.target.value || node.awaitingGoal.value" />
   </section>
 </template>
 
