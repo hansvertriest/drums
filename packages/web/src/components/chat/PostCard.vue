@@ -5,6 +5,7 @@ import { renderMarkdown } from '../../markdown';
 import { useAgents } from '../../stores/agents';
 import { useArtifacts } from '../../stores/artifacts';
 import { useSheet } from '../../stores/sheet';
+import { useThreads } from '../../stores/threads';
 import { useWorkspaces } from '../../stores/workspaces';
 import { shortTime } from '../../time';
 import LogLine from '../timeline/LogLine.vue';
@@ -14,7 +15,9 @@ defineProps<{ post: Post }>();
 
 const agents = useAgents();
 const workspaces = useWorkspaces();
-const imageUrl = (name: string) => api.imageUrl(workspaces.currentId ?? '', name);
+const threads = useThreads();
+/** From the workspace the posts were loaded for: right after a switch, `currentId` is already the new one while these posts are still the old ones. */
+const imageUrl = (name: string) => api.imageUrl(threads.workspace ?? workspaces.currentId ?? '', name);
 const artifacts = useArtifacts();
 
 const sheet = useSheet();

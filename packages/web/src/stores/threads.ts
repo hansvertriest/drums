@@ -1,4 +1,4 @@
-import type { PermissionRequest, Post, Step } from '@drums/protocol';
+import type { PermissionRequest, Post, Step, WorkspaceId } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import type { LiveModuleFactory } from '../live/registry';
@@ -14,8 +14,11 @@ export const useThreads = defineStore('threads', () => {
   const posts = ref<Post[]>([]);
   const steps = ref<Step[]>([]);
   const permissions = ref<PermissionRequest[]>([]);
+  /** The workspace these posts were loaded for. It changes with them, not with the open workspace, so their image URLs never mix two ids. */
+  const workspace = ref<WorkspaceId>();
 
-  const load = (nextPosts: Post[], nextSteps: Step[], nextPermissions: PermissionRequest[] = []) => {
+  const load = (nextPosts: Post[], nextSteps: Step[], nextPermissions: PermissionRequest[] = [], nextWorkspace?: WorkspaceId) => {
+    workspace.value = nextWorkspace;
     posts.value = nextPosts;
     steps.value = nextSteps;
     permissions.value = nextPermissions;
@@ -31,6 +34,7 @@ export const useThreads = defineStore('threads', () => {
     posts,
     steps,
     permissions,
+    workspace,
     load,
     setPermission,
     addPost: (post: Post) => upsert(posts.value, post),
@@ -46,6 +50,6 @@ export const threadsLive: LiveModuleFactory = () => {
       'post.created': (event) => void threads.addPost(event.post),
       'permission.changed': (event) => threads.setPermission(event.request),
     },
-    load: (state) => threads.load(state.posts, state.steps, state.workspace.permissions),
+    load: (state) => threads.load(state.posts, state.steps, state.workspace.permissions, state.workspace.id),
   };
 };
