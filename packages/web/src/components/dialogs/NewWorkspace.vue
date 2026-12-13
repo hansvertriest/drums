@@ -20,7 +20,10 @@ const projects = ref<ProjectList>([]);
 const picked = ref<Record<string, string>>({});
 const hasRepos = computed(() => Object.keys(picked.value).length > 0);
 
-/** `drums/<slug of the name>`, like the workspace's folder but without its unique suffix. */
+/**
+ * `drums/<slug of the name>`, like the workspace's folder but without its unique suffix. Only a hint: while it is
+ * not typed over, the dialog sends no branch and drums makes it, with `-2`, `-3`, … if another workspace has it.
+ */
 const branchFor = (text: string) => {
   const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 5).join('-');
   return slug ? `drums/${slug}` : '';
@@ -38,15 +41,12 @@ const editBranch = (event: Event) => {
 
 /** One orchestrator takes the first message as its goal and delegates, instead of agents you add yourself. */
 const orchestrate = ref(true);
-/** The strategy an orchestrated workspace runs: the default one unless picked here, or switched later. */
+/** The strategy an orchestrated workspace runs: Lean build unless picked here, or switched later. */
 const strategies = ref<Strategy[]>([]);
 const strategy = ref(DEFAULT_STRATEGY);
 const nameOf = (s: Strategy) => s.versions.find((v) => v.version === s.current)?.name ?? s.id;
-/** The default strategy is hidden from the list, so it is offered first by name. */
-const options = computed(() => [
-  ...(strategies.value.some((s) => s.id === DEFAULT_STRATEGY) ? [] : [{ id: DEFAULT_STRATEGY, name: 'Default' }]),
-  ...strategies.value.map((s) => ({ id: s.id, name: nameOf(s) })),
-]);
+/** Those listed, which leaves out hidden and deleted ones. */
+const options = computed(() => strategies.value.filter((s) => !s.hidden && !s.deleted).map((s) => ({ id: s.id, name: nameOf(s) })));
 
 const toggle = (repo: string, base: string) => {
   const next = { ...picked.value };
@@ -67,7 +67,8 @@ const start = async () => {
   starting.value = true;
   try {
     const repos = Object.entries(picked.value).map(([repo, base]) => ({ name: repo, base }));
-    const named = hasRepos.value && branch.value.trim() ? { branch: branch.value.trim() } : {};
+    // A typed branch must be new; the prefilled one is left to drums, which keeps it unique.
+    const named = hasRepos.value && branchEdited.value && branch.value.trim() ? { branch: branch.value.trim() } : {};
     const mode = orchestrate.value ? { mode: 'orchestrated' as const, strategy: strategy.value } : {};
     await workspaces.create({ title, repos, ...named, ...mode });
     ui.newWorkspaceOpen = false;

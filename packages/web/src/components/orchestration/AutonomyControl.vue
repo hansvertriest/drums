@@ -17,6 +17,20 @@ const nameOf = (id: string) => {
   const strategy = orchestration.strategies.find((s) => s.id === id);
   return strategy?.versions.find((v) => v.version === strategy.current)?.name ?? id;
 };
+/** The name of a pinned strategy that isn't listed (hidden or deleted), read from the version it runs. */
+const unlistedName = ref<string>();
+watch(
+  () => (pinned.value || !orchestration.strategy ? undefined : orchestration.strategy),
+  (unlisted) => {
+    unlistedName.value = undefined;
+    if (!unlisted) return;
+    void api
+      .strategyVersion(unlisted.id, unlisted.version)
+      .then((version) => (unlistedName.value = version.name))
+      .catch(() => undefined);
+  },
+  { immediate: true },
+);
 const asked = ref(false);
 const runRetrospective = () => {
   if (!orchestration.workspace) return;
@@ -69,7 +83,7 @@ const saveBudget = () => {
     <label>
       Strategy<template v-if="orchestration.strategy"> · v{{ orchestration.strategy.version }}</template>
       <select :value="orchestration.strategy?.id ?? ''" @change="switchTo(($event.target as HTMLSelectElement).value)">
-        <option v-if="orchestration.strategy && !pinned" :value="orchestration.strategy.id">{{ orchestration.strategy.id }}</option>
+        <option v-if="orchestration.strategy && !pinned" :value="orchestration.strategy.id">{{ unlistedName ?? orchestration.strategy.id }}</option>
         <option v-for="strategy in orchestration.strategies" :key="strategy.id" :value="strategy.id">{{ nameOf(strategy.id) }}</option>
       </select>
     </label>

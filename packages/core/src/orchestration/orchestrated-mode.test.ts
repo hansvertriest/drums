@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InvalidError } from '../errors.js';
 import { createHarness, settle } from '../testing/harness.js';
 import { formatBriefing } from './briefing.js';
@@ -27,7 +27,7 @@ describe('an orchestrated workspace', () => {
     expect(state.workspace.agents).toHaveLength(1);
     expect(orchestrator.role).toBe('orchestrator');
     expect(picker.asked).toHaveLength(0);
-    expect(state.workspace.strategy).toEqual({ id: 'default', version: 0 });
+    expect(state.workspace.strategy).toEqual({ id: 'lean-build', version: 0 });
     expect(session.received[0]).toMatch(/roles you can delegate to:[\s\S]*reviewer: [\s\S]*Ship paging$/);
     expect(session.received[0]).not.toContain('orchestrator:');
     expect(session.options.tools.map((t) => t.id)).toContain('delegate');
@@ -49,7 +49,7 @@ describe('an orchestrated workspace', () => {
   it('opened by name, waits for the first message: it becomes the goal and starts the orchestrator on it', async () => {
     const { services, backend, picker } = createHarness();
     const { workspace } = await services.workspaces.create({ title: 'Paging', mode: 'orchestrated' });
-    expect(workspace).toMatchObject({ title: 'Paging', goal: '', agents: [], strategy: { id: 'default', version: 0 } });
+    expect(workspace).toMatchObject({ title: 'Paging', goal: '', agents: [], strategy: { id: 'lean-build', version: 0 } });
     expect(workspace.id).toMatch(/^paging-/);
     expect(picker.asked).toHaveLength(0);
     expect(backend.sessions).toHaveLength(0);
@@ -60,6 +60,27 @@ describe('an orchestrated workspace', () => {
     expect(after.workspace.agents.map((a) => a.id)).toEqual([orchestrator.id]);
     expect(backend.last().received[0]).toMatch(/goal: Ship paging[\s\S]*Ship paging$/);
     await expect(services.workspaces.begin(workspace.id, 'Again')).rejects.toThrow(InvalidError);
+  });
+
+  it('can begin again when starting the orchestrator failed, with the goal taken back meanwhile', async () => {
+    const { services } = createHarness();
+    const { workspace } = await services.workspaces.create({ title: 'Paging', mode: 'orchestrated' });
+    vi.spyOn(services.agents, 'start').mockRejectedValueOnce(new Error('broken role'));
+    await expect(services.workspaces.begin(workspace.id, 'Ship paging')).rejects.toThrow('broken role');
+    expect((await services.workspaces.state(workspace.id)).workspace).toMatchObject({ goal: '', agents: [] });
+    const orchestrator = await services.workspaces.begin(workspace.id, 'Ship paging');
+    const after = await services.workspaces.state(workspace.id);
+    expect(after.workspace.goal).toBe('Ship paging');
+    expect(after.workspace.agents.map((a) => a.id)).toEqual([orchestrator.id]);
+  });
+
+  it('refuses Add agent before the orchestrator starts, and begin once archived', async () => {
+    const { services } = createHarness();
+    const { workspace } = await services.workspaces.create({ title: 'Paging', mode: 'orchestrated' });
+    await expect(services.agents.add(workspace.id, 'Review it')).rejects.toThrow('send it your first message');
+    await services.workspaces.archive(workspace.id);
+    await expect(services.workspaces.begin(workspace.id, 'Ship paging')).rejects.toThrow('archived');
+    expect((await services.workspaces.state(workspace.id)).workspace).toMatchObject({ goal: '', agents: [] });
   });
 
   it('starts only from the first message in an orchestrated workspace opened without a goal', async () => {

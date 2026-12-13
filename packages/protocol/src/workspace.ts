@@ -74,6 +74,8 @@ export const Workspace = z.object({
   budget: Budget.optional(),
   /** How often you let it go past its budget: each time adds a quarter of the budget. */
   budgetLifts: z.number().int().nonnegative().optional(),
+  /** Dependency installs that failed when it was opened by name alone, kept for its first agent to hear of. */
+  failedInstalls: z.array(z.object({ repo: z.string(), error: z.string() })).optional(),
   /** Per-turn blocks (overview sections, model rules, nudges) left out of this workspace's turns, by id. */
   blocksOff: z.array(z.string()).optional(),
 });

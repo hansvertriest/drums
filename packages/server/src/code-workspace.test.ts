@@ -111,7 +111,7 @@ describe('projects', () => {
 describe('creating', () => {
   it('makes a worktree on a new branch in the workspace folder, with a Coder in that folder', async () => {
     const { state, worktree, session, ws } = await create('Add paging');
-    expect(runGit(worktree, 'branch', '--show-current').trim()).toBe(`drums/${ws}`);
+    expect(runGit(worktree, 'branch', '--show-current').trim()).toBe('drums/add-paging');
     expect(state.workspace.agents[0]!.role).toBe('coder');
     expect(session.options.cwd).toBe(join(parent, 'ws', ws));
     expect(session.options.access).toBe('shell-and-files');
@@ -123,6 +123,19 @@ describe('creating', () => {
     const before = WorkspaceList.parse(await (await get('/api/workspaces')).json()).length;
     const response = await post('/api/workspaces', { goal: 'Clash', repos: [{ name: 'shop', base: 'main' }], branch: 'main' });
     expect(response.status).toBe(409);
+    expect(WorkspaceList.parse(await (await get('/api/workspaces')).json())).toHaveLength(before);
+  });
+
+  it('gives a second workspace of the same name the next free branch, and refuses a typed branch that exists', async () => {
+    const first = await create('Same name');
+    const second = await create('Same name');
+    expect(first.state.workspace.branch).toBe('drums/same-name');
+    expect(second.state.workspace.branch).toBe('drums/same-name-2');
+    expect(runGit(second.worktree, 'branch', '--show-current').trim()).toBe('drums/same-name-2');
+    const before = WorkspaceList.parse(await (await get('/api/workspaces')).json()).length;
+    const typed = await post('/api/workspaces', { goal: 'Typed', repos: [{ name: 'shop', base: 'main' }], branch: 'drums/same-name' });
+    expect(typed.status).toBe(409);
+    expect(await typed.text()).toContain('drums/same-name already exists in shop');
     expect(WorkspaceList.parse(await (await get('/api/workspaces')).json())).toHaveLength(before);
   });
 

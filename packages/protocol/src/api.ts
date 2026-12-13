@@ -36,7 +36,10 @@ export const CreateWorkspaceRequest = z
      */
     goal: z.string().trim().min(1).max(20_000).optional(),
     repos: z.array(z.object({ name: RepoName, base: BranchName })).max(20).default([]),
-    /** Without it, `drums/<id>`. */
+    /**
+     * Must not exist yet in any repo. Without it, drums makes `drums/<slug of the name>`, with `-2`, `-3`, … if that
+     * is taken; the workspace says which branch it got.
+     */
     branch: BranchName.optional(),
     /** The workspace's name, as typed in the dialog; with a goal, replaces the picker's title. */
     title: z.string().trim().min(1).max(300).optional(),

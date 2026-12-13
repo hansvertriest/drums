@@ -3,6 +3,7 @@ import type { AgentService } from '../agents/agent-service.js';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import { branchMapArtifactKind } from '../artifacts/branch-map.js';
 import type { CodeService } from '../code/code-service.js';
+import { refuseIfArchived } from '../agents/agent-records.js';
 import { InvalidError, NotFoundError } from '../errors.js';
 import type { FeedbackService } from '../feedback/feedback-service.js';
 import type { Clock } from '../ports/clock.js';
@@ -53,7 +54,7 @@ export interface WorkspaceServiceDeps {
   strategies: {
     /** The current version of this strategy. Throws if there is no such strategy. */
     pin(id: string): Promise<{ id: string; version: number }>;
-    /** What a workspace runs when nothing fits better. */
+    /** What a new orchestrated workspace runs when the request names no strategy. */
     fallback: string;
   };
   /** The workspace switched strategy. Supplied lazily: the orchestrator is built after this service. */
@@ -80,6 +81,21 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
     const started = [];
     for (const { role, instruction } of picks) started.push(await agents.start(id, role, instruction));
     return started;
+  };
+
+  const reportInstalls = async (id: WorkspaceId, agent: Agent['id'], failed: ReadonlyArray<{ repo: string; error: string }>) => {
+    for (const { repo, error } of failed) await agents.reportError(id, agent, `Could not install the dependencies of ${repo}: ${error}`);
+  };
+  /** Tells the workspace's first agent of the installs that failed before it had one, once. */
+  const reportPendingInstalls = async (id: WorkspaceId, agent: Agent['id']) => {
+    const found = await store.getWorkspace(id);
+    if (!found?.failedInstalls) return;
+    await store.updateWorkspace(id, (w) => {
+      const next = { ...w };
+      delete next.failedInstalls;
+      return next;
+    });
+    await reportInstalls(id, agent, found.failedInstalls);
   };
 
   const state: WorkspaceService['state'] = async (id) => {
@@ -123,31 +139,42 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
         await startAll(id, picks);
         return state(id);
       }
-      const name = branch ?? `drums/${id}`;
-      const { repos, failedInstalls } = await code.attach(id, requested, name);
+      // A branch drums names after the workspace moves to a free `-2`, `-3`, …; one the user typed must be new.
+      const derived = workspaceSlug(title ?? goal, '');
+      const requestedBranch = branch ? { name: branch, derived: false } : { name: `drums/${derived || id}`, derived: true };
+      const { repos, branch: name, failedInstalls } = await code.attach(id, requested, requestedBranch);
       const { picks, titled } = await decide();
-      await store.createWorkspace({ id, goal, ...titled, ...modeField, createdAt, agents: [], repos, branch: name, permissions: [], nudges: {}, handoversInARow: 0 });
+      // With no agent to start yet, failed installs wait on the workspace for the first one.
+      const pending = picks.length === 0 && failedInstalls.length > 0 ? { failedInstalls } : {};
+      await store.createWorkspace({ id, goal, ...titled, ...modeField, ...pending, createdAt, agents: [], repos, branch: name, permissions: [], nudges: {}, handoversInARow: 0 });
       await artifacts.createEmpty(id, { title: branchMapArtifactKind.name, kind: branchMapArtifactKind.id });
       await code.openAll(id);
       const [first] = await startAll(id, picks);
-      if (first) {
-        for (const { repo, error } of failedInstalls) {
-          await agents.reportError(id, first.id, `Could not install the dependencies of ${repo}: ${error}`);
-        }
-      }
+      if (first) await reportInstalls(id, first.id, failedInstalls);
       return state(id);
     },
     async begin(id, goal) {
       const found = await store.getWorkspace(id);
       if (!found) throw new NotFoundError(`No workspace ${id}.`);
+      refuseIfArchived(found);
       if (found.mode !== 'orchestrated') throw new InvalidError('Only an orchestrated workspace starts from its first message: add an agent.');
       const orchestrator = roles.list().find((role) => role.orchestrates);
       if (!orchestrator) throw new InvalidError('There is no orchestrator role.');
       if (found.goal || found.agents.length > 0 || beginning.has(id)) throw new InvalidError('This workspace has its goal already: message its orchestrator.');
       beginning.add(id);
       try {
+        // The goal goes first, as the orchestrator's overview shows it; a start that fails takes it back, so the
+        // workspace can begin again.
         await store.updateWorkspace(id, (w) => ({ ...w, goal }));
-        return await agents.start(id, orchestrator.id, goal);
+        let started: Agent;
+        try {
+          started = await agents.start(id, orchestrator.id, goal);
+        } catch (error) {
+          await store.updateWorkspace(id, (w) => ({ ...w, goal: '' }));
+          throw error;
+        }
+        await reportPendingInstalls(id, started.id);
+        return started;
       } finally {
         beginning.delete(id);
       }

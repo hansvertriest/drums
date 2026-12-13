@@ -60,17 +60,23 @@ watch(text, async () => {
 const send = async () => {
   const message = text.value.trim();
   if (!canSend.value || !workspaces.currentId) return;
+  const { upload, restore } = take();
   if (firstMessage.value) {
+    const ws = workspaces.currentId;
     text.value = '';
+    let started;
     try {
-      await workspaces.begin(message);
+      started = await workspaces.begin(message);
     } catch (error) {
       text.value = message;
+      restore();
       ui.report(error);
+      return;
     }
+    // The goal is text; images pasted with it follow straight after, to the orchestrator just started.
+    if (started && upload.length > 0) await api.sendMessage(ws, started.id, '', focus.focus, upload).catch(ui.report);
     return;
   }
-  const { upload, restore } = take();
   text.value = '';
   try {
     await api.sendMessage(workspaces.currentId, agent.value!.id, message, focus.focus, upload, recipient.about);

@@ -373,9 +373,26 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     async add(workspace, instruction) {
       const [view, found] = await Promise.all([workspaceOverview(overviewDeps, workspace), store.getWorkspace(workspace)]);
       refuseIfArchived(found);
+      // Until its first message starts the orchestrator, an agent added here would be taken for it.
+      const orchestrated = found?.mode === 'orchestrated';
+      if (orchestrated && !found.agents.some((agent) => roles.has(agent.role) && roles.get(agent.role).orchestrates)) {
+        throw new ConflictError('This workspace starts with its orchestrator: send it your first message.');
+      }
       const hasRepos = (found?.repos.length ?? 0) > 0;
       const pick = await pickOneRole({ picker: rolePicker, roles, fallback: firstRole }, { instruction, overview: view, hasRepos });
-      return service.start(workspace, pick.role, pick.instruction);
+      const started = await service.start(workspace, pick.role, pick.instruction);
+      // Installs that failed when the workspace opened with no agent are told to the first one added.
+      if (found?.failedInstalls) {
+        await store.updateWorkspace(workspace, (w) => {
+          const next = { ...w };
+          delete next.failedInstalls;
+          return next;
+        });
+        for (const { repo, error } of found.failedInstalls) {
+          await records.addError(workspace, started.id, `Could not install the dependencies of ${repo}: ${error}`);
+        }
+      }
+      return started;
     },
     async send(workspace, id, text, focus, images = [], about) {
       await records.findOpen(workspace, id);

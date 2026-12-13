@@ -20,14 +20,14 @@ describe('attaching repos', () => {
     const { harness, ws, state } = await codeWorkspace();
     const { worktrees, sessions } = harness.code.state;
     expect(worktrees.map((w) => [w.repo, w.path, w.branch, w.base])).toEqual([
-      ['/repos/api', `/workspaces/${ws}/api`, `drums/${ws}`, 'main'],
-      ['/repos/web', `/workspaces/${ws}/web`, `drums/${ws}`, 'dev'],
+      ['/repos/api', `/workspaces/${ws}/api`, 'drums/add-paging', 'main'],
+      ['/repos/web', `/workspaces/${ws}/web`, 'drums/add-paging', 'dev'],
     ]);
     expect(sessions.map((s) => [s.request.worktree, s.request.baseRef])).toEqual([
       [`/workspaces/${ws}/api`, 'main'],
       [`/workspaces/${ws}/web`, 'dev'],
     ]);
-    expect(state.workspace.branch).toBe(`drums/${ws}`);
+    expect(state.workspace.branch).toBe('drums/add-paging');
     expect(sessions[0]!.request.viewerUrl).toBe(`http://drums/map/${ws}/api/`);
     expect(sessions.map((s) => s.request.design)).toEqual([`/workspaces/${ws}/designs/api.dyffle.design.json`, `/workspaces/${ws}/designs/web.dyffle.design.json`]);
   });
@@ -43,6 +43,24 @@ describe('attaching repos', () => {
     const harness = createHarness();
     const { workspace } = await harness.services.workspaces.create({ goal: 'x', repos: repos.slice(0, 1), branch: 'hans/x' });
     expect(workspace.branch).toBe('hans/x');
+  });
+
+  it('moves a branch it names itself to the next free one when any picked repo has it', async () => {
+    const harness = createHarness();
+    await harness.services.workspaces.create({ goal: 'Add paging', repos: repos.slice(1) });
+    await harness.services.workspaces.create({ goal: 'Add paging', repos: repos.slice(1) });
+    const { workspace } = await harness.services.workspaces.create({ goal: 'Add paging', repos });
+    expect(workspace.branch).toBe('drums/add-paging-3');
+    expect(harness.code.state.worktrees.slice(-2).map((w) => w.branch)).toEqual(['drums/add-paging-3', 'drums/add-paging-3']);
+  });
+
+  it('refuses a typed branch that exists in a picked repo, and reuses nothing', async () => {
+    const harness = createHarness();
+    await harness.services.workspaces.create({ goal: 'x', repos: repos.slice(1), branch: 'hans/x' });
+    const before = harness.code.state.worktrees.length;
+    await expect(harness.services.workspaces.create({ goal: 'y', repos, branch: 'hans/x' })).rejects.toThrow('The branch hans/x already exists in web.');
+    expect(harness.code.state.worktrees).toHaveLength(before);
+    expect(await harness.services.workspaces.list()).toHaveLength(1);
   });
 
   it('removes what it added when a later repo fails, and leaves no workspace', async () => {
@@ -82,6 +100,23 @@ describe('attaching repos', () => {
     expect(state.workspace.agents).toHaveLength(1);
     expect(state.steps.filter((s) => s.kind === 'error')).toMatchObject([{ agent: state.workspace.agents[0]!.id, text: 'Could not install the dependencies of web: npm is not installed' }]);
     expect(harness.seen).toContainEqual({ type: 'agent.step', workspace: ws, step: expect.objectContaining({ kind: 'error' }) });
+  });
+
+  it('keeps a failed install of a workspace opened by name for its first agent, and tells it once', async () => {
+    const harness = createHarness();
+    harness.code.state.failInstall = 'web';
+    const peer = await harness.services.workspaces.create({ title: 'Paging', repos });
+    expect(peer.workspace.failedInstalls).toEqual([{ repo: 'web', error: 'npm is not installed' }]);
+    const added = await harness.services.agents.add(peer.workspace.id, 'Add paging');
+    const after = await harness.services.workspaces.state(peer.workspace.id);
+    expect(after.workspace.failedInstalls).toBeUndefined();
+    expect(after.steps.filter((s) => s.kind === 'error')).toMatchObject([{ agent: added.id, text: 'Could not install the dependencies of web: npm is not installed' }]);
+
+    const orchestrated = await harness.services.workspaces.create({ title: 'Paging', repos, mode: 'orchestrated' });
+    const orchestrator = await harness.services.workspaces.begin(orchestrated.workspace.id, 'Ship paging');
+    const begun = await harness.services.workspaces.state(orchestrated.workspace.id);
+    expect(begun.workspace.failedInstalls).toBeUndefined();
+    expect(begun.steps.filter((s) => s.kind === 'error')).toMatchObject([{ agent: orchestrator.id, text: 'Could not install the dependencies of web: npm is not installed' }]);
   });
 
   it('refuses a repo that is not a project, and the same repo twice', async () => {

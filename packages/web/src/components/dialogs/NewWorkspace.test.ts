@@ -4,9 +4,10 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NewWorkspace from './NewWorkspace.vue';
 
-const strategy = (id: string, name: string): Strategy => ({
+const strategy = (id: string, name: string, hidden = false): Strategy => ({
   id,
   builtIn: true,
+  ...(hidden ? { hidden } : {}),
   current: 0,
   versions: [{ version: 0, savedAt: '1970-01-01T00:00:00.000Z', name, whenToUse: name, playbook: name, settings: { autonomy: 2, reviews: 'end', taskSize: 'M' } }],
 });
@@ -15,7 +16,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const created: unknown[] = [];
 const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
   if (path === '/api/projects') return json([{ name: 'api', base: 'main', branches: ['main', 'dev'] }]);
-  if (path === '/api/strategies') return json([strategy('lean', 'Lean build'), strategy('explore', 'Explore')]);
+  if (path === '/api/strategies') return json([strategy('lean-build', 'Lean build'), strategy('explore', 'Explore'), strategy('default', 'Default', true)]);
   if (path === '/api/workspaces' && init?.method === 'POST') {
     created.push(JSON.parse(String(init.body)));
     return json({ error: 'stop here' }, 400);
@@ -53,15 +54,15 @@ describe('a new workspace', () => {
     dialog.unmount();
   });
 
-  it('is orchestrated by default on the default strategy, without letting drums choose', async () => {
+  it('is orchestrated by default on Lean build, offering only listed strategies, without letting drums choose', async () => {
     const dialog = await open();
     expect((dialog.get('label.orchestrate input').element as HTMLInputElement).checked).toBe(true);
     const select = dialog.get('select#strategy');
-    expect(select.findAll('option').map((o) => o.text())).toEqual(['Default', 'Lean build', 'Explore']);
-    expect((select.element as HTMLSelectElement).value).toBe('default');
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['Lean build', 'Explore']);
+    expect((select.element as HTMLSelectElement).value).toBe('lean-build');
     await dialog.get('input#name').setValue('Onboarding');
     await submit(dialog);
-    expect(created).toEqual([{ title: 'Onboarding', repos: [], mode: 'orchestrated', strategy: 'default' }]);
+    expect(created).toEqual([{ title: 'Onboarding', repos: [], mode: 'orchestrated', strategy: 'lean-build' }]);
     dialog.unmount();
   });
 
@@ -72,6 +73,16 @@ describe('a new workspace', () => {
     await dialog.get('input#name').setValue('Onboarding');
     await submit(dialog);
     expect(created).toEqual([{ title: 'Onboarding', repos: [] }]);
+    dialog.unmount();
+  });
+
+  it('sends no branch while it is still the one filled from the name, so drums can keep it unique', async () => {
+    const dialog = await open();
+    await dialog.get('input#name').setValue('Checkout v2');
+    await dialog.get('.repo input[type="checkbox"]').setValue(true);
+    expect((dialog.get('input#branch').element as HTMLInputElement).value).toBe('drums/checkout-v2');
+    await submit(dialog);
+    expect(created).toEqual([{ title: 'Checkout v2', repos: [{ name: 'api', base: 'main' }], mode: 'orchestrated', strategy: 'lean-build' }]);
     dialog.unmount();
   });
 
@@ -88,7 +99,7 @@ describe('a new workspace', () => {
     await dialog.get('input#name').setValue('Checkout v4');
     expect(branch()).toBe('fix/checkout');
     await submit(dialog);
-    expect(created).toEqual([{ title: 'Checkout v4', repos: [{ name: 'api', base: 'main' }], branch: 'fix/checkout', mode: 'orchestrated', strategy: 'default' }]);
+    expect(created).toEqual([{ title: 'Checkout v4', repos: [{ name: 'api', base: 'main' }], branch: 'fix/checkout', mode: 'orchestrated', strategy: 'lean-build' }]);
     dialog.unmount();
   });
 });

@@ -21,12 +21,16 @@ export interface CodeService {
    * Worktrees for a new workspace, all or none, with their dependencies installed. An install that
    * fails doesn't fail this: it comes back to be reported. Sessions start with `openAll`, once the
    * workspace exists, so nothing can open one before the installs are done.
+   *
+   * A branch the user named must be new in every repo: one that exists is refused, never reused, since it may be
+   * another workspace's. A branch drums made up (`derived`) moves on to the next free `<branch>-2`, `-3`, … instead.
+   * Comes back with the branch it used.
    */
   attach(
     workspace: WorkspaceId,
     requested: ReadonlyArray<{ name: string; base: string }>,
-    branch: string,
-  ): Promise<{ repos: WorkspaceRepo[]; failedInstalls: Array<{ repo: string; error: string }> }>;
+    branch: { name: string; derived: boolean },
+  ): Promise<{ repos: WorkspaceRepo[]; branch: string; failedInstalls: Array<{ repo: string; error: string }> }>;
   /** Starts the sessions now, so the map is ready when it is opened. Those that can't run try again on demand. */
   openAll(workspace: WorkspaceId): Promise<void>;
   /** With the mechanism that owns each symbol it names, in a model-aware repo. */
@@ -143,7 +147,7 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
       );
       return listed.flat();
     },
-    async attach(id, requested, branch) {
+    async attach(id, requested, { name: wantedBranch, derived }) {
       const known = projects.list();
       const names = new Set(requested.map((repo) => repo.name));
       if (names.size !== requested.length) throw new InvalidError('A repo can only be attached once.');
@@ -153,6 +157,15 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
         if (!project) throw new InvalidError(`There is no project called ${name}.`);
         return { name, base, source: project.path };
       });
+      const taken = new Map<string, string>();
+      for (const { name, source } of wanted) {
+        const { names } = await git.branches(source).catch(() => ({ names: [] as string[] }));
+        for (const existing of names) if (!taken.has(existing)) taken.set(existing, name);
+      }
+      const clash = taken.get(wantedBranch);
+      if (clash && !derived) throw new ConflictError(`The branch ${wantedBranch} already exists in ${clash}. Name another, or leave the branch to drums.`);
+      let branch = wantedBranch;
+      for (let n = 2; taken.has(branch); n++) branch = `${wantedBranch}-${n}`;
       const added: Array<{ source: string; name: string; branch?: string | undefined }> = [];
       const failedInstalls: Array<{ repo: string; error: string }> = [];
       try {
@@ -172,7 +185,7 @@ export function createCodeService(deps: CodeServiceDeps): CodeService {
         throw error instanceof ConflictError ? error : new ConflictError(message(error));
       }
       const repos = wanted.map(({ name, base, source }) => ({ name, base, source, delivered: [] }));
-      return { repos, failedInstalls };
+      return { repos, branch, failedInstalls };
     },
     async openAll(id) {
       const { repos } = await load(id);

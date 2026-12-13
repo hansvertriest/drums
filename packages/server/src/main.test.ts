@@ -107,7 +107,7 @@ describe('main', () => {
     const created = await send('POST', '/api/workspaces', { title: 'Paging', mode: 'orchestrated' });
     expect(created.status).toBe(201);
     const { workspace } = WorkspaceState.parse(await created.json());
-    expect(workspace).toMatchObject({ title: 'Paging', goal: '', agents: [], strategy: { id: 'default' } });
+    expect(workspace).toMatchObject({ title: 'Paging', goal: '', agents: [], strategy: { id: 'lean-build' } });
     expect((await send('POST', `/api/workspaces/${workspace.id}/begin`, { goal: ' ' })).status).toBe(400);
     const begun = await send('POST', `/api/workspaces/${workspace.id}/begin`, { goal: 'Ship paging' });
     expect(begun.status).toBe(201);

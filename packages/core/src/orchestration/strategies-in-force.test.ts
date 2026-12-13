@@ -43,10 +43,10 @@ describe('a workspace running a strategy', () => {
     expect((await store.listTurns(ws))[0]!.strategy).toEqual({ id: 'careful', version: 1 });
   });
 
-  it('runs the default strategy when none is chosen, without asking the picker', async () => {
+  it('runs Lean build when none is chosen, without asking the picker', async () => {
     const harness = createHarness();
     const { workspace } = await harness.services.workspaces.create({ goal: 'Fix a typo', mode: 'orchestrated' });
-    expect(workspace.strategy).toEqual({ id: 'default', version: 0 });
+    expect(workspace.strategy).toEqual({ id: 'lean-build', version: 0 });
     expect(harness.picker.asked).toHaveLength(0);
   });
 

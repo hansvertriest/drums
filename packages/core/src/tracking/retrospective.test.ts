@@ -99,7 +99,7 @@ describe('the retrospective of a workspace', () => {
     expect(await harness.services.tasks.get(ws.id, 't1')).toMatchObject({ kind: 'review' });
     const result = await harness.services.tracking.retrospective(ws.id);
     expect(result.plan).toMatchObject({ planned: 1, ran: 1, added: [], dropped: [] });
-    expect(result.vsIntent.autonomy).toBe(2);
+    expect(result.vsIntent.autonomy).toBe(3);
   });
 
   it('is refused for a peer workspace', async () => {

@@ -74,7 +74,7 @@ describe('WorkspaceService', () => {
     const { workspace } = await services.workspaces.create({ title: 'Checkout v2', repos: [{ name: 'api', base: 'main' }] });
     expect(workspace).toMatchObject({ title: 'Checkout v2', goal: '', agents: [] });
     expect(workspace.id).toMatch(/^checkout-v2-[a-z0-9]+$/);
-    expect(workspace.branch).toBe(`drums/${workspace.id}`);
+    expect(workspace.branch).toBe('drums/checkout-v2');
     expect(picker.asked).toHaveLength(0);
     expect(backend.sessions).toHaveLength(0);
     const named = await services.workspaces.create({ title: 'Other', repos: [{ name: 'api', base: 'main' }], branch: 'drums/other' });

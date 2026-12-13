@@ -32,7 +32,7 @@ export const MAX_WHEN_TO_USE_LENGTH = 160;
 /** What one version says. Version 0 is a built-in's code; saved versions count up from 1 and are never rewritten. */
 export const StrategyDraft = z.object({
   name: z.string().trim().min(1).max(80),
-  /** One line the strategy picker reads to suggest it for a goal. */
+  /** One line for people: what goals the strategy is for. Shown in Settings and when picking one. */
   whenToUse: z.string().trim().min(1).max(MAX_WHEN_TO_USE_LENGTH),
   playbook: z.string().trim().min(1).max(MAX_PLAYBOOK_LENGTH),
   settings: StrategySettings,
@@ -48,7 +48,9 @@ export const StrategyVersion = StrategyDraft.extend({
 export type StrategyVersion = z.infer<typeof StrategyVersion>;
 
 /** The built-in strategy a new orchestrated workspace runs unless another is picked. */
-export const DEFAULT_STRATEGY = 'default';
+export const DEFAULT_STRATEGY = 'lean-build';
+/** The hidden built-in from before strategies: kept for the workspaces pinned to it, never offered. */
+export const LEGACY_STRATEGY = 'default';
 
 export const Strategy = z.object({
   id: StrategyId,

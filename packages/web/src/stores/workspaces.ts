@@ -127,10 +127,11 @@ export const useWorkspaces = defineStore('workspaces', () => {
 
   /** An orchestrated workspace opened without a goal: the first message becomes its goal and starts the orchestrator. */
   const begin = async (goal: string) => {
-    if (!currentId.value) return;
+    if (!currentId.value) return undefined;
     const agent = await api.begin(currentId.value, goal);
     agents.add(agent);
     await refreshList();
+    return agent;
   };
 
   const closeAgent = async (id: AgentId) => {

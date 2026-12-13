@@ -43,7 +43,7 @@ export function createFakeCode() {
       return { createdBranch: true };
     },
     removeWorktree: async ({ path }) => void state.removed.push(path),
-    branches: async (repo) => ({ names: ['dev', 'main'], current: repo.endsWith('web') ? 'dev' : 'main' }),
+    branches: async (repo) => ({ names: ['dev', 'main', ...state.worktrees.filter((w) => w.repo === repo).map((w) => w.branch)], current: repo.endsWith('web') ? 'dev' : 'main' }),
     changes: async (worktree) => state.changes.get(worktree) ?? { files: 1, additions: 2, deletions: 1 },
     hasUncommitted: async (worktree) => state.uncommitted.has(worktree),
   };
