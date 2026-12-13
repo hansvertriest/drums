@@ -15,9 +15,17 @@ async function openNewWorkspace(page) {
   const main = page.locator('.action-button.primary:visible', { hasText: 'New workspace' });
   if (await main.count()) return main.first().click();
   // Phone: the strip lives in a drawer behind the Workspaces button.
-  if (!(await page.locator('button.new:visible').count())) await page.locator('button.menu[aria-label="Workspaces"]').click();
+  // The closed drawer is translated off-screen, which Playwright still counts as visible,
+  // so open it by its toggle's state rather than by the button's visibility.
+  const menu = page.locator('button.menu[aria-label="Workspaces"]:visible');
+  if ((await menu.count()) && (await menu.getAttribute('aria-expanded')) !== 'true') {
+    await menu.click();
+    await page.waitForTimeout(400); // let the drawer slide in
+  }
   // The desktop rail is 56px wide and the label overflows it: click the + icon, as a person would.
-  await page.locator('button.new:visible').first().click({ position: { x: 20, y: 24 } });
+  const plus = page.locator('button.new:visible').first();
+  const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  await (touch ? plus.tap({ position: { x: 20, y: 24 } }) : plus.click({ position: { x: 20, y: 24 } }));
 }
 
 export default async function steps(page, { device, shot }) {
@@ -31,6 +39,8 @@ export default async function steps(page, { device, shot }) {
   log(device, 'strategy', await dialog.locator('#strategy option:checked').textContent());
   const name = `Check ${device} ${Date.now().toString(36)}`;
   await page.fill('#name', name);
+  // The project list loads after the dialog opens.
+  await dialog.locator('.repo').first().waitFor({ timeout: 5000 }).catch(() => {});
   const repo = dialog.locator('.repo .pick input').first();
   if (await repo.count()) {
     await repo.check();
@@ -58,12 +68,12 @@ export default async function steps(page, { device, shot }) {
   log(device, 'archived', archived.status());
 
   // Settings → Coder: the prompt anatomy.
-  await page.goto('/#/settings/roles');
+  await page.goto(`${base}/#/settings/roles`);
   await page.locator('nav.roles button.role:visible', { hasText: 'Coder' }).first().click();
   const anatomy = page.locator('section.anatomy');
   await anatomy.waitFor({ timeout: 10000 });
   await anatomy.locator('article.block').first().waitFor({ timeout: 10000 });
-  log(device, 'anatomy parts', await anatomy.locator('article.block .head b, article.block .head').allTextContents().then((t) => t.map((s) => s.replace(/\s+/g, ' ').trim())));
+  log(device, 'anatomy parts', await anatomy.locator('article.block .head b').allTextContents().then((t) => t.map((s) => s.replace(/\s+/g, ' ').trim())));
   await shot('anatomy');
   await anatomy.scrollIntoViewIfNeeded();
   await page.mouse.wheel(0, 800);
@@ -72,7 +82,7 @@ export default async function steps(page, { device, shot }) {
   // "What it was told".
   const list = await (await page.request.get(`${base}/api/workspaces`)).json();
   const toldWs = process.env.TOLD_WS ?? list.find((w) => !w.archived)?.id;
-  await page.goto(`/#/w/${encodeURIComponent(toldWs)}`);
+  await page.goto(`${base}/#/w/${encodeURIComponent(toldWs)}`);
   const pin = page.locator('[data-node="orchestrator"]');
   await pin.waitFor({ timeout: 10000 });
   if ((await pin.locator('.toggle').getAttribute('aria-expanded')) !== 'true') await pin.locator('.toggle').click();
@@ -81,7 +91,7 @@ export default async function steps(page, { device, shot }) {
   await sheet.waitFor({ timeout: 10000 });
   await page.waitForTimeout(500);
   log(device, 'told workspace', toldWs);
-  log(device, 'told empty', await visible(sheet.locator('.empty')));
+  log(device, 'told empty', await visible(sheet.locator('.empty')) && (await sheet.locator('.empty').first().textContent()).trim());
   const switches = sheet.locator('input[role="switch"]:not([disabled])');
   log(device, 'told switches', await switches.count());
   await shot('told');
