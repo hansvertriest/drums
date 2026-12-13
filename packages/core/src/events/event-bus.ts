@@ -1,3 +1,9 @@
+/**
+ * @mechanic event-bus
+ * @responsibility Carry domain events from the services that emit them to whoever listens.
+ * @hides Who listens: emitters never know their listeners.
+ * @interface `emit` an event; `on` one type or `onAny`, each returning an unsubscribe.
+ */
 import type { DomainEvent } from '@drums/protocol';
 
 export type DomainEventType = DomainEvent['type'];

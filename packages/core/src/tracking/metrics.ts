@@ -1,3 +1,4 @@
+/** @mechanic tracking */
 import type { RoleId, StatusMark, Task, TurnRecord, UsageTotals, WorkspaceMetrics } from '@drums/protocol';
 import { spansIn, unionLength } from './intervals.js';
 import { usageByTask } from './task-usage.js';

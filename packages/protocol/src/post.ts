@@ -99,7 +99,12 @@ export const DecisionPost = Base.extend({
 });
 export type DecisionPost = z.infer<typeof DecisionPost>;
 
-/** A thread entry. */
+/**
+ * A thread entry.
+ *
+ * @entity post
+ * @holds A thread entry of one kind: note, version, checkpoint, message, feedback, handover, task or decision.
+ */
 export const Post = z.discriminatedUnion('kind', [NotePost, VersionPost, CheckpointPost, MessagePost, FeedbackPost, HandoverPost, TaskPost, DecisionPost]);
 export type Post = z.infer<typeof Post>;
 

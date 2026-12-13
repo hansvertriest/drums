@@ -1,3 +1,4 @@
+/** @mechanic turn-checks */
 import type { TurnCheck } from './turn-check.js';
 
 const ARTIFACT_FILE = /\.html?$/i;

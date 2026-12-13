@@ -21,6 +21,10 @@ export const ArtifactVersion = z.object({
 });
 export type ArtifactVersion = z.infer<typeof ArtifactVersion>;
 
+/**
+ * @entity artifact
+ * @holds A living document: its title, kind, renderer and its immutable versions, each with author, note and time.
+ */
 export const Artifact = ArtifactMeta.extend({
   /** Which frontend renderer shows it; named by the artifact kind. */
   renderer: z.string().min(1),

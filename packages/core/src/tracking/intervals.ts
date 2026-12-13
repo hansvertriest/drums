@@ -1,3 +1,4 @@
+/** @mechanic tracking */
 import type { StatusMark } from '@drums/protocol';
 
 type Span = readonly [start: number, end: number];

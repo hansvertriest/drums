@@ -1,3 +1,4 @@
+/** @mechanic turn-checks */
 import type { AgentId, NudgeCounts, RoleId, WorkspaceId } from '@drums/protocol';
 import { NotFoundError } from '../../errors.js';
 import type { Clock } from '../../ports/clock.js';

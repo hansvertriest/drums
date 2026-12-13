@@ -1,3 +1,4 @@
+/** @mechanic artifact-versions */
 import type { ArtifactKindId } from '@drums/protocol';
 
 /** How a kind's versions are validated and which frontend renderer shows them. */

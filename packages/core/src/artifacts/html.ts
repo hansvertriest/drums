@@ -1,3 +1,4 @@
+/** @mechanic artifact-versions */
 import { InvalidError } from '../errors.js';
 import type { ArtifactKindDefinition } from './artifact-kind.js';
 

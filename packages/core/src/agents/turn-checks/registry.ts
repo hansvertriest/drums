@@ -1,3 +1,4 @@
+/** @mechanic turn-checks */
 import { createRegistry, type Registry } from '../../registry/registry.js';
 import { artifactFileWritten } from './artifact-file-written.js';
 import { modelCheckErrors } from './model-check-errors.js';

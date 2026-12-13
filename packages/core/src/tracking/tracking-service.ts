@@ -1,3 +1,10 @@
+/**
+ * @mechanic tracking
+ * @responsibility Record what the metrics need and compute a workspace's metrics and retrospective from it.
+ * @hides How waiting time, throughput and cost are computed from turns, tasks and status marks.
+ * @interface events in; `metrics` and `retrospective` per workspace out, and `metrics.changed` events.
+ * @dependsOn event-bus, post, task, workspace
+ */
 import type { AgentId, AgentStatus, Autonomy, Retrospective, WorkspaceId, WorkspaceMetrics } from '@drums/protocol';
 import { ConflictError, NotFoundError } from '../errors.js';
 import type { EventBus, Unsubscribe } from '../events/event-bus.js';

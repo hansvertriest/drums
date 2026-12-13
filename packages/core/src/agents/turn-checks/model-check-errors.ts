@@ -1,3 +1,4 @@
+/** @mechanic turn-checks */
 import type { TurnCheck } from './turn-check.js';
 
 /** At most this many problem lines per nudge: the agent runs the check itself for the rest. */

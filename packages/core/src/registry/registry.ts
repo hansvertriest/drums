@@ -1,3 +1,9 @@
+/**
+ * @mechanic registry
+ * @responsibility Look up modules by id from a fixed list.
+ * @hides How entries are stored, and the check for duplicate and unknown ids.
+ * @interface a label and a list in; `get`, `has` and `list` out.
+ */
 /** A lookup over a list of modules. Roles, tools and artifact kinds all use it. */
 export interface Registry<T extends { id: string }> {
   get(id: string): T;

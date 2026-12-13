@@ -1,3 +1,4 @@
+/** @mechanic strategies */
 import { createRegistry, type Registry } from '../../registry/registry.js';
 import type { BuiltInStrategy } from './built-in-strategy.js';
 import { deepTechnicalStrategy } from './deep-technical.js';

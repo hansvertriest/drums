@@ -5,6 +5,11 @@ import { TaskId } from './task.js';
 export const AgentStatus = z.enum(['running', 'input', 'review', 'idle']);
 export type AgentStatus = z.infer<typeof AgentStatus>;
 
+/**
+ * @entity agent
+ * @holds One agent in a workspace: its role, name, status, session, and the task it was started for.
+ * @invariant `name` is not empty.
+ */
 export const Agent = z.object({
   id: AgentId,
   role: RoleId,

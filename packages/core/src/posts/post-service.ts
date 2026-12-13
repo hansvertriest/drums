@@ -1,3 +1,10 @@
+/**
+ * @mechanic posts-feed
+ * @responsibility Add posts to a workspace's thread, and give each agent the feed of what the others posted.
+ * @hides The order posts get their time and place in the feed, and which posts count as written by an agent.
+ * @interface `add`, `list`, `feed` since a cursor, and `image`.
+ * @dependsOn agent, event-bus, post
+ */
 import type { AgentId, ImageName, Post, PostDraft, WorkspaceId } from '@drums/protocol';
 import { NotFoundError } from '../errors.js';
 import { createTurns } from '../concurrency/turns.js';

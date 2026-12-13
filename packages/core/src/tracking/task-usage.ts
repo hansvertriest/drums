@@ -1,3 +1,4 @@
+/** @mechanic tracking */
 import type { Task, TaskUsage, TurnRecord } from '@drums/protocol';
 
 /**

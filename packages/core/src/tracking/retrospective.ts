@@ -1,3 +1,4 @@
+/** @mechanic tracking */
 import type { Autonomy, Post, Retrospective, Task, Workspace, WorkspaceMetrics } from '@drums/protocol';
 
 /** How many tasks the cost section names. */

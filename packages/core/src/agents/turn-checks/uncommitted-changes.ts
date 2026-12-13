@@ -1,3 +1,4 @@
+/** @mechanic turn-checks */
 import type { TurnCheck } from './turn-check.js';
 
 /** Looks at the worktrees themselves, so it holds for changes made any way at all, the shell included. */

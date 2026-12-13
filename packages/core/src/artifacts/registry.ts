@@ -1,3 +1,4 @@
+/** @mechanic artifact-versions */
 import { createRegistry, type Registry } from '../registry/registry.js';
 import type { ArtifactKindDefinition } from './artifact-kind.js';
 import { branchMapArtifactKind } from './branch-map.js';

@@ -1,3 +1,4 @@
+/** @mechanic artifact-versions */
 import { BranchMapVersion } from '@drums/protocol';
 import { InvalidError } from '../errors.js';
 import type { ArtifactKindDefinition } from './artifact-kind.js';

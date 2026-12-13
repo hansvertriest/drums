@@ -1,3 +1,4 @@
+/** @mechanic agent-tools */
 import { createRegistry, type Registry } from '../registry/registry.js';
 import { answerTaskTool } from './answer-task.js';
 import { artifactCreateTool } from './artifact-create.js';

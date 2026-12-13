@@ -1,3 +1,10 @@
+/**
+ * @mechanic turn-checks
+ * @responsibility Check what a turn left undone and nudge the agent.
+ * @hides What each check looks at, how often a turn may be nudged, and what drums does itself when a nudge is ignored.
+ * @interface a check is an id, a nudge and `detect` (plus `whenIgnored`); the end of a turn in, at most one nudge message out.
+ * @dependsOn agent, post, posts-feed, registry, workspace
+ */
 import type { Agent, AgentId, Post, Workspace, WorkspaceId } from '@drums/protocol';
 import type { CodeService } from '../../code/code-service.js';
 import type { RoleDefinition } from '../../roles/role-definition.js';

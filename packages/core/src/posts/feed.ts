@@ -1,3 +1,4 @@
+/** @mechanic posts-feed */
 import type { Agent, AgentId, ArtifactId, HandoverPost, Post, VersionNumber } from '@drums/protocol';
 
 /** Posts an agent wrote, as opposed to what the user sent it. */

@@ -1,3 +1,4 @@
+/** @mechanic agent-tools */
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';
 import type { BoundTool } from '../ports/agent-backend.js';
 import type { ToolContext, ToolDefinition } from './tool-definition.js';

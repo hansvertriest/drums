@@ -38,6 +38,11 @@ export const Budget = z.object({
 });
 export type Budget = z.infer<typeof Budget>;
 
+/**
+ * @entity workspace
+ * @holds One piece of work: its goal, agents, repos and branch, permissions, mode, strategy, autonomy and budget.
+ * @dependsOn agent
+ */
 export const Workspace = z.object({
   id: WorkspaceId,
   goal: z.string().min(1),

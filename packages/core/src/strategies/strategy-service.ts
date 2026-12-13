@@ -1,3 +1,10 @@
+/**
+ * @mechanic strategies
+ * @responsibility Keep strategies, built-in and saved, as versions, and apply the changes a retrospective proposes.
+ * @hides How built-ins merge with stored versions, and that a proposal only applies from the user's sent answer.
+ * @interface list, get, create and save strategies; propose and apply changes to strategies and role prompts.
+ * @dependsOn registry
+ */
 import type { CreateStrategyRequest, Strategy, StrategyDraft, StrategyId, StrategyVersion } from '@drums/protocol';
 import { StrategyId as StrategyIdSchema } from '@drums/protocol';
 import { ConflictError, InvalidError, NotFoundError } from '../errors.js';

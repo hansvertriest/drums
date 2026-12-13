@@ -1,3 +1,4 @@
+/** @mechanic strategies */
 /** Lines past which a diff stops matching line by line and shows the old and new text whole. */
 const MAX_LINES = 2000;
 

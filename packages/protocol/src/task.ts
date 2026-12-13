@@ -24,7 +24,14 @@ export type TaskKind = z.infer<typeof TaskKind>;
 
 export const FINAL_TASK_STATUSES: readonly TaskStatus[] = ['done', 'failed', 'cancelled'];
 
-/** One piece of delegated work: the unit throughput, cycle time and the task tree are measured in. */
+/**
+ * One piece of delegated work: the unit throughput, cycle time and the task tree are measured in.
+ *
+ * @entity task
+ * @holds One piece of delegated work: who delegated it to which role, its instruction, status, agent, result and times.
+ * @invariant `id` is `t` followed by a number.
+ * @invariant `title` is 1 to 80 characters after trimming.
+ */
 export const Task = z.object({
   id: TaskId,
   /** The task this one was delegated from. */

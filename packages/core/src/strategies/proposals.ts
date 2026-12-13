@@ -1,3 +1,4 @@
+/** @mechanic strategies */
 import {
   proposalControl,
   StrategySettings as StrategySettingsSchema,

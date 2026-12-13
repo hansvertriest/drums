@@ -1,3 +1,10 @@
+/**
+ * @mechanic artifact-versions
+ * @responsibility Keep each artifact's immutable versions, validated by its kind, and post each new version in the thread.
+ * @hides How versions are numbered and stored, the refusal of an update on an old base, and the checks each kind makes.
+ * @interface create, update on a base version, read, list and archive; artifact kinds come from their registry.
+ * @dependsOn artifact, event-bus, posts-feed, registry
+ */
 import type {
   AgentId,
   Artifact,

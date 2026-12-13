@@ -1,3 +1,10 @@
+/**
+ * @mechanic agent-tools
+ * @responsibility Define the tools agents call, bind them to their caller and list them.
+ * @hides How input is validated and how refusals become text the agent can act on.
+ * @interface `defineTool` with an input schema and a handler over `ToolServices`; `bindTool` gives a tool the backend can call.
+ * @dependsOn artifact-versions, posts-feed, registry, task
+ */
 import type { AgentId, ArtifactKindId, Decision, Proposal, ProposalChange, ProposalTarget, Retrospective, RoleId, Task, TaskId, TaskKind, ToolId, WorkspaceId } from '@drums/protocol';
 import type { z } from 'zod';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
