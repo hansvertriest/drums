@@ -3,7 +3,9 @@
  * drums starts one per worktree with `fork` and talks to it over IPC (`host-protocol.ts`). It imports only
  * dyffle and Node, and type-only imports, so Node can run it as TypeScript as well as built.
  */
-import { existsSync, unwatchFile, watchFile } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, rmSync, unwatchFile, watchFile } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LiveSession, readDesign, type Design, type Index } from 'dyffle';
 import type { HostError, HostMessage, HostRequest, StartOptions } from './host-protocol.js';
@@ -25,14 +27,30 @@ function readDesignIn(file: string): DesignRead {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/**
+ * Removes the lock on dyffle's own git index of `root`, and says whether there was one. dyffle runs
+ * `git add -A` into that index (`<git-dir>/dyffle-index`, per worktree) on every tick, and a `git add` cut
+ * off mid-way leaves the lock behind, after which every tick fails. Only this host writes that index, so a
+ * lock there before its session starts is stale. Git's own `index.lock` is never touched.
+ */
+export function removeStaleIndexLock(root: string): boolean {
+  const index = resolve(root, execFileSync('git', ['rev-parse', '--git-path', 'dyffle-index'], { cwd: root, encoding: 'utf8' }).trim());
+  const lock = `${index}.lock`;
+  if (!existsSync(lock)) return false;
+  rmSync(lock, { force: true });
+  return true;
+}
+
 /** What the host uses of a `LiveSession`. */
 export type HostSession = Pick<LiveSession, 'start' | 'stop' | 'announce' | 'unannounce' | 'subscribe' | 'tick' | 'labels' | 'index' | 'views' | 'source' | 'review' | 'saveReview'>;
 
 /** Everything the host touches outside itself, so tests can drive it without a process or a repo. */
 export interface HostDeps {
   send(message: HostMessage): void;
-  /** A session, not started yet. */
-  session(options: StartOptions, design: Design | undefined): HostSession;
+  /** A session, not started yet, that tells `log` what it does. */
+  session(options: StartOptions, design: Design | undefined, log: (message: string) => void): HostSession;
+  /** Removes a stale lock on dyffle's own index of `root`, and says whether there was one. */
+  removeStaleIndexLock(root: string): boolean;
   readDesign(file: string): DesignRead;
   /** Calls `changed` whenever the file appears, changes or goes. */
   watch(file: string, changed: () => void): void;
@@ -59,6 +77,22 @@ export function createHost(deps: HostDeps) {
   /** Settles when no restart is under way, and always resolves. Calls wait for it, so none lands on a session being replaced. */
   let settled: Promise<void> = Promise.resolve();
   let restartQueued = false;
+  /** The last watch error reported, so one that fails every tick is reported once until something else happens. */
+  let lastWatchError: string | undefined;
+
+  /**
+   * What a session logs: its failures go to drums' log, the rest of its chatter doesn't. dyffle's watch
+   * loop logs a tick that throws and goes on, so this is the only place such a failure shows.
+   */
+  function sessionLog(message: string) {
+    if (!message.startsWith('dyffle watch:') && !message.startsWith('warning:')) {
+      lastWatchError = undefined;
+      return;
+    }
+    if (message === lastWatchError) return;
+    lastWatchError = message;
+    deps.error(`drums: the dyffle session of ${options?.root}: ${message}`);
+  }
 
   const live = async () => {
     await settled;
@@ -68,7 +102,7 @@ export function createHost(deps: HostDeps) {
 
   /** A session with this design. Its first build tells subscribers every view changed, so open maps refresh. */
   async function open(design: Design | undefined) {
-    const next = deps.session(options!, design);
+    const next = deps.session(options!, design, sessionLog);
     next.subscribe((event, data) => deps.send({ type: 'event', event, data }));
     try {
       await next.start();
@@ -101,6 +135,16 @@ export function createHost(deps: HostDeps) {
       }
     }
     throw first;
+  }
+
+  /** Before the first session starts. Not while one runs: a git of its own may hold the lock then. */
+  function clearStaleLock(root: string) {
+    try {
+      if (deps.removeStaleIndexLock(root)) deps.log(`drums: removed a stale dyffle index lock in ${root}`);
+    } catch (error) {
+      // The session reports a root that isn't a git worktree itself.
+      deps.error(`drums: could not check for a stale dyffle index lock in ${root}`, error);
+    }
   }
 
   async function close() {
@@ -164,6 +208,7 @@ export function createHost(deps: HostDeps) {
           designError = read.reason;
           deps.error(`drums: leaving out a design dyffle can't read: ${read.reason}`);
         }
+        clearStaleLock(options.root);
         await openFirst([read.ok ? read.design : undefined, undefined]);
         deps.watch(options.design, restart);
         return undefined;
@@ -218,7 +263,8 @@ function serve() {
     send: (message) => {
       if (process.connected) process.send?.(message);
     },
-    session: ({ root, baseRef, baseCacheDir }, design) => new LiveSession({ root, baseRef, baseCacheDir, design }),
+    session: ({ root, baseRef, baseCacheDir }, design, log) => new LiveSession({ root, baseRef, baseCacheDir, design, log }),
+    removeStaleIndexLock,
     readDesign: readDesignIn,
     // Polling, not fs.watch: the file and its folder may not exist yet, and a rename replaces the file.
     watch: (file, changed) =>

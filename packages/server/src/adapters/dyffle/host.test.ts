@@ -1,7 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Design } from 'dyffle';
 import { describe, expect, it, vi } from 'vitest';
 import type { HostMessage, HostRequest, StartOptions } from './host-protocol.js';
-import { createHost, type DesignRead, type HostSession } from './host.js';
+import { createHost, removeStaleIndexLock, type DesignRead, type HostSession } from './host.js';
 
 const OPTIONS: StartOptions = { root: '/repo', baseRef: 'main', baseCacheDir: '/cache', viewerUrl: 'http://x/', design: '/designs/repo.dyffle.design.json' };
 const design = (title: string) => ({ modelVersion: 1, source: 'design', title, mechanisms: [], entities: [] }) as unknown as Design;
@@ -16,7 +20,11 @@ function gate() {
 /** A host with fake sessions: each records its design, and `index(0)` gives the JSON set for it. */
 function setup() {
   const sent: HostMessage[] = [];
-  const sessions: Array<{ design?: Design; stopped: boolean; json?: string }> = [];
+  const sessions: Array<{ design?: Design; stopped: boolean; json?: string; log: (message: string) => void }> = [];
+  /** Roots with a stale lock on dyffle's index, and what happened in order. */
+  const locks = new Set<string>();
+  const events: string[] = [];
+  const errors: string[] = [];
   let read: DesignRead = { ok: true };
   let changed = () => {};
   /** Titles of designs dyffle can't start with. */
@@ -27,11 +35,12 @@ function setup() {
 
   const host = createHost({
     send: (message) => void sent.push(message),
-    session: (_options, d) => {
-      const state = { design: d, stopped: false, json: JSON.stringify({ model: { title: d?.title ?? 'none' }, design: d }) as string | undefined };
+    session: (_options, d, log) => {
+      const state = { design: d, stopped: false, json: JSON.stringify({ model: { title: d?.title ?? 'none' }, design: d }) as string | undefined, log };
       sessions.push(state);
       const session: Partial<HostSession> = {
         start: async () => {
+          events.push(locks.size ? 'start with a lock' : 'start');
           const waiting = hold;
           hold = undefined;
           if (waiting) await waiting;
@@ -50,11 +59,15 @@ function setup() {
       };
       return session as HostSession;
     },
+    removeStaleIndexLock: (root) => {
+      events.push(`clear ${root}`);
+      return locks.delete(root);
+    },
     readDesign: () => read,
     watch: (_file, onChange) => void (changed = onChange),
     unwatch: () => {},
     log: () => {},
-    error: () => {},
+    error: (message) => void errors.push(message),
   });
 
   let id = 0;
@@ -74,6 +87,9 @@ function setup() {
     model,
     sessions,
     failing,
+    locks,
+    events,
+    errors,
     get parses() {
       return parses;
     },
@@ -176,5 +192,64 @@ describe('the dyffle host', () => {
     h.setRead({ ok: true, design: design('next') });
     h.change();
     expect((await h.model()).model).toEqual({ title: 'next' });
+  });
+
+  it('clears a stale lock on dyffle\'s index before its first session starts', async () => {
+    const h = setup();
+    h.locks.add('/repo');
+    await h.call('start', OPTIONS);
+    expect(h.events).toEqual(['clear /repo', 'start']);
+    expect(await h.call('labels')).toEqual(['none']);
+    // A restart doesn't clear it: the running session's git may hold it.
+    h.setRead({ ok: true, design: design('next') });
+    h.change();
+    await h.call('labels');
+    expect(h.events.filter((event) => event.startsWith('clear'))).toHaveLength(1);
+  });
+
+  it('reports a watch error once while it repeats, and again after the session recovers', async () => {
+    const h = setup();
+    await h.call('start', OPTIONS);
+    const { log } = h.sessions[0]!;
+    const failure = 'dyffle watch: Unable to create \'/repo/.git/dyffle-index.lock\': File exists.';
+    log(failure);
+    log(failure);
+    log('Indexing main at 1234567');
+    expect(h.errors).toEqual([`drums: the dyffle session of /repo: ${failure}`]);
+    log('Branch dyffle updated: 1 files changed, 0 uncommitted (5 ms)');
+    log(failure);
+    expect(h.errors).toHaveLength(2);
+  });
+});
+
+describe('removeStaleIndexLock', () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+
+  it('removes the lock on dyffle\'s index of a worktree, and leaves git\'s own lock alone', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'drums-lock-')));
+    try {
+      const main = join(dir, 'main');
+      git(dir, 'init', '-q', '-b', 'main', main);
+      git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+      const tree = join(dir, 'tree');
+      git(main, 'worktree', 'add', '-q', '-b', 'side', tree);
+
+      const own = join(main, '.git', 'worktrees', 'tree');
+      writeFileSync(join(own, 'dyffle-index.lock'), '');
+      writeFileSync(join(own, 'index.lock'), '');
+      writeFileSync(join(main, '.git', 'dyffle-index.lock'), '');
+
+      expect(removeStaleIndexLock(tree)).toBe(true);
+      expect(existsSync(join(own, 'dyffle-index.lock'))).toBe(false);
+      expect(existsSync(join(own, 'index.lock'))).toBe(true);
+      // The main checkout's lock is its own session's.
+      expect(existsSync(join(main, '.git', 'dyffle-index.lock'))).toBe(true);
+      expect(removeStaleIndexLock(tree)).toBe(false);
+
+      expect(removeStaleIndexLock(main)).toBe(true);
+      expect(existsSync(join(main, '.git', 'dyffle-index.lock'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
