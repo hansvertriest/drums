@@ -41,18 +41,19 @@ export function createTts({ url, model, voice, cacheMs = DEFAULT_CACHE_MS, probe
       return probed.result;
     },
 
-    async speak(text) {
+    async speak(text, signal) {
+      const timeout = AbortSignal.timeout(speakTimeoutMs);
       let response: Response;
       try {
         response = await fetch(new URL('v1/audio/speech', base), {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ model, voice, input: text, response_format: 'mp3' }),
-          signal: AbortSignal.timeout(speakTimeoutMs),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (error) {
-        // It answered a moment ago, perhaps; look again next time.
-        probed = undefined;
+        // It answered a moment ago, perhaps; look again next time. Not when the asker went away.
+        if (!signal?.aborted) probed = undefined;
         throw new SpeechError(`The TTS server could not be reached: ${(error as Error).message}`);
       }
       if (!response.ok) throw new SpeechError(`The TTS server answered ${response.status}: ${(await response.text()).slice(0, 200)}`);

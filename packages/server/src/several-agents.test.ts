@@ -153,8 +153,11 @@ describe('Reopen over HTTP', () => {
     await endTurns(ws, [fake.sessions.at(-1)!]);
     // Autonomy 3, so the delegation needs no approved plan.
     expect((await send('PATCH', `/api/workspaces/${ws}`, { autonomy: 3 })).status).toBe(200);
+    const before = fake.sessions.length;
     await tool(fake.sessions.at(-1)!, 'delegate', { role: 'reviewer', title: 'Review it', instruction: 'Check it' });
     await until(async () => (await stateOf(ws)).workspace.agents.length === 2);
+    // The reviewer is in the state before its session has started: wait for that too.
+    await until(async () => fake.sessions.length > before);
     const reviewer = (await stateOf(ws)).workspace.agents[1]!;
     const session = fake.sessions.at(-1)!;
     await tool(session, 'report_back', { summary: 'Looks good.' });

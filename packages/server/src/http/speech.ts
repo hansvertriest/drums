@@ -25,8 +25,8 @@ export interface SpokenAudio {
 export interface Synthesis {
   /** Whether the server answers. Probed at most once in a while, like `Speech.available`. */
   available(): Promise<boolean>;
-  /** `text` spoken; throws a `SpeechError` when the server fails. */
-  speak(text: string): Promise<SpokenAudio>;
+  /** `text` spoken; throws a `SpeechError` when the server fails. `signal` aborts it: the asker is gone. */
+  speak(text: string, signal?: AbortSignal): Promise<SpokenAudio>;
 }
 
 /** The speech server failed or answered nonsense: the routes turn it into a 502. */

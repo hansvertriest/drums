@@ -104,4 +104,26 @@ describe('the TTS adapter', () => {
     slow.closeAllConnections();
     await new Promise<void>((resolve) => slow.close(() => resolve()));
   });
+
+  it('stops synthesizing when the asker aborts, and keeps its probe', async () => {
+    let probes = 0;
+    let closed!: () => void;
+    const gone = new Promise<void>((resolve) => (closed = resolve));
+    const slow = createServer((request, response) => {
+      if (request.url === '/v1/audio/speech') return void request.socket.on('close', closed); // never answers
+      probes++;
+      response.end('ok');
+    });
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+    const synthesis = kokoro({ url: `http://127.0.0.1:${(slow.address() as AddressInfo).port}`, now: () => 0 });
+    expect(await synthesis.available()).toBe(true);
+    const asker = new AbortController();
+    const spoken = synthesis.speak('Hello.', asker.signal);
+    setTimeout(() => asker.abort(), 20);
+    await expect(spoken).rejects.toBeInstanceOf(SpeechError);
+    await gone; // the TTS server saw the request go away
+    expect(await synthesis.available()).toBe(true);
+    expect(probes).toBe(1);
+    await new Promise<void>((resolve) => slow.close(() => resolve()));
+  });
 });

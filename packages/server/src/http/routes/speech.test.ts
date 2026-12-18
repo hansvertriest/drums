@@ -175,9 +175,9 @@ const fakeSynthesis = (up: boolean, speak: Synthesis['speak'] = async () => ({ a
   const spoken: string[] = [];
   const synthesis: Synthesis = {
     available: async () => up,
-    speak: (text) => {
+    speak: (text, signal) => {
       spoken.push(text);
-      return speak(text);
+      return speak(text, signal);
     },
   };
   return { synthesis, spoken };
@@ -228,5 +228,36 @@ describe('reading aloud', () => {
     }
     expect((await speak(app, { text: 'x'.repeat(MAX_SPEAK_CHARS) })).status).toBe(200);
     expect(spoken).toHaveLength(1);
+  });
+
+  it('stops synthesis when the browser aborts its request', async () => {
+    let seen: AbortSignal | undefined;
+    const { synthesis } = fakeSynthesis(true, (_text, signal) => {
+      seen = signal;
+      return new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(new SpeechError('aborted'))));
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const browser = new AbortController();
+    const response = appWith(undefined, synthesis).request('/speak', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello.' }),
+      signal: browser.signal,
+    });
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    expect(seen!.aborted).toBe(false);
+    browser.abort();
+    expect((await response).status).toBe(502);
+    expect(seen!.aborted).toBe(true);
+    // Nobody is waiting for the answer: not an error worth logging.
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('refuses a body far over the text limit before reading it', async () => {
+    const { synthesis, spoken } = fakeSynthesis(true);
+    const response = await speak(appWith(undefined, synthesis), { text: 'x'.repeat(MAX_SPEAK_CHARS * 10) });
+    expect(response.status).toBe(413);
+    expect(spoken).toEqual([]);
   });
 });
