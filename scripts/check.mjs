@@ -10,6 +10,8 @@
 //   --steps  optional ES module whose default export is
 //            `async (page, { path, device, shot }) => {}`; it runs after each
 //            page loads, and `await shot('name')` saves an extra screenshot.
+//            It may also export `browserArgs`, extra Chromium flags (e.g. a fake
+//            microphone).
 //   path     e.g. '/' or '/#/settings' or '/#/w/<id>'; default '/'
 //
 // Playwright isn't a dependency of this repo. Point PLAYWRIGHT_DIR at a folder
@@ -42,7 +44,8 @@ function loadPlaywright() {
 }
 
 const { chromium, devices } = loadPlaywright();
-const steps = opt.steps ? (await import(pathToFileURL(resolve(opt.steps)).href)).default : null;
+const stepsModule = opt.steps ? await import(pathToFileURL(resolve(opt.steps)).href) : null;
+const steps = stepsModule?.default ?? null;
 const DEVICES = {
   desktop: { viewport: { width: 1440, height: 900 } },
   phone: { ...devices['iPhone 13'], viewport: { width: 390, height: 844 }, defaultBrowserType: undefined },
@@ -50,7 +53,7 @@ const DEVICES = {
 
 mkdirSync(opt.out, { recursive: true });
 const slug = (path) => path.replace(/^\/+/, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'root';
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: stepsModule?.browserArgs ?? [] });
 let problems = 0;
 
 for (const path of paths) {
