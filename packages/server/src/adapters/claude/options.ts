@@ -67,6 +67,8 @@ export function sessionOptions(session: AgentSessionOptions, model: string, choi
     allowedTools: allowed,
     settingSources: [],
     strictMcpConfig: true,
+    // Tool input as the model writes it, so a reply can be read out before its post lands.
+    includePartialMessages: true,
     ...(session.maxTurns ? { maxTurns: session.maxTurns } : {}),
     ...BY_ACCESS[session.access](allowed, choices),
     ...(session.access === 'shell-and-files' && session.editsBlocked ? { hooks: { PreToolUse: [{ hooks: [reopenedEditGuard(session.editsBlocked)] }] } } : {}),

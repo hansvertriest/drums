@@ -6,6 +6,7 @@ import type { AgentClaims } from './agent-claims.js';
 import type { HandoverRequest } from './agent-handover.js';
 import type { AgentPermissions } from './agent-permissions.js';
 import type { AgentRecords } from './agent-records.js';
+import type { ReplyStreaming } from '../posts/reply-streaming.js';
 import type { EndOfTurn, TurnInProgress } from './turn-checks/end-of-turn.js';
 import type { ToldLog } from '../told/told-log.js';
 import { asTold, joinTold, type Sayable, type Told } from '../told/told.js';
@@ -38,6 +39,8 @@ export interface AgentSessionsDeps {
   claims: AgentClaims;
   permissions: AgentPermissions;
   endOfTurn: EndOfTurn;
+  /** Where a post being written goes, so the browser can read it out before it lands. */
+  replies: Pick<ReplyStreaming, 'toolInput' | 'ended'>;
   /** Read when a session opens: an agent keeps the prompt version it started with. `told` is its prompt in parts, to record. */
   options(workspace: WorkspaceId, agent: Agent): Promise<AgentSessionOptions & { told?: ToldPart[] }>;
   /** What a session that starts over needs up front, having lost its conversation. */
@@ -56,7 +59,7 @@ export interface AgentSessionsDeps {
 export type AgentSessions = ReturnType<typeof createAgentSessions>;
 
 /** Running sessions: opening them, following their events, and what those do to the agent's status. */
-export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, options, overview, told, handOver, turnOver }: AgentSessionsDeps) {
+export function createAgentSessions({ backend, clock, records, claims, permissions, endOfTurn, replies, options, overview, told, handOver, turnOver }: AgentSessionsDeps) {
   const live = new Map<AgentId, Live>();
   /** Agents whose next message opens a new session on purpose: it goes after the overview, as after a failed resume. */
   const fresh = new Set<AgentId>();
@@ -155,6 +158,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
   };
 
   const handle = async (workspace: WorkspaceId, agent: AgentId, state: Live, event: AgentEvent): Promise<void> => {
+    if (event.type === 'tool-input-delta') return replies.toolInput(workspace, agent, event);
     const at = clock.now().toISOString();
     if (event.type === 'session') {
       state.unproven = false;
@@ -170,6 +174,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
       await permissions.settle(workspace, event.id, 'expired');
       return backToWork(workspace, agent);
     }
+    replies.ended(workspace, agent);
     await whenEnded(workspace, agent, state, event);
     return turnOver(workspace, agent, state.stopped);
   };
@@ -185,6 +190,7 @@ export function createAgentSessions({ backend, clock, records, claims, permissio
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
     }
+    replies.ended(workspace, agent);
     if (state.abandoned) return;
     if (state.unproven && claims.has(agent)) return void (await startOver(workspace, agent, state));
     if (live.get(agent) === state) live.delete(agent);

@@ -66,3 +66,34 @@ export function toAgentEvents(message: SDKMessage, cwd: string, context: TurnCon
   if (message.type === 'result') return [fromResult(message, context)];
   return [];
 }
+
+type StreamEvent = Extract<SDKMessage, { type: 'stream_event' }>['event'];
+
+/**
+ * Follows the partial messages of one session's stream, and turns each tool call's input as it grows into a
+ * `tool-input-delta` with all of it so far. Other partial events are ignored: the whole assistant message still
+ * arrives and makes the `text` and `step` events. A subagent's stream is left out, as its blocks share indexes.
+ */
+export function createToolInputStream() {
+  /** The tool calls of the message being streamed, by content block index. */
+  let blocks = new Map<number, { id: string; name: string; json: string }>();
+
+  const fromEvent = (event: StreamEvent): AgentEvent[] => {
+    if (event.type === 'message_start') blocks = new Map();
+    if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+      blocks.set(event.index, { id: event.content_block.id, name: toolName(event.content_block.name), json: '' });
+    }
+    if (event.type !== 'content_block_delta' || event.delta.type !== 'input_json_delta' || !event.delta.partial_json) return [];
+    const block = blocks.get(event.index);
+    if (!block) return [];
+    block.json += event.delta.partial_json;
+    return [{ type: 'tool-input-delta', toolUseId: block.id, toolName: block.name, partialJson: block.json }];
+  };
+
+  return {
+    events(message: SDKMessage): AgentEvent[] {
+      if (message.type !== 'stream_event' || message.parent_tool_use_id !== null) return [];
+      return fromEvent(message.event);
+    },
+  };
+}

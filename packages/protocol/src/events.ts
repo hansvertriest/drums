@@ -84,6 +84,25 @@ export const PostCreatedEvent = z.object({
 });
 export type PostCreatedEvent = z.infer<typeof PostCreatedEvent>;
 
+/**
+ * @entity post-draft
+ * @holds The text of a post an agent is still writing: workspace, agent, draft id (the post tool call's id) and the text so far. Carried to the browser as this event; never stored.
+ * @invariant Text so far only grows within one draft id.
+ * @invariant A draft ends when that agent's post lands, or is abandoned when its turn ends or is interrupted.
+ * @invariant Events are cumulative, so a dropped event loses nothing.
+ * @dependsOn agent
+ */
+export const PostDraftingEvent = z.object({
+  type: z.literal('post.drafting'),
+  workspace: WorkspaceId,
+  agent: AgentId,
+  /** The post tool call's id: one draft per call. */
+  draftId: z.string(),
+  /** All of the post's message written so far. */
+  text: z.string(),
+});
+export type PostDraftingEvent = z.infer<typeof PostDraftingEvent>;
+
 export const ArtifactVersionEvent = z.object({
   type: z.literal('artifact.version'),
   workspace: WorkspaceId,
@@ -144,6 +163,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   MetricsChangedEvent,
   DecisionAddedEvent,
   PostCreatedEvent,
+  PostDraftingEvent,
   ArtifactVersionEvent,
   ArtifactArchivedEvent,
   AnswersChangedEvent,

@@ -1,7 +1,7 @@
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentEvent, AgentSession } from '@drums/core';
 import { createInputQueue } from './input-queue.js';
-import { toAgentEvents } from './messages.js';
+import { createToolInputStream, toAgentEvents } from './messages.js';
 import type { PermissionGate } from './permission-gate.js';
 import { createUsageMeter } from './usage-meter.js';
 
@@ -26,6 +26,7 @@ export function createClaudeSession(run: RunQuery, cwd: string, { resumed = fals
   const output = createInputQueue<AgentEvent>();
   const { query, gate } = run({ prompt: input.iterable, emit: output.push });
   const meter = createUsageMeter({ resumed });
+  const toolInput = createToolInputStream();
   /** When the CLI last said the usage limit resets: the most exact source there is. */
   let resetsAt: number | undefined;
 
@@ -35,6 +36,7 @@ export function createClaudeSession(run: RunQuery, cwd: string, { resumed = fals
         const mode = gate && reportedMode(message);
         for (const event of mode ? gate.observeMode(mode) : []) output.push(event);
         if (message.type === 'rate_limit_event' && message.rate_limit_info.status === 'rejected') resetsAt = message.rate_limit_info.resetsAt;
+        for (const event of toolInput.events(message)) output.push(event);
         for (const event of toAgentEvents(message, cwd, { measure: meter.measure, resetsAt })) output.push(event);
         if (message.type === 'result') resetsAt = undefined;
       }

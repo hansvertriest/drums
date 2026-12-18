@@ -48,6 +48,8 @@ export const threadsLive: LiveModuleFactory = () => {
     handlers: {
       'agent.step': (event) => threads.addStep(event.step),
       'post.created': (event) => void threads.addPost(event.post),
+      // A post still being written: only voice conversation reads it out, and the thread waits for the post itself.
+      'post.drafting': () => {},
       'permission.changed': (event) => threads.setPermission(event.request),
     },
     load: (state) => threads.load(state.posts, state.steps, state.workspace.permissions, state.workspace.id),

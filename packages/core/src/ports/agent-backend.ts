@@ -1,3 +1,10 @@
+/**
+ * @mechanic agent-backend
+ * @responsibility Run an agent's session on a backend: start it, send messages, interrupt a turn, and stream its session events.
+ * @hides The backend SDK (the Claude Agent SDK query, with partial messages on) and how its stream maps to session events.
+ * @interface `start` or `resume` a session; it streams `AgentEvent`s, among them generic `tool-input-delta`s, and takes `send`, `interrupt` and `respondPermission`.
+ * @rejected A backend-specific 'post-delta' session event: ties the port to drums' post tool, which is reply-streaming's knowledge.
+ */
 import type { PermissionDecision, ToolId, TurnUsage } from '@drums/protocol';
 import type { z } from 'zod';
 
@@ -11,6 +18,12 @@ export type AgentEvent =
    */
   | { type: 'step'; tool: string; summary: string; writes?: string[] }
   | { type: 'text'; text: string }
+  /**
+   * A tool call's input while the model is still writing it: `partialJson` is all of it so far, so it only grows
+   * within one `toolUseId`. Generic: which tool matters, and what its input means, is for core to know (rule r3).
+   * The finished call still arrives as a `step`.
+   */
+  | { type: 'tool-input-delta'; toolUseId: string; toolName: string; partialJson: string }
   /** A call only the user can decide. The turn waits for `respondPermission`. */
   | { type: 'permission.requested'; id: string; tool: string; title: string; detail: string }
   /** The backend stopped waiting for that answer, because its turn was cancelled. */

@@ -197,6 +197,36 @@ describe('the session', () => {
     expect((await third).done).toBe(true);
   });
 
+  it('asks for partial messages, and turns a tool call being written into deltas with all of its input so far', async () => {
+    const stream = (event: unknown, parent: string | null = null) => ({ type: 'stream_event', event, parent_tool_use_id: parent });
+    const { backend, calls } = start([
+      stream({ type: 'message_start', message: {} }),
+      stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+      stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Thinking aloud' } }),
+      stream({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tu-1', name: 'mcp__drums__post', input: {} } }),
+      stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '' } }),
+      stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"title": "Hi", ' } }),
+      stream({ type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'tu-2', name: 'Bash', input: {} } }),
+      stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '"message": "Hel' } }),
+      stream({ type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"command"' } }),
+      // A subagent's stream shares block indexes: it is left out.
+      stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: 'nope' } }, 'tu-0'),
+      stream({ type: 'content_block_stop', index: 1 }),
+      // A new message starts its indexes over.
+      stream({ type: 'message_start', message: {} }),
+      stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: 'lost' } }),
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__drums__post', input: { title: 'Hi', message: 'Hello' } }] } },
+    ]);
+    const events = await collect((await backend.start(session)).events);
+    expect(calls[0]!.options.includePartialMessages).toBe(true);
+    expect(events).toEqual([
+      { type: 'tool-input-delta', toolUseId: 'tu-1', toolName: 'post', partialJson: '{"title": "Hi", ' },
+      { type: 'tool-input-delta', toolUseId: 'tu-1', toolName: 'post', partialJson: '{"title": "Hi", "message": "Hel' },
+      { type: 'tool-input-delta', toolUseId: 'tu-2', toolName: 'Bash', partialJson: '{"command"' },
+      { type: 'step', tool: 'post', summary: 'title: Hi · message: Hello' },
+    ]);
+  });
+
   it('interrupts and closes the query', async () => {
     const { backend, interrupt, close } = start([]);
     const agent = await backend.start(session);

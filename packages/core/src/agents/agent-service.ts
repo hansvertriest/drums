@@ -25,6 +25,7 @@ import { uniqueAgentName } from './agent-name.js';
 import { createAgentPermissions } from './agent-permissions.js';
 import { createAgentRecords, refuseIfArchived } from './agent-records.js';
 import { createAgentSessions } from './agent-sessions.js';
+import { createReplyStreaming } from '../posts/reply-streaming.js';
 import { createHeldMessages, type Outgoing } from './held-messages.js';
 import { createEndOfTurn } from './turn-checks/end-of-turn.js';
 import type { TurnCheckRegistry } from './turn-checks/registry.js';
@@ -205,6 +206,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const sessions = createAgentSessions({
     backend,
     clock,
+    replies: createReplyStreaming({ events, clock }),
     records,
     claims,
     permissions,
