@@ -1,7 +1,7 @@
 /**
  * @mechanic voice-conversation
  * @responsibility Run one hands-free conversation with one agent: send what the user says to it, read its replies aloud, and let the user cut in.
- * @hides The voice-session state machine, which posts and drafts belong to the agent, the barge-in decision (stop playback, and stop the agent only if its turn is still running), and not listening while the browser's own voice speaks, which echo cancellation can't take out of the mic.
+ * @hides The voice-session state machine, which posts and drafts belong to the agent, the barge-in decision (hold playback when speech starts over it, then barge in on real speech, stopping the agent only if its turn is still running, or resume on a misfire, a blip, an empty transcript, an echo of what was being read, or a timeout), and how an echo is recognised.
  * @interface `start(agent)`, `stop()`, `interrupt()` (barge-in by tap), `toggleMute()`, the session's `agent`, `state` and `muted`; the live stream feeds it `drafting`, `landed` and `statusChanged`. Heard text goes out through `send`, the existing message path; barge-in through `stopTurn`, the existing stop path (rule r6).
  * @dependsOn voice-listener, speech-playback, reply-narration, voice-session, post-draft, post, agent
  * @rejected Conversation logic inside Composer or MicButton: the turn state and barge-in would be spread over UI components.
@@ -25,14 +25,12 @@ export interface ConversationListener {
   state: { readonly value: ListenerState };
   start(): Promise<void>;
   stop(): void;
-  pause(): Promise<void>;
-  resume(): Promise<void>;
   setPlayback(on: boolean): void;
 }
 
 export interface ConversationDeps {
   listener(events: VoiceListenerEvents): ConversationListener;
-  playback: Pick<SpeechPlayback, 'playing' | 'browserVoice' | 'enqueue' | 'stop' | 'unlock' | 'onDrained'>;
+  playback: Pick<SpeechPlayback, 'playing' | 'held' | 'hold' | 'resume' | 'enqueue' | 'stop' | 'unlock' | 'onDrained'>;
   /** The existing send-message path. */
   send(agent: string, text: string): Promise<unknown>;
   /** The existing stop path: ends the agent's running turn. */
@@ -44,6 +42,30 @@ export interface ConversationDeps {
   report(message: string): void;
 }
 
+/** How long a hold waits for the speech that caused it to end; after that the reply goes on. */
+export const HOLD_HEARING_MS = 5_000;
+/** How long a hold waits for Whisper once that speech has ended. */
+export const HOLD_VERDICT_MS = 8_000;
+/** The share of heard words found in what was being read that makes the heard text an echo of it. */
+const ECHO_SHARE = 0.6;
+
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+/** Whether `heard` is the mic picking up `read` (the held sentence and the one before) rather than the user. */
+export function isEcho(heard: string, read: string[]): boolean {
+  const said = words(heard);
+  if (said.length === 0) return true;
+  const spoken = new Set(read.flatMap(words));
+  return said.filter((word) => spoken.has(word)).length / said.length >= ECHO_SHARE;
+}
+
 export function createVoiceConversation(deps: ConversationDeps) {
   const agent = ref<string>();
   const muted = ref(false);
@@ -53,10 +75,17 @@ export function createVoiceConversation(deps: ConversationDeps) {
   let since = 0;
   /** After a barge-in that stopped the agent: what is left of that turn is not read. */
   let silenced = false;
+  /** What was being read when speech held it: the next verdict is checked against it, also after a timeout resumed. */
+  let check: string[] | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const listener = deps.listener({
-    speechStart: () => bargeIn(),
+    speechStart: () => hold(),
     utterance: (text) => void heard(text),
+    dropped: () => {
+      check = undefined;
+      resume();
+    },
     error: (message) => deps.report(message),
   });
 
@@ -65,6 +94,7 @@ export function createVoiceConversation(deps: ConversationDeps) {
     const heard = listener.state.value;
     if (heard === 'off' || heard === 'starting') return 'starting';
     if (heard === 'hearing') return 'hearing';
+    if (deps.playback.held.value) return heard === 'transcribing' ? 'transcribing' : 'hearing';
     if (deps.playback.playing.value) return 'speaking';
     if (heard === 'transcribing') return 'transcribing';
     if (sending.value || deps.running(agent.value)) return 'waiting';
@@ -75,21 +105,49 @@ export function createVoiceConversation(deps: ConversationDeps) {
     () => deps.playback.playing.value,
     (on) => listener.setPlayback(on),
   );
-  // The browser's voice plays outside the page, so the mic would hear it as the user cutting in: no barge-in by voice
-  // while it speaks (a tap still stops it). The server's voice plays in the page, and the raised thresholds do.
+  // The speech that held the reply has ended: now Whisper has a while to say what it was.
   watch(
-    () => deps.playback.browserVoice.value,
-    (on) => void (on ? listener.pause() : listener.resume()),
+    () => listener.state.value,
+    (now, before) => {
+      if (before === 'hearing' && now === 'transcribing' && deps.playback.held.value) arm(HOLD_VERDICT_MS);
+    },
   );
+
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const arm = (ms: number) => {
+    disarm();
+    timer = setTimeout(resume, ms);
+  };
 
   const say = (sentences: string[]) => {
     if (!muted.value && !silenced) deps.playback.enqueue(sentences);
   };
 
-  /** The user started talking: their voice wins. */
+  /**
+   * Speech started over the reply: silence it, but don't cut in yet. The mic may be hearing the reply itself (echo
+   * cancellation misses the browser's voice, and not all of the server's), so what was said decides.
+   */
+  function hold() {
+    if (!agent.value || !deps.playback.playing.value || deps.playback.held.value) return; // Speech over silence is just the next message.
+    check = deps.playback.hold();
+    arm(HOLD_HEARING_MS);
+  }
+
+  /** It wasn't the user, or nothing came of it in time: the reply goes on from the held sentence. */
+  function resume() {
+    disarm();
+    deps.playback.resume();
+  }
+
+  /** The user is talking: their voice wins. */
   function bargeIn() {
     const who = agent.value;
-    if (!who || !deps.playback.playing.value) return; // Speech over silence is just the next message.
+    disarm();
+    check = undefined;
+    if (!who || !deps.playback.playing.value) return;
     deps.playback.stop();
     narration.abandon(who);
     if (deps.running(who)) {
@@ -101,6 +159,12 @@ export function createVoiceConversation(deps: ConversationDeps) {
   async function heard(text: string) {
     const who = agent.value;
     if (!who) return;
+    const read = check;
+    check = undefined;
+    if (read) {
+      if (isEcho(text, read)) return resume();
+      bargeIn();
+    }
     sending.value = true;
     try {
       await deps.send(who, text);
@@ -114,6 +178,8 @@ export function createVoiceConversation(deps: ConversationDeps) {
     if (!agent.value) return;
     listener.stop();
     deps.playback.stop();
+    disarm();
+    check = undefined;
     agent.value = undefined;
     sending.value = false;
   }

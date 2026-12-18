@@ -2,7 +2,7 @@
  * @mechanic voice-listener
  * @responsibility Turn the microphone into finished utterances as text, one transcription request per utterance.
  * @hides `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`), the microphone with echo cancellation, the speech thresholds and how they rise during playback, dropping blips too short to be speech, WAV encoding, and the call to `/api/speech/transcribe`.
- * @interface `start`/`stop`/`pause`/`resume`, `setPlayback(on)` and a `state`; calls `speechStart` once speech is real (for barge-in) and `utterance(text)` per finished utterance, in order. Empty transcripts are dropped.
+ * @interface `start`/`stop`/`pause`/`resume`, `setPlayback(on)` and a `state`; calls `speechStart` once speech is real (for barge-in), then per utterance, in order, either `utterance(text)` or `dropped()` (a misfire, a blip, an empty or failed transcript).
  * @dependsOn speech
  * @rejected Dictation's loop that re-sends the whole recording every 2 s: a Whisper call every 2 s, no end of turn, no speech-start signal.
  */
@@ -92,6 +92,8 @@ export interface VoiceListenerEvents {
   speechStart(): void;
   /** What one utterance said. */
   utterance(text: string): void;
+  /** Speech that came to nothing: a misfire, a blip too short to send, or a transcript that is empty or failed. */
+  dropped(): void;
   /** Something failed: no microphone, the model didn't load, or Whisper didn't answer. */
   error(message: string): void;
 }
@@ -138,8 +140,9 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
       // One from before a stop was counted in a session that is gone: it mustn't count down this one.
       if (mine !== session) return;
       pending--;
-      if (text) events.utterance(text);
       settle();
+      if (text) events.utterance(text);
+      else events.dropped();
     });
   };
 
@@ -152,14 +155,18 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
       events.speechStart();
     },
     onVADMisfire: () => {
+      if (mine !== session) return;
       hearing = false;
       settle();
+      events.dropped();
     },
     onSpeechEnd: (audio) => {
       if (mine !== session) return;
       hearing = false;
-      if (audio.length >= (MIN_UTTERANCE_MS / 1000) * VAD_SAMPLE_RATE) transcribe(audio, mine);
+      const long = audio.length >= (MIN_UTTERANCE_MS / 1000) * VAD_SAMPLE_RATE;
+      if (long) transcribe(audio, mine);
       settle();
+      if (!long) events.dropped();
     },
   });
 

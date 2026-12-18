@@ -1,7 +1,8 @@
 import type { AgentStatus, Post } from '@drums/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
-import { createVoiceConversation } from './voice-conversation';
+import { useSpeechPlayback, type PlaybackEngines } from './speech-playback';
+import { createVoiceConversation, HOLD_HEARING_MS, isEcho } from './voice-conversation';
 import type { ListenerState, VoiceListenerEvents } from './voice-listener';
 
 const at = '2026-01-01T10:00:00.000Z';
@@ -15,23 +16,27 @@ function setup({ lastSeq = 5 } = {}) {
     state: listenerState,
     start: vi.fn(async () => void (listenerState.value = 'listening')),
     stop: vi.fn(() => void (listenerState.value = 'off')),
-    pause: vi.fn(async () => {}),
-    resume: vi.fn(async () => {}),
     setPlayback: vi.fn(),
   };
   const playing = ref(false);
-  const browserVoice = ref(false);
+  const held = ref(false);
   const said: string[] = [];
   const playback = {
     playing,
-    browserVoice,
+    held,
+    hold: vi.fn(() => {
+      if (!playing.value || held.value) return [];
+      held.value = true;
+      return said.slice(-2);
+    }),
+    resume: vi.fn(() => void (held.value = false)),
     enqueue: vi.fn((sentences: string[]) => {
       said.push(...sentences);
       playing.value = true;
     }),
     stop: vi.fn(() => {
       playing.value = false;
-      browserVoice.value = false;
+      held.value = false;
     }),
     unlock: vi.fn(),
     onDrained: vi.fn(),
@@ -51,7 +56,7 @@ function setup({ lastSeq = 5 } = {}) {
     status.value[agent] = next;
     voice.statusChanged(agent, next);
   };
-  return { voice, deps, listener, listenerState, playback, playing, browserVoice, said, setStatus, heard: () => heard };
+  return { voice, deps, listener, listenerState, playback, playing, held, said, setStatus, heard: () => heard };
 }
 
 describe('voice conversation', () => {
@@ -101,34 +106,16 @@ describe('voice conversation', () => {
     expect(t.listener.setPlayback).toHaveBeenLastCalledWith(false);
   });
 
-  it("doesn't listen while the browser's voice speaks, and listens again after", async () => {
-    const t = setup();
-    t.voice.start('a1');
-    await flush();
-    t.voice.landed(note(6, 'Said by the browser.'));
-    t.browserVoice.value = true;
-    await flush();
-    expect(t.listener.pause).toHaveBeenCalledOnce();
-    expect(t.listener.resume).not.toHaveBeenCalled();
-    t.browserVoice.value = false;
-    t.playing.value = false;
-    await flush();
-    expect(t.listener.resume).toHaveBeenCalledOnce();
-  });
-
   it('stops on a tap while speaking, like a barge-in', async () => {
     const t = setup();
     t.voice.start('a1');
     await flush();
     t.setStatus('a1', 'running');
     t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. ' });
-    t.browserVoice.value = true;
-    await flush();
     t.voice.interrupt();
     expect(t.playback.stop).toHaveBeenCalled();
     expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
-    await flush();
-    expect(t.listener.resume).toHaveBeenCalled();
+    expect(t.listener.stop).not.toHaveBeenCalled();
   });
 
   it('reads only its own agent, and nothing from before the session', () => {
@@ -149,6 +136,7 @@ describe('voice conversation', () => {
     t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. ' });
     expect(t.playing.value).toBe(true);
     t.heard().speechStart();
+    t.heard().utterance('Wait, do something else.');
     expect(t.playback.stop).toHaveBeenCalled();
     expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
     t.voice.landed(note(6, 'A long answer. With more.'));
@@ -165,6 +153,7 @@ describe('voice conversation', () => {
     t.voice.start('a1');
     t.voice.landed(note(6, 'Done here.'));
     t.heard().speechStart();
+    t.heard().utterance('Thanks, now the tests.');
     expect(t.playback.stop).toHaveBeenCalled();
     expect(t.deps.stopTurn).not.toHaveBeenCalled();
   });
@@ -178,6 +167,133 @@ describe('voice conversation', () => {
     expect(t.deps.stopTurn).not.toHaveBeenCalled();
     t.heard().utterance('Also check the tests.');
     expect(t.deps.send).toHaveBeenCalledWith('a1', 'Also check the tests.');
+  });
+
+  describe('speech over the reply: hold, then check', () => {
+    /** A session reading a running turn's reply, with the user's speech just starting over it. */
+    async function held() {
+      const t = setup();
+      t.voice.start('a1');
+      await flush();
+      t.setStatus('a1', 'running');
+      t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'First I read the code. Then I ran the tests. ' });
+      t.listenerState.value = 'hearing';
+      t.heard().speechStart();
+      return t;
+    }
+
+    it('holds at once, without stopping the agent, and shows hearing', async () => {
+      const t = await held();
+      expect(t.playback.hold).toHaveBeenCalledOnce();
+      expect(t.held.value).toBe(true);
+      expect(t.playback.stop).not.toHaveBeenCalled();
+      expect(t.deps.stopTurn).not.toHaveBeenCalled();
+      expect(t.voice.state.value).toBe('hearing');
+      t.listenerState.value = 'transcribing';
+      expect(t.voice.state.value).toBe('transcribing');
+    });
+
+    it('barges in on real speech: drops the reply, stops the turn, sends the words', async () => {
+      const t = await held();
+      t.listenerState.value = 'transcribing';
+      t.heard().utterance('Stop, look at the server instead.');
+      expect(t.playback.stop).toHaveBeenCalled();
+      expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
+      expect(t.deps.send).toHaveBeenCalledWith('a1', 'Stop, look at the server instead.');
+      expect(t.playback.resume).not.toHaveBeenCalled();
+      // What is left of the stopped turn isn't read.
+      t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'First I read the code. Then I ran the tests. All pass. ' });
+      expect(t.said).toEqual(['First I read the code.', 'Then I ran the tests.']);
+    });
+
+    it.each([
+      ['a misfire', (t: Awaited<ReturnType<typeof held>>) => t.heard().dropped()],
+      ['an utterance too short to send', (t: Awaited<ReturnType<typeof held>>) => t.heard().dropped()],
+    ])('resumes from the held sentence after %s', async (_, drop) => {
+      const t = await held();
+      // A draft that arrives while held is queued as usual.
+      t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'First I read the code. Then I ran the tests. All pass. ' });
+      expect(t.said.at(-1)).toBe('All pass.');
+      drop(t);
+      expect(t.playback.resume).toHaveBeenCalledOnce();
+      expect(t.held.value).toBe(false);
+      expect(t.playback.stop).not.toHaveBeenCalled();
+      expect(t.deps.stopTurn).not.toHaveBeenCalled();
+      expect(t.deps.send).not.toHaveBeenCalled();
+    });
+
+    it('resumes on an echo of what was being read, and sends nothing', async () => {
+      const t = await held();
+      t.heard().utterance('then I ran the test');
+      expect(t.playback.resume).toHaveBeenCalledOnce();
+      expect(t.playback.stop).not.toHaveBeenCalled();
+      expect(t.deps.stopTurn).not.toHaveBeenCalled();
+      expect(t.deps.send).not.toHaveBeenCalled();
+    });
+
+    it('resumes when no verdict comes in time, and still barges in on real speech that ends later', async () => {
+      vi.useFakeTimers();
+      try {
+        const holding = held();
+        await vi.advanceTimersByTimeAsync(0);
+        const t = await holding;
+        vi.advanceTimersByTime(HOLD_HEARING_MS - 1);
+        expect(t.playback.resume).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(t.playback.resume).toHaveBeenCalledOnce();
+        expect(t.deps.send).not.toHaveBeenCalled();
+        t.heard().utterance('Hold on, I have a question.');
+        expect(t.playback.stop).toHaveBeenCalled();
+        expect(t.deps.send).toHaveBeenCalledWith('a1', 'Hold on, I have a question.');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets a tap stop a held reply', async () => {
+      const t = await held();
+      t.voice.interrupt();
+      expect(t.playback.stop).toHaveBeenCalled();
+      expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
+    });
+  });
+
+  it.each([
+    ['server', true],
+    ['browser', false],
+  ] as const)('takes the %s voice through the same hold: a misfire replays the held sentence, real speech stops it', async (engine, serverVoice) => {
+    const log: string[] = [];
+    const wait = (signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+    const engines: PlaybackEngines = {
+      fetchAudio: async (text) => new Blob([text]),
+      playAudio: async (audio, signal) => (log.push(`server:${await audio.text()}`), wait(signal)),
+      say: async (text, signal) => (log.push(`browser:${text}`), wait(signal)),
+      unlock: () => {},
+    };
+    const t = setup();
+    const playback = useSpeechPlayback({ serverVoice: () => serverVoice, engines });
+    const voice = createVoiceConversation({ ...t.deps, playback });
+    voice.start('a1');
+    await flush();
+    voice.landed(note(6, 'Only sentence.'));
+    await flush();
+    t.heard().speechStart();
+    expect(playback.held.value).toBe(true);
+    t.heard().dropped();
+    await flush();
+    expect(log).toEqual([`${engine}:Only sentence.`, `${engine}:Only sentence.`]);
+    t.heard().speechStart();
+    t.heard().utterance('Something else entirely.');
+    expect(playback.playing.value).toBe(false);
+    expect(t.deps.send).toHaveBeenCalledWith('a1', 'Something else entirely.');
+  });
+
+  it('tells an echo from the user', () => {
+    const read = ['First I read the code.', 'Then I ran the tests — all 12 pass!'];
+    expect(isEcho('Then I ran the tests, all twelve pass.', read)).toBe(true);
+    expect(isEcho('...', read)).toBe(true);
+    expect(isEcho('No, wait. Check the deploy first.', read)).toBe(false);
+    expect(isEcho('Run the tests again please', read)).toBe(false);
   });
 
   it('drops an unfinished draft when the turn ends, so the post is read whole', () => {

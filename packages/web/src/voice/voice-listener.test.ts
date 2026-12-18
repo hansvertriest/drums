@@ -10,7 +10,7 @@ function setup(transcribe: (audio: Blob) => Promise<{ text: string }> = async ()
   let callbacks!: VadCallbacks;
   const tunings: Array<Partial<VadTuning>> = [];
   const vad: Vad = { start: vi.fn(async () => {}), pause: vi.fn(async () => {}), destroy: vi.fn(async () => {}), setOptions: (update) => void tunings.push(update) };
-  const events = { speechStart: vi.fn(), utterance: vi.fn(), error: vi.fn() };
+  const events = { speechStart: vi.fn(), utterance: vi.fn(), dropped: vi.fn(), error: vi.fn() };
   const sent: Blob[] = [];
   const listener = useVoiceListener(events, {
     vad: async (made, tuning) => {
@@ -52,6 +52,20 @@ describe('the voice listener', () => {
     await flush();
     expect(sent).toHaveLength(1);
     expect(events.utterance).not.toHaveBeenCalled();
+    // Each is reported as dropped, so a held reply can go on.
+    expect(events.dropped).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a misfire and a failed transcript as dropped', async () => {
+    const { listener, events, vadEvents } = setup(async () => Promise.reject(new Error('down')));
+    await listener.start();
+    vadEvents().onVADMisfire();
+    expect(events.dropped).toHaveBeenCalledOnce();
+    expect(listener.state.value).toBe('listening');
+    vadEvents().onSpeechEnd(speech);
+    await flush();
+    expect(events.dropped).toHaveBeenCalledTimes(2);
+    expect(events.error).toHaveBeenCalledOnce();
   });
 
   it('keeps utterances in the order they were spoken', async () => {
@@ -93,7 +107,7 @@ describe('the voice listener', () => {
   });
 
   it('reports a microphone it could not get', async () => {
-    const events = { speechStart: vi.fn(), utterance: vi.fn(), error: vi.fn() };
+    const events = { speechStart: vi.fn(), utterance: vi.fn(), dropped: vi.fn(), error: vi.fn() };
     const listener = useVoiceListener(events, { vad: async () => Promise.reject(new Error('denied')), transcribe: async () => ({ text: '' }) });
     await listener.start();
     expect(listener.state.value).toBe('off');

@@ -1,8 +1,8 @@
 /**
  * @mechanic speech-playback
  * @responsibility Play a queue of sentences aloud with the best available voice, and stop instantly when asked.
- * @hides A watchdog on the browser's voice, whose end event can go missing, the engine choice (the server's `/api/speech/speak` when it is on offer, else the browser's `speechSynthesis`, falling back sentence by sentence when the server fails), prefetching the next sentence's audio, unlocking audio within the user's tap, and cancelling all of it on stop.
- * @interface `enqueue(sentences)`, `stop()`, `unlock()`, a `playing` flag, a `browserVoice` flag (the browser's own voice is speaking, which echo cancellation doesn't hear) and an `onDrained` callback.
+ * @hides Holding: cancelling the sentence that plays while keeping it and the queue, and saying it again from its start on resume. A watchdog on the browser's voice, whose end event can go missing, the engine choice (the server's `/api/speech/speak` when it is on offer, else the browser's `speechSynthesis`, falling back sentence by sentence when the server fails), prefetching the next sentence's audio, unlocking audio within the user's tap, and cancelling all of it on stop.
+ * @interface `enqueue(sentences)`, `stop()`, `unlock()`, `hold()` (silence now, keep the place; returns the sentence it was on and the one before), `resume()`, a `playing` flag (on while held too), a `held` flag and an `onDrained` callback.
  * @dependsOn speech
  * @rejected Calling `speechSynthesis` or the speak route wherever text is read: fallback and cancelling would be copied into each place, and barge-in could not stop everything with one call.
  * @invariant only this module makes sound (rule r1)
@@ -111,10 +111,17 @@ interface Queued {
 
 export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
   const playing = ref(false);
-  /** The browser's own voice is speaking: it plays outside the page, so echo cancellation can't take it out of the mic. */
-  const browserVoice = ref(false);
+  /** Silenced by `hold`, with its place kept: `playing` stays on until `resume` or `stop`. */
+  const held = ref(false);
   let queue: Queued[] = [];
+  /** For fetching ahead: aborted only by `stop`, so a hold keeps the audio already on its way. */
   let controller = new AbortController();
+  /** For the sentence that sounds now: aborted by `hold` and `stop`. */
+  let sound = new AbortController();
+  /** Bumped by `hold` and `stop`, so a loop they cut off leaves the queue alone. */
+  let runs = 0;
+  let current: Queued | undefined;
+  let before: string | undefined;
   let drained: () => void = () => {};
 
   /** Starts fetching a sentence's audio if the server voice is on and it isn't fetching yet. */
@@ -127,7 +134,6 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
     const audio = await item.audio;
     if (signal.aborted) return;
     if (audio) {
-      browserVoice.value = false;
       try {
         await deps.engines.playAudio(audio, signal);
         return;
@@ -136,28 +142,32 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
       }
     }
     // No server voice, or it failed on this sentence: the browser says it.
-    browserVoice.value = true;
     await deps.engines.say(item.text, signal);
   };
 
-  const run = async (signal: AbortSignal) => {
+  const run = async () => {
+    const mine = ++runs;
+    const fetching = controller.signal;
+    const playingNow = sound.signal;
     playing.value = true;
-    while (queue.length > 0 && !signal.aborted) {
+    while (queue.length > 0) {
       const item = queue.shift()!;
-      fetchAhead(item, signal);
-      fetchAhead(queue[0], signal);
-      await play(item, signal);
+      before = current?.text ?? before;
+      current = item;
+      fetchAhead(item, fetching);
+      fetchAhead(queue[0], fetching);
+      await play(item, playingNow);
+      if (mine !== runs) return;
     }
-    if (signal.aborted) return;
+    current = undefined;
     playing.value = false;
-    browserVoice.value = false;
     drained();
   };
 
   return {
     playing,
-    browserVoice,
-    /** Adds sentences to say after what is queued; starts playing if nothing is. */
+    held,
+    /** Adds sentences to say after what is queued; starts playing if nothing is (and nothing is held). */
     enqueue(sentences: string[]) {
       const fresh = sentences.map((text) => text.trim()).filter(Boolean);
       if (fresh.length === 0) return;
@@ -165,16 +175,39 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
       if (playing.value) {
         fetchAhead(queue[0], controller.signal);
       } else {
-        void run(controller.signal);
+        void run();
       }
     },
-    /** Silence now: what plays stops, what is queued or fetching is dropped. */
+    /** Silence now but keep the place: the sentence that played is said again from its start on `resume`. Returns that sentence and the one before it. */
+    hold(): string[] {
+      if (!playing.value || held.value) return [];
+      held.value = true;
+      runs++;
+      sound.abort();
+      sound = new AbortController();
+      const heard = [before, current?.text].filter((text): text is string => !!text);
+      if (current) queue.unshift(current);
+      current = undefined;
+      return heard;
+    },
+    /** Goes on from where `hold` left off. */
+    resume() {
+      if (!held.value) return;
+      held.value = false;
+      if (queue.length > 0) void run();
+      else playing.value = false;
+    },
+    /** Silence now: what plays stops, what is queued, held or fetching is dropped. */
     stop() {
+      runs++;
       controller.abort();
       controller = new AbortController();
+      sound.abort();
+      sound = new AbortController();
       queue = [];
+      current = before = undefined;
       playing.value = false;
-      browserVoice.value = false;
+      held.value = false;
     },
     unlock: () => deps.engines.unlock(),
     /** Called each time the queue has been said to its end (not on stop). */
