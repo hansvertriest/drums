@@ -222,6 +222,7 @@ describe('the map frame', () => {
     const sha = await commit(session, worktree, 'Add c');
     expect(await (await get(`${url}indexes.json`)).json()).toEqual(['Branch (live)', `${sha.slice(0, 7)} Add c`, 'Uncommitted']);
     expect(await (await get(`${url}index.json?i=1`)).json()).toMatchObject({ pr: { title: 'Add c' } });
+    expect((await get(`${url}index.json?i=1`, { headers: { 'accept-encoding': 'gzip' } })).headers.get('content-encoding')).toBe('gzip');
     expect((await get(`${url}index.json?i=9`)).status).toBe(404);
     expect((await (await get(`${url}views.json`)).json()).views[1]).toMatchObject({ kind: 'commit', title: 'Add c', sha, key: `commit-${sha}` });
     expect(await (await get(`${url}source.json?key=commit-${sha}&path=src/math.ts`)).json()).toMatchObject({ path: 'src/math.ts' });
@@ -246,6 +247,7 @@ describe('the map frame', () => {
     const controller = new AbortController();
     const stream = await get(`${await viewer(ws)}events`, { signal: controller.signal });
     expect(stream.headers.get('content-type')).toContain('text/event-stream');
+    expect(stream.headers.get('content-encoding')).toBeNull();
     writeFile(worktree, 'src/math.ts', CHANGED);
     await tool(session, 'impact', {});
     const reader = stream.body!.getReader();

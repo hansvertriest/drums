@@ -1,5 +1,6 @@
 import { InvalidError, NotFoundError } from '@drums/core';
 import { Hono, type MiddlewareHandler } from 'hono';
+import { compress } from 'hono/compress';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import { browserOrigin, isOurHost } from '../guard.js';
@@ -64,6 +65,8 @@ export const mapViewerRoutes: RouteGroup = {
     const at = '/:token/:ws/:repo';
     return new Hono()
       .use(`${at}/*`, onlyWithToken(mapToken, host, allowedHosts))
+      // A map's index.json runs to tens of MB of JSON and gzips to about an eighth of that. The event stream is left alone.
+      .use(`${at}/*`, compress())
       .options(`${at}/*`, (c) => {
         c.header('Access-Control-Allow-Methods', 'GET, PUT');
         c.header('Access-Control-Allow-Headers', 'content-type');
