@@ -94,4 +94,27 @@ describe('reply narration', () => {
     expect(narration.landed({ kind: 'message', seq: 3, agent: 'a1', at, text: 'Hello.' })).toEqual([]);
     expect(narration.landed({ kind: 'decision', seq: 4, agent: 'a1', at, decision: 'Go.', reason: 'Yes.' })).toEqual([]);
   });
+
+  it('matches a post to the draft whose text begins it, past a stale one', () => {
+    const narration = createReplyNarration();
+    // A post call that failed validation: it never lands.
+    expect(narration.draft('a1', 'stale', 'Broken attempt. ')).toEqual(['Broken attempt.']);
+    narration.draft('a1', 'd2', 'The real   one. Its');
+    expect(narration.landed(note('a1', 'The real one. Its end.'))).toEqual(['The real one.', 'Its end.']);
+    // The stale draft stays open until the turn ends, and doesn't take the next post either.
+    expect(narration.landed(note('a1', 'Something else.'))).toEqual(['Something else.']);
+    narration.abandon('a1');
+    expect(narration.draft('a1', 'stale', 'Broken attempt. More. ')).toEqual([]);
+  });
+
+  it('reads two posts of one message in order', () => {
+    const narration = createReplyNarration();
+    expect(narration.draft('a1', 'd1', 'First post. Its tail')).toEqual(['First post.']);
+    // The second post streams before the first lands: it waits.
+    expect(narration.draft('a1', 'd2', 'Second post. Also')).toEqual([]);
+    expect(narration.landed(note('a1', 'First post. Its tail.'))).toEqual(['Its tail.', 'Second post.']);
+    expect(narration.draft('a1', 'd2', 'Second post. Also more. ')).toEqual(['Also more.']);
+    expect(narration.landed(note('a1', 'Second post. Also more. Done.'))).toEqual(['Done.']);
+  });
 });
+

@@ -108,10 +108,12 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
   const state = ref<ListenerState>('off');
   let vad: Vad | undefined;
   let hearing = false;
+  /** Whether the VAD is paused now, and whether it should be: a pause asked for during a slow start holds once it has started. */
   let paused = false;
+  let held = false;
   /** The agent's voice is playing: kept so a VAD that starts later gets the raised thresholds too. */
   let playback = false;
-  /** Transcriptions in flight; utterances come out in the order they were spoken. */
+  /** This session's transcriptions in flight; utterances come out in the order they were spoken. */
   let pending = 0;
   let queue: Promise<void> = Promise.resolve();
   /** Bumped by stop, so a late transcript or a slow start is dropped. */
@@ -133,8 +135,9 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
     );
     queue = queue.then(async () => {
       const text = await request;
-      pending--;
+      // One from before a stop was counted in a session that is gone: it mustn't count down this one.
       if (mine !== session) return;
+      pending--;
       if (text) events.utterance(text);
       settle();
     });
@@ -184,6 +187,10 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
     }
     vad = made;
     paused = false;
+    if (held) {
+      paused = true;
+      await made.pause();
+    }
     state.value = 'listening';
     settle();
   };
@@ -191,6 +198,7 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
   const stop = () => {
     session++;
     hearing = false;
+    held = false;
     pending = 0;
     queue = Promise.resolve();
     void vad?.destroy().catch(() => {});
@@ -204,12 +212,15 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
     stop,
     /** Stop hearing for a while (the mic is released); `resume` picks up again. */
     pause: async () => {
+      held = true;
       if (!vad || paused) return;
       paused = true;
       hearing = false;
+      settle();
       await vad.pause();
     },
     resume: async () => {
+      held = false;
       if (!vad || !paused) return;
       paused = false;
       await vad.start();

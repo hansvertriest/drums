@@ -1,8 +1,8 @@
 /**
  * @mechanic voice-conversation
  * @responsibility Run one hands-free conversation with one agent: send what the user says to it, read its replies aloud, and let the user cut in.
- * @hides The voice-session state machine, which posts and drafts belong to the agent, and the barge-in decision (stop playback, and stop the agent only if its turn is still running).
- * @interface `start(agent)`, `stop()`, `toggleMute()`, the session's `agent`, `state` and `muted`; the live stream feeds it `drafting`, `landed` and `statusChanged`. Heard text goes out through `send`, the existing message path; barge-in through `stopTurn`, the existing stop path (rule r6).
+ * @hides The voice-session state machine, which posts and drafts belong to the agent, the barge-in decision (stop playback, and stop the agent only if its turn is still running), and not listening while the browser's own voice speaks, which echo cancellation can't take out of the mic.
+ * @interface `start(agent)`, `stop()`, `interrupt()` (barge-in by tap), `toggleMute()`, the session's `agent`, `state` and `muted`; the live stream feeds it `drafting`, `landed` and `statusChanged`. Heard text goes out through `send`, the existing message path; barge-in through `stopTurn`, the existing stop path (rule r6).
  * @dependsOn voice-listener, speech-playback, reply-narration, voice-session, post-draft, post, agent
  * @rejected Conversation logic inside Composer or MicButton: the turn state and barge-in would be spread over UI components.
  */
@@ -25,12 +25,14 @@ export interface ConversationListener {
   state: { readonly value: ListenerState };
   start(): Promise<void>;
   stop(): void;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
   setPlayback(on: boolean): void;
 }
 
 export interface ConversationDeps {
   listener(events: VoiceListenerEvents): ConversationListener;
-  playback: Pick<SpeechPlayback, 'playing' | 'enqueue' | 'stop' | 'unlock' | 'onDrained'>;
+  playback: Pick<SpeechPlayback, 'playing' | 'browserVoice' | 'enqueue' | 'stop' | 'unlock' | 'onDrained'>;
   /** The existing send-message path. */
   send(agent: string, text: string): Promise<unknown>;
   /** The existing stop path: ends the agent's running turn. */
@@ -72,6 +74,12 @@ export function createVoiceConversation(deps: ConversationDeps) {
   watch(
     () => deps.playback.playing.value,
     (on) => listener.setPlayback(on),
+  );
+  // The browser's voice plays outside the page, so the mic would hear it as the user cutting in: no barge-in by voice
+  // while it speaks (a tap still stops it). The server's voice plays in the page, and the raised thresholds do.
+  watch(
+    () => deps.playback.browserVoice.value,
+    (on) => void (on ? listener.pause() : listener.resume()),
   );
 
   const say = (sentences: string[]) => {
@@ -126,6 +134,8 @@ export function createVoiceConversation(deps: ConversationDeps) {
       void listener.start();
     },
     stop,
+    /** The user tapped to cut in: the same as starting to talk over the agent. */
+    interrupt: () => bargeIn(),
     toggleMute() {
       muted.value = !muted.value;
       if (muted.value) deps.playback.stop();

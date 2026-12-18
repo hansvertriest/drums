@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { useSpeechPlayback, type PlaybackEngines } from './speech-playback';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browserEngines, sayWatchdogMs, useSpeechPlayback, type PlaybackEngines } from './speech-playback';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -96,5 +96,52 @@ describe('speech playback', () => {
     expect(fake.fetched).toEqual(['One.', 'Two.']);
     await fake.end();
     expect(fake.log).toEqual(['server:One.', 'server:Two.']);
+  });
+
+  it("flags the browser's voice while it speaks, through a run of its sentences, and not the server's", async () => {
+    const fake = fakeEngines(['Bad.']);
+    const playback = useSpeechPlayback({ serverVoice: () => true, engines: fake.engines });
+    playback.enqueue(['Bad.', 'Good.']);
+    await flush();
+    expect(playback.browserVoice.value).toBe(true);
+    await fake.end();
+    expect(fake.log).toEqual(['browser:Bad.', 'server:Good.']);
+    expect(playback.browserVoice.value).toBe(false);
+    await fake.end();
+    playback.enqueue(['Browser now.']);
+    playback.stop();
+    expect(playback.browserVoice.value).toBe(false);
+  });
+});
+
+describe("the browser's voice", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('gives up on an utterance whose end never comes, so the queue goes on', async () => {
+    vi.useFakeTimers();
+    const synth = { speak: vi.fn(), cancel: vi.fn() };
+    vi.stubGlobal('speechSynthesis', synth);
+    vi.stubGlobal('SpeechSynthesisUtterance', class {
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(readonly text: string) {}
+    });
+    const done = vi.fn();
+    const text = 'A sentence that Chrome never finishes.';
+    void browserEngines().say(text, new AbortController().signal).then(done);
+    expect(synth.speak).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(sayWatchdogMs(text) - 1);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toHaveBeenCalledOnce();
+    expect(synth.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('waits longer for longer text, up to a cap', () => {
+    expect(sayWatchdogMs('x'.repeat(200))).toBeGreaterThan(sayWatchdogMs('Short.'));
+    expect(sayWatchdogMs('x'.repeat(4_000))).toBe(60_000);
   });
 });

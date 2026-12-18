@@ -99,4 +99,38 @@ describe('the voice listener', () => {
     expect(listener.state.value).toBe('off');
     expect(events.error).toHaveBeenCalled();
   });
+
+  it('counts only its own transcriptions after End and a restart', async () => {
+    let answer!: (value: { text: string }) => void;
+    const { listener, events, vadEvents } = setup(() => new Promise((resolve) => (answer = resolve)));
+    await listener.start();
+    vadEvents().onSpeechEnd(speech);
+    const old = answer;
+    expect(listener.state.value).toBe('transcribing');
+    listener.stop();
+    await listener.start();
+    expect(listener.state.value).toBe('listening');
+    vadEvents().onSpeechEnd(speech);
+    expect(listener.state.value).toBe('transcribing');
+    // The old session's transcript arrives: dropped, and Whisper is still working on the new one.
+    old({ text: 'from before' });
+    await flush();
+    vadEvents().onSpeechRealStart();
+    vadEvents().onVADMisfire();
+    expect(listener.state.value).toBe('transcribing');
+    answer({ text: 'now' });
+    await flush();
+    expect(listener.state.value).toBe('listening');
+    expect(events.utterance.mock.calls).toEqual([['now']]);
+  });
+
+  it('holds a pause asked for while it starts, and resumes', async () => {
+    const { listener, vad } = setup();
+    const starting = listener.start();
+    void listener.pause();
+    await starting;
+    expect(vad.pause).toHaveBeenCalledOnce();
+    await listener.resume();
+    expect(vad.start).toHaveBeenCalledTimes(2);
+  });
 });

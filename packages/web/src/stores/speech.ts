@@ -5,7 +5,7 @@ import { api } from '../api/client';
 /** The browser can record: it needs a secure page (https or localhost) for the microphone. */
 export const canRecord = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof MediaRecorder !== 'undefined';
 
-/** How often to look again while Whisper or the TTS server is away, so what they offer comes back without a reload. */
+/** How often to look again while Whisper is away, so dictation and voice come back without a reload. */
 export const RECHECK_MS = 60_000;
 
 /**
@@ -18,9 +18,13 @@ export const useSpeech = defineStore('speech', () => {
   let watching = false;
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  /** Look again every minute while watching and something is unavailable; stop once all answer. */
+  /**
+   * Look again every minute while watching and Whisper is unavailable; stop once it answers. A TTS server is
+   * optional (the browser's voice stands in) and most setups have none: `speak` is refreshed by the normal
+   * checks, on load and when the window comes back, not by polling.
+   */
   const sync = () => {
-    if (watching && !(transcribe.value && speak.value) && canRecord()) {
+    if (watching && !transcribe.value && canRecord()) {
       timer ??= setInterval(() => void check(), RECHECK_MS);
     } else {
       clearInterval(timer);

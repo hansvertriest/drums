@@ -1,5 +1,6 @@
 /** @mechanic voice-conversation */
 import { defineStore } from 'pinia';
+import { watch } from 'vue';
 import { api } from '../api/client';
 import type { LiveModuleFactory } from '../live/registry';
 import { browserEngines, useSpeechPlayback } from '../voice/speech-playback';
@@ -34,6 +35,12 @@ export const useVoice = defineStore('voice', () => {
     lastSeq: () => threads.posts.reduce((max, post) => Math.max(max, post.seq), 0),
     report: (message) => ui.report(message),
   });
+
+  // An agent that is closed won't answer: its session ends.
+  watch(
+    () => !!conversation.agent.value && !agents.open.some((entry) => entry.id === conversation.agent.value),
+    (gone) => gone && conversation.stop(),
+  );
 
   return conversation;
 });

@@ -1,8 +1,8 @@
 /**
  * @mechanic speech-playback
  * @responsibility Play a queue of sentences aloud with the best available voice, and stop instantly when asked.
- * @hides The engine choice (the server's `/api/speech/speak` when it is on offer, else the browser's `speechSynthesis`, falling back sentence by sentence when the server fails), prefetching the next sentence's audio, unlocking audio within the user's tap, and cancelling all of it on stop.
- * @interface `enqueue(sentences)`, `stop()`, `unlock()`, a `playing` flag and an `onDrained` callback.
+ * @hides A watchdog on the browser's voice, whose end event can go missing, the engine choice (the server's `/api/speech/speak` when it is on offer, else the browser's `speechSynthesis`, falling back sentence by sentence when the server fails), prefetching the next sentence's audio, unlocking audio within the user's tap, and cancelling all of it on stop.
+ * @interface `enqueue(sentences)`, `stop()`, `unlock()`, a `playing` flag, a `browserVoice` flag (the browser's own voice is speaking, which echo cancellation doesn't hear) and an `onDrained` callback.
  * @dependsOn speech
  * @rejected Calling `speechSynthesis` or the speak route wherever text is read: fallback and cancelling would be copied into each place, and barge-in could not stop everything with one call.
  * @invariant only this module makes sound (rule r1)
@@ -21,6 +21,11 @@ export interface PlaybackEngines {
   say(text: string, signal: AbortSignal): Promise<void>;
   /** Within a user's tap: lets audio play later without one (iOS and Safari need this). */
   unlock(): void;
+}
+
+/** How long the browser's voice may take to say `text` before it counts as stuck: generous for slow voices, and capped. */
+export function sayWatchdogMs(text: string): number {
+  return Math.min(5_000 + text.length * 150, 60_000);
 }
 
 /** The browser's: one `<audio>` element, reused so the unlock carries over, and `speechSynthesis`. */
@@ -59,6 +64,8 @@ export function browserEngines(): PlaybackEngines {
         if (!synth || signal.aborted) return resolve();
         const utterance = new SpeechSynthesisUtterance(text);
         const done = () => {
+          clearTimeout(watchdog);
+          utterance.onend = utterance.onerror = null;
           signal.removeEventListener('abort', aborted);
           resolve();
         };
@@ -66,6 +73,8 @@ export function browserEngines(): PlaybackEngines {
           synth.cancel();
           done();
         };
+        // Chrome sometimes never fires `onend` (long text, a hidden tab): the queue must not hang on it.
+        const watchdog = setTimeout(aborted, sayWatchdogMs(text));
         signal.addEventListener('abort', aborted);
         utterance.onend = done;
         utterance.onerror = done;
@@ -73,8 +82,12 @@ export function browserEngines(): PlaybackEngines {
       }),
     unlock: () => {
       const player = audio();
-      player.src = URL.createObjectURL(encodeWav(new Float32Array(160)));
-      player.play().catch(() => {});
+      const url = URL.createObjectURL(encodeWav(new Float32Array(160)));
+      player.src = url;
+      void player
+        .play()
+        .catch(() => {})
+        .finally(() => URL.revokeObjectURL(url));
       const synth = synthesis();
       if (synth) {
         synth.cancel();
@@ -98,6 +111,8 @@ interface Queued {
 
 export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
   const playing = ref(false);
+  /** The browser's own voice is speaking: it plays outside the page, so echo cancellation can't take it out of the mic. */
+  const browserVoice = ref(false);
   let queue: Queued[] = [];
   let controller = new AbortController();
   let drained: () => void = () => {};
@@ -112,6 +127,7 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
     const audio = await item.audio;
     if (signal.aborted) return;
     if (audio) {
+      browserVoice.value = false;
       try {
         await deps.engines.playAudio(audio, signal);
         return;
@@ -120,6 +136,7 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
       }
     }
     // No server voice, or it failed on this sentence: the browser says it.
+    browserVoice.value = true;
     await deps.engines.say(item.text, signal);
   };
 
@@ -133,11 +150,13 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
     }
     if (signal.aborted) return;
     playing.value = false;
+    browserVoice.value = false;
     drained();
   };
 
   return {
     playing,
+    browserVoice,
     /** Adds sentences to say after what is queued; starts playing if nothing is. */
     enqueue(sentences: string[]) {
       const fresh = sentences.map((text) => text.trim()).filter(Boolean);
@@ -155,6 +174,7 @@ export function useSpeechPlayback(deps: SpeechPlaybackDeps) {
       controller = new AbortController();
       queue = [];
       playing.value = false;
+      browserVoice.value = false;
     },
     unlock: () => deps.engines.unlock(),
     /** Called each time the queue has been said to its end (not on stop). */

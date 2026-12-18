@@ -1,7 +1,7 @@
 /**
  * @mechanic reply-narration
  * @responsibility Decide which sentences of an agent's reply still have to be spoken, so each is said exactly once.
- * @hides How far each draft has been spoken (an offset into its markdown), sentence splitting (while drafting only complete sentences go out), turning markdown into speakable text, and matching a landed post to its draft by agent.
+ * @hides How far each draft has been spoken (an offset into its markdown), sentence splitting (while drafting only complete sentences go out), turning markdown into speakable text, matching a landed post to the open draft whose text begins it, and holding back an agent's later drafts until its earlier one lands.
  * @interface `draft(agent, id, textSoFar)` returns the new complete sentences; `landed(post)` returns what is still unspoken of it, or all of it if it was never drafted; `abandon(agent)` drops that agent's open drafts.
  * @dependsOn post-draft, post
  * @rejected Speaking the drafts and then the landed post: the reply would be read twice.
@@ -107,45 +107,84 @@ export function spokenText(post: Post): string | undefined {
   return undefined;
 }
 
+/** Text as compared between a draft and its post: whitespace runs as one space, none at the ends. */
+const normalised = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+interface Draft {
+  agent: string;
+  /** When it started, among all drafts. */
+  order: number;
+  /** The markdown so far. */
+  text: string;
+  /** How far it has been spoken. */
+  spoken: number;
+  /** A later post of the agent landed first, so this one most likely never will: it no longer holds back the drafts after it. */
+  passed: boolean;
+}
+
 /**
  * Narration of the replies of a conversation. Each draft remembers how far it has been spoken, so
- * what `draft` released is not said again by `landed`.
+ * what `draft` released is not said again by `landed`. Only an agent's first open draft speaks: one
+ * written after it waits until it lands, so two posts of one message are read in order.
  */
 export function createReplyNarration() {
-  /** Open drafts in the order they started: who writes it and how far its markdown has been spoken. */
-  const drafts = new Map<string, { agent: string; spoken: number }>();
+  /** Open drafts in the order they started. */
+  const drafts = new Map<string, Draft>();
   /** Drafts that landed or were dropped: a late event for one says nothing. */
   const closed = new Set<string>();
+  let started = 0;
 
   const release = (text: string, from: number, final: boolean) => {
     const fresh = segments(text, final).filter((segment) => segment.end > from);
     return { sentences: fresh.map((segment) => segment.speech).filter(Boolean), spoken: fresh.at(-1)?.end ?? from };
   };
 
+  /** The agent's draft that may speak now: its first open one that wasn't passed. */
+  const speaking = (agent: string) => [...drafts].find(([, entry]) => entry.agent === agent && !entry.passed);
+
+  /** What the draft that may speak now has complete and unsaid. */
+  const catchUp = (agent: string): string[] => {
+    const head = speaking(agent);
+    if (!head) return [];
+    const { sentences, spoken } = release(head[1].text, head[1].spoken, false);
+    head[1].spoken = spoken;
+    return sentences;
+  };
+
   return {
-    /** The draft `id` of `agent` now reads `textSoFar`: the sentences it completed since last time. */
+    /** The draft `id` of `agent` now reads `textSoFar`: the sentences it completed since last time, if it may speak. */
     draft(agent: string, id: string, textSoFar: string): string[] {
       if (closed.has(id)) return [];
-      const entry = drafts.get(id) ?? { agent, spoken: 0 };
+      const entry = drafts.get(id) ?? { agent, order: started++, text: '', spoken: 0, passed: false };
       if (entry.agent !== agent) return [];
-      const { sentences, spoken } = release(textSoFar, entry.spoken, false);
-      drafts.set(id, { agent, spoken });
-      return sentences;
+      entry.text = textSoFar;
+      drafts.set(id, entry);
+      return speaking(agent)?.[0] === id ? catchUp(agent) : [];
     },
-    /** A post landed: what of it is still to be said. It ends the agent's oldest open draft, which was this post being written. */
+    /**
+     * A post landed: what of it is still to be said, then what the agent's next draft has ready. It ends the
+     * open draft it was written as: the one whose text so far begins it (the longest, if several do). Other
+     * drafts stay open until `abandon`.
+     */
     landed(post: Post): string[] {
       const text = spokenText(post);
       if (text === undefined) return [];
-      let from = 0;
-      if (post.kind === 'note') {
-        const open = [...drafts].find(([, entry]) => entry.agent === post.agent);
-        if (open) {
-          from = open[1].spoken;
-          drafts.delete(open[0]);
-          closed.add(open[0]);
-        }
+      if (post.kind !== 'note') return release(text, 0, true).sentences;
+      const whole = normalised(text);
+      let match: [string, Draft] | undefined;
+      for (const [id, entry] of drafts) {
+        if (entry.agent !== post.agent || !whole.startsWith(normalised(entry.text))) continue;
+        if (!match || normalised(entry.text).length > normalised(match[1].text).length) match = [id, entry];
       }
-      return release(text, from, true).sentences;
+      if (!match) return release(text, 0, true).sentences;
+      const [id, entry] = match;
+      drafts.delete(id);
+      closed.add(id);
+      // Posts land in the order they were written: an older draft still open didn't land and won't hold up the rest.
+      for (const [, older] of drafts) {
+        if (older.agent === post.agent && older.order < entry.order) older.passed = true;
+      }
+      return [...release(text, entry.spoken, true).sentences, ...catchUp(post.agent)];
     },
     /** The agent's turn ended or was cut off: its open drafts will not land. */
     abandon(agent: string): void {

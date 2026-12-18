@@ -214,7 +214,7 @@ describe('the mic button, when things overlap', () => {
 });
 
 describe('what speech offers', () => {
-  it('reads transcribe and speak apart, and keeps looking while the TTS server is away', async () => {
+  it('reads transcribe and speak apart, and does not keep looking for a TTS server alone', async () => {
     vi.useFakeTimers();
     const speech = useSpeech();
     fetchMock.mockResolvedValue(reply({ transcribe: true, speak: false }));
@@ -222,7 +222,10 @@ describe('what speech offers', () => {
     expect([speech.transcribe, speech.speak]).toEqual([true, false]);
     speech.watch(true);
     fetchMock.mockResolvedValue(reply({ transcribe: true, speak: true }));
-    await vi.advanceTimersByTimeAsync(RECHECK_MS);
+    await vi.advanceTimersByTimeAsync(5 * RECHECK_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The normal checks (load, the window coming back) pick it up.
+    await speech.check();
     expect([speech.transcribe, speech.speak]).toEqual([true, true]);
     speech.watch(false);
   });

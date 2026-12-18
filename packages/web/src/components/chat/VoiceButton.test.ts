@@ -28,6 +28,7 @@ describe('the voice mode button', () => {
 
   it('starts voice with the agent in the tap, and ends it on the next', async () => {
     useSpeech().transcribe = true;
+    useAgents().load([{ id: 'a1', name: 'Coder 1' } as never]);
     const voice = useVoice();
     const start = vi.spyOn(voice, 'start').mockImplementation((agent: string) => void (voice.agent = agent));
     const stop = vi.spyOn(voice, 'stop').mockImplementation(() => void (voice.agent = undefined));

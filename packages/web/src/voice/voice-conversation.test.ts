@@ -15,17 +15,24 @@ function setup({ lastSeq = 5 } = {}) {
     state: listenerState,
     start: vi.fn(async () => void (listenerState.value = 'listening')),
     stop: vi.fn(() => void (listenerState.value = 'off')),
+    pause: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
     setPlayback: vi.fn(),
   };
   const playing = ref(false);
+  const browserVoice = ref(false);
   const said: string[] = [];
   const playback = {
     playing,
+    browserVoice,
     enqueue: vi.fn((sentences: string[]) => {
       said.push(...sentences);
       playing.value = true;
     }),
-    stop: vi.fn(() => void (playing.value = false)),
+    stop: vi.fn(() => {
+      playing.value = false;
+      browserVoice.value = false;
+    }),
     unlock: vi.fn(),
     onDrained: vi.fn(),
   };
@@ -44,7 +51,7 @@ function setup({ lastSeq = 5 } = {}) {
     status.value[agent] = next;
     voice.statusChanged(agent, next);
   };
-  return { voice, deps, listener, listenerState, playback, playing, said, setStatus, heard: () => heard };
+  return { voice, deps, listener, listenerState, playback, playing, browserVoice, said, setStatus, heard: () => heard };
 }
 
 describe('voice conversation', () => {
@@ -92,6 +99,36 @@ describe('voice conversation', () => {
     t.playing.value = false;
     await flush();
     expect(t.listener.setPlayback).toHaveBeenLastCalledWith(false);
+  });
+
+  it("doesn't listen while the browser's voice speaks, and listens again after", async () => {
+    const t = setup();
+    t.voice.start('a1');
+    await flush();
+    t.voice.landed(note(6, 'Said by the browser.'));
+    t.browserVoice.value = true;
+    await flush();
+    expect(t.listener.pause).toHaveBeenCalledOnce();
+    expect(t.listener.resume).not.toHaveBeenCalled();
+    t.browserVoice.value = false;
+    t.playing.value = false;
+    await flush();
+    expect(t.listener.resume).toHaveBeenCalledOnce();
+  });
+
+  it('stops on a tap while speaking, like a barge-in', async () => {
+    const t = setup();
+    t.voice.start('a1');
+    await flush();
+    t.setStatus('a1', 'running');
+    t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. ' });
+    t.browserVoice.value = true;
+    await flush();
+    t.voice.interrupt();
+    expect(t.playback.stop).toHaveBeenCalled();
+    expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
+    await flush();
+    expect(t.listener.resume).toHaveBeenCalled();
   });
 
   it('reads only its own agent, and nothing from before the session', () => {

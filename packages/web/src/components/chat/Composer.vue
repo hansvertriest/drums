@@ -10,6 +10,7 @@ import { useRecipient } from '../../composables/useRecipient';
 import { useTasks } from '../../stores/tasks';
 import { useThreads } from '../../stores/threads';
 import { useUi } from '../../stores/ui';
+import { useVoice } from '../../stores/voice';
 import { useWorkspaces } from '../../stores/workspaces';
 import MicButton from '../shared/MicButton.vue';
 import RecipientMenu from '../shared/RecipientMenu.vue';
@@ -28,6 +29,14 @@ const threads = useThreads();
 const tasks = useTasks();
 const focus = useFocus();
 const ui = useUi();
+const voice = useVoice();
+// Voice talks with one agent: once the composer's "To" is someone else, that session ends.
+watch(
+  () => recipient.agent?.id,
+  (to) => {
+    if (voice.agent && to !== voice.agent) voice.stop();
+  },
+);
 const text = ref('');
 const field = ref<HTMLTextAreaElement>();
 const { images, paste, remove, take } = usePastedImages((message) => ui.report(message));
