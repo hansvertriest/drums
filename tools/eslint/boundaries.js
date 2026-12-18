@@ -15,7 +15,7 @@ const PACKAGES = {
   'artifact-kit': { internal: [], external: [] },
   core: { internal: ['protocol'], external: ['zod'] },
   server: { internal: ['protocol', 'core'], external: 'any' },
-  web: { internal: ['protocol', 'artifact-kit'], external: ['vue', 'pinia', '@vue/test-utils'] },
+  web: { internal: ['protocol', 'artifact-kit'], external: ['vue', 'pinia', '@vue/test-utils', '@ricky0123/vad-web'] },
   cli: { internal: ['server'], external: 'any' },
 };
 
