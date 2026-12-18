@@ -51,7 +51,23 @@ describe('loadConfig', () => {
     expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'http://mac.local:9000/' }).speech?.language).toBe('nl');
   });
 
-  it('refuses a Whisper URL in the file that is not http(s)', () => {
+  it('configures a TTS server alone, with Kokoro defaults, from the file or DRUMS_TTS_URL', () => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { ttsUrl: 'http://127.0.0.1:8880' } }));
+    expect(loadConfig({ home }, {}).speech).toEqual({ language: 'auto', tts: { url: 'http://127.0.0.1:8880', model: 'kokoro', voice: 'af_heart' } });
+    expect(loadConfig({ home }, { DRUMS_TTS_URL: 'http://mac.local:8880/' }).speech?.tts?.url).toBe('http://mac.local:8880/');
+    expect(loadConfig({ home }, { DRUMS_TTS_URL: 'nope' }).speech?.tts?.url).toBe('http://127.0.0.1:8880');
+    rmSync(join(home, 'config.json'));
+    expect(loadConfig({ home }, { DRUMS_TTS_URL: 'http://mac.local:8880' }).speech).toEqual({ language: 'auto', tts: { url: 'http://mac.local:8880/', model: 'kokoro', voice: 'af_heart' } });
+  });
+
+  it('reads the TTS model and voice next to the Whisper URL', () => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'http://127.0.0.1:8080', ttsUrl: 'http://127.0.0.1:5000', ttsModel: 'piper', ttsVoice: 'nl_NL-mls-medium' } }));
+    expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'auto', tts: { url: 'http://127.0.0.1:5000', model: 'piper', voice: 'nl_NL-mls-medium' } });
+  });
+
+  it('refuses a Whisper or TTS URL in the file that is not http(s)', () => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { ttsUrl: 'ftp://x' } }));
+    expect(() => loadConfig({ home }, {})).toThrow(/not valid/);
     writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'ftp://x' } }));
     expect(() => loadConfig({ home }, {})).toThrow(/not valid/);
   });

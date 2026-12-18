@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe('the mic button', () => {
   it('is hidden when the server has no Whisper server that answers', async () => {
-    fetchMock.mockResolvedValue(reply({ available: false }));
+    fetchMock.mockResolvedValue(reply({ transcribe: false, speak: false }));
     await useSpeech().check();
     const mic = mount(MicButton);
     expect(fetchMock).toHaveBeenCalledWith('/api/speech', undefined);
@@ -66,22 +66,25 @@ describe('the mic button', () => {
   });
 
   it('is shown when Whisper is available', async () => {
-    fetchMock.mockResolvedValue(reply({ available: true }));
+    fetchMock.mockResolvedValue(reply({ transcribe: true, speak: true }));
     await useSpeech().check();
     const mic = mount(MicButton);
     expect(mic.find('button[aria-label="Dictate"]').exists()).toBe(true);
   });
 
-  it('is hidden when the browser cannot record, without asking the server', async () => {
+  it('is hidden when the browser cannot record, without asking the server, and reading aloud is off too', async () => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
-    fetchMock.mockResolvedValue(reply({ available: true }));
-    await useSpeech().check();
+    fetchMock.mockResolvedValue(reply({ transcribe: true, speak: true }));
+    const speech = useSpeech();
+    await speech.check();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(speech.transcribe).toBe(false);
+    expect(speech.speak).toBe(false);
     expect(mount(MicButton).find('button').exists()).toBe(false);
   });
 
   it('records on a tap, sends the recording on the next, and hands over what Whisper heard', async () => {
-    fetchMock.mockResolvedValueOnce(reply({ available: true }));
+    fetchMock.mockResolvedValueOnce(reply({ transcribe: true, speak: true }));
     await useSpeech().check();
     const mic = mount(MicButton);
     await mic.find('button').trigger('click');
@@ -99,7 +102,7 @@ describe('the mic button', () => {
   });
 
   it('says so when the microphone is refused', async () => {
-    fetchMock.mockResolvedValueOnce(reply({ available: true }));
+    fetchMock.mockResolvedValueOnce(reply({ transcribe: true, speak: true }));
     await useSpeech().check();
     navigator.mediaDevices.getUserMedia = vi.fn(async () => {
       throw new Error('NotAllowedError');
@@ -125,7 +128,7 @@ function pendingMicrophone() {
 }
 
 const shownMic = async () => {
-  fetchMock.mockResolvedValueOnce(reply({ available: true }));
+  fetchMock.mockResolvedValueOnce(reply({ transcribe: true, speak: true }));
   await useSpeech().check();
   return mount(MicButton);
 };
@@ -210,24 +213,39 @@ describe('the mic button, when things overlap', () => {
   });
 });
 
+describe('what speech offers', () => {
+  it('reads transcribe and speak apart, and keeps looking while the TTS server is away', async () => {
+    vi.useFakeTimers();
+    const speech = useSpeech();
+    fetchMock.mockResolvedValue(reply({ transcribe: true, speak: false }));
+    await speech.check();
+    expect([speech.transcribe, speech.speak]).toEqual([true, false]);
+    speech.watch(true);
+    fetchMock.mockResolvedValue(reply({ transcribe: true, speak: true }));
+    await vi.advanceTimersByTimeAsync(RECHECK_MS);
+    expect([speech.transcribe, speech.speak]).toEqual([true, true]);
+    speech.watch(false);
+  });
+});
+
 describe('looking for Whisper again', () => {
   it('asks every minute while unavailable, and stops once it answers or nobody watches', async () => {
     vi.useFakeTimers();
     const speech = useSpeech();
-    fetchMock.mockResolvedValue(reply({ available: false }));
+    fetchMock.mockResolvedValue(reply({ transcribe: false, speak: false }));
     await speech.check();
     speech.watch(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(RECHECK_MS);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    fetchMock.mockResolvedValue(reply({ available: true }));
+    fetchMock.mockResolvedValue(reply({ transcribe: true, speak: true }));
     await vi.advanceTimersByTimeAsync(RECHECK_MS);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(speech.available).toBe(true);
+    expect(speech.transcribe).toBe(true);
     await vi.advanceTimersByTimeAsync(5 * RECHECK_MS);
     expect(fetchMock).toHaveBeenCalledTimes(3);
 
-    fetchMock.mockResolvedValue(reply({ available: false }));
+    fetchMock.mockResolvedValue(reply({ transcribe: false, speak: false }));
     await speech.check();
     await vi.advanceTimersByTimeAsync(RECHECK_MS);
     expect(fetchMock).toHaveBeenCalledTimes(5);
@@ -275,7 +293,7 @@ const whisper = (answers: Answer[]) => {
 
 const dictating = async (initial = '') => {
   vi.useFakeTimers();
-  fetchMock.mockResolvedValueOnce(reply({ available: true }));
+  fetchMock.mockResolvedValueOnce(reply({ transcribe: true, speak: true }));
   await useSpeech().check();
   const box = mount(Box, { attachTo: document.body });
   const area = box.find('textarea');

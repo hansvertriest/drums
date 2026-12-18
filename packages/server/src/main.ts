@@ -13,8 +13,9 @@ import { createConfigProjects } from './adapters/system/config-projects.js';
 import { createFsDesignFiles } from './adapters/system/design-files.js';
 import { createUuidIds } from './adapters/system/ids.js';
 import { createSystemTimers } from './adapters/system/timers.js';
+import { createTts } from './adapters/tts/tts.js';
 import { createWhisper } from './adapters/whisper/whisper.js';
-import { loadConfig, type ConfigOverrides } from './config.js';
+import { loadConfig, type ConfigOverrides, type SpeechSettings } from './config.js';
 import { createApp } from './http/app.js';
 import { listen } from './http/listen.js';
 
@@ -39,6 +40,12 @@ export interface RunningDrums {
 }
 
 const DEFAULT_HOST = '127.0.0.1';
+
+/** The speech adapters for what is configured: dictation with a Whisper URL, reading aloud with a TTS URL. */
+const speechDeps = (settings: SpeechSettings | undefined) => ({
+  ...(settings?.whisperUrl ? { speech: createWhisper({ url: settings.whisperUrl, language: settings.language }) } : {}),
+  ...(settings?.tts ? { synthesis: createTts(settings.tts) } : {}),
+});
 
 /** What drums starts when the role picker returns nothing usable (spec §4.4). */
 const FIRST_ROLE = 'scoper';
@@ -94,7 +101,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   await services.feedback.recover();
   await services.orchestrator.recover();
 
-  const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, ...(config.speech ? { speech: createWhisper({ url: config.speech.whisperUrl, language: config.speech.language }) } : {}) }, { webRoot, host, allowedHosts: config.allowedHosts });
+  const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, ...speechDeps(config.speech) }, { webRoot, host, allowedHosts: config.allowedHosts });
   const listening = await listen(app, port, host);
   origin = `http://${host}:${listening.port}`;
   return {

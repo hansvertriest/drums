@@ -234,11 +234,14 @@ describe('main', () => {
     expect((await send('POST', '/api/roles/nobody/definition/reset', {})).status).toBe(404);
   });
 
-  it('offers no dictation without a Whisper server, and guards it like the rest of the API', async () => {
-    expect(await (await get('/api/speech')).json()).toEqual({ available: false });
+  it('offers no dictation or reading aloud without speech servers, and guards them like the rest of the API', async () => {
+    expect(await (await get('/api/speech')).json()).toEqual({ transcribe: false, speak: false });
     const audio = { method: 'POST', headers: { 'content-type': 'audio/mp4' }, body: new Uint8Array([1]) };
     expect((await get('/api/speech/transcribe', audio)).status).toBe(503);
     expect((await get('/api/speech/transcribe', { ...audio, headers: { ...audio.headers, origin: 'https://evil.example' } })).status).toBe(403);
+    const text = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Hello.' }) };
+    expect((await get('/api/speech/speak', text)).status).toBe(503);
+    expect((await get('/api/speech/speak', { ...text, headers: { ...text.headers, origin: 'https://evil.example' } })).status).toBe(403);
   });
 
   it('answers unknown API paths with a 404, not the web app', async () => {

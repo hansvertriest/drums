@@ -16,7 +16,7 @@ defineProps<{ disabled?: boolean }>();
 const speech = useSpeech();
 const state = ref<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
 const error = ref<string>();
-const shown = computed(() => speech.available && canRecord());
+const shown = computed(() => speech.transcribe && canRecord());
 
 /** Long enough for a thought, short enough for Whisper's 120 s on the server. Over the whole dictation. */
 const MAX_RECORDING_MS = 3 * 60_000;

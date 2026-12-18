@@ -19,12 +19,17 @@ const ConfigFile = z.object({
       ceilings: z.object({ S: z.number().int().positive(), M: z.number().int().positive(), L: z.number().int().positive() }).optional(),
     })
     .optional(),
-  /** Dictation: a whisper.cpp `whisper-server`. Without it, the mic button stays hidden. */
+  /** Speech: each service is optional. Without a Whisper server the mic button stays hidden; without a TTS server replies aren't read aloud. */
   speech: z
     .object({
-      whisperUrl: z.url({ protocol: /^https?$/ }),
+      /** Dictation: a whisper.cpp `whisper-server`. */
+      whisperUrl: z.url({ protocol: /^https?$/ }).optional(),
       /** What Whisper listens for: a code such as `nl` or `en`, or `auto` to detect it. whisper-server's own default is English. */
       language: z.string().trim().min(1).optional(),
+      /** Reading aloud: an OpenAI-compatible TTS server, such as Kokoro-FastAPI or Piper, that serves `/v1/audio/speech`. */
+      ttsUrl: z.url({ protocol: /^https?$/ }).optional(),
+      ttsModel: z.string().trim().min(1).optional(),
+      ttsVoice: z.string().trim().min(1).optional(),
     })
     .optional(),
 });
@@ -48,8 +53,20 @@ export interface DrumsConfig {
   orchestration: { maxParallel: number; rolloverTokens?: number; ceilings?: { S: number; M: number; L: number } };
   /** Extra hostnames the server answers to, for a proxy in front of it. */
   allowedHosts: string[];
-  /** Where dictation goes, if anywhere. */
-  speech?: { whisperUrl: string; language: string };
+  /** Where dictation and reading aloud go, if anywhere: absent when neither is configured. */
+  speech?: SpeechSettings;
+}
+
+/**
+ * @entity speech-settings
+ * @holds Server configuration for speech: the Whisper URL and language for dictation, and the TTS URL, model and voice for reading aloud.
+ * @invariant Each service is optional and reported available only when configured; no cloud TTS.
+ */
+export interface SpeechSettings {
+  whisperUrl?: string;
+  language: string;
+  /** With a TTS URL come its model and voice, defaulted for Kokoro. */
+  tts?: { url: string; model: string; voice: string };
 }
 
 export interface ConfigOverrides {
@@ -79,7 +96,7 @@ const positiveInt = (value: string | undefined) => {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 };
 
-/** A Whisper URL from the environment: ignored unless it is an http(s) URL. */
+/** A speech server's URL from the environment: ignored unless it is an http(s) URL. */
 const httpUrl = (value: string | undefined) => {
   if (!value?.trim()) return undefined;
   try {
@@ -91,9 +108,24 @@ const httpUrl = (value: string | undefined) => {
 };
 
 const DEFAULT_SPEECH_LANGUAGE = 'auto';
-const speechOf = (whisperUrl: string | undefined, language = DEFAULT_SPEECH_LANGUAGE) => (whisperUrl ? { speech: { whisperUrl, language } } : {});
+/** Kokoro-FastAPI's model and its default voice. */
+const DEFAULT_TTS_MODEL = 'kokoro';
+const DEFAULT_TTS_VOICE = 'af_heart';
 
-/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`, `DRUMS_WHISPER_URL`), which wins over the file. */
+function speechOf(file: z.infer<typeof ConfigFile>['speech'], env: Env): { speech?: SpeechSettings } {
+  const whisperUrl = httpUrl(env.DRUMS_WHISPER_URL) ?? file?.whisperUrl;
+  const ttsUrl = httpUrl(env.DRUMS_TTS_URL) ?? file?.ttsUrl;
+  if (!whisperUrl && !ttsUrl) return {};
+  return {
+    speech: {
+      ...(whisperUrl ? { whisperUrl } : {}),
+      language: file?.language ?? DEFAULT_SPEECH_LANGUAGE,
+      ...(ttsUrl ? { tts: { url: ttsUrl, model: file?.ttsModel ?? DEFAULT_TTS_MODEL, voice: file?.ttsVoice ?? DEFAULT_TTS_VOICE } } : {}),
+    },
+  };
+}
+
+/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`, `DRUMS_WHISPER_URL`, `DRUMS_TTS_URL`), which wins over the file. */
 export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.env): DrumsConfig {
   const home = resolve(overrides.home ?? env.DRUMS_HOME ?? join(homedir(), '.drums'));
   const file = readConfigFile(join(home, 'config.json'));
@@ -113,6 +145,6 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
       ...(file.orchestration?.ceilings ? { ceilings: file.orchestration.ceilings } : {}),
     },
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
-    ...speechOf(httpUrl(env.DRUMS_WHISPER_URL) ?? file.speech?.whisperUrl, file.speech?.language),
+    ...speechOf(file.speech, env),
   };
 }

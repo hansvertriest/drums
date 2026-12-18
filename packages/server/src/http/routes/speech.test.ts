@@ -1,8 +1,9 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { SpeechStatus, TranscriptionResponse } from '@drums/protocol';
+import { MAX_SPEAK_CHARS, SpeechStatus, TranscriptionResponse } from '@drums/protocol';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createWhisper } from '../../adapters/whisper/whisper.js';
+import { SpeechError, type Synthesis } from '../speech.js';
 import type { HttpDeps } from '../route-group.js';
 import { speechRoutes } from './speech.js';
 
@@ -44,7 +45,7 @@ afterEach(() => {
   reply = { status: 200, body: JSON.stringify({ text: '  hello drums \n' }) };
 });
 
-const appWith = (speech: HttpDeps['speech']) => speechRoutes.create({ speech } as HttpDeps);
+const appWith = (speech: HttpDeps['speech'], synthesis?: Synthesis) => speechRoutes.create({ speech, synthesis } as HttpDeps);
 /** A port nothing listens on: bound, then closed. */
 async function deadUrl() {
   const server = createServer();
@@ -60,14 +61,14 @@ const transcribe = (app: ReturnType<typeof appWith>, body: BodyInit, type = 'aud
 describe('speech routes', () => {
   it('is unavailable, and refuses to transcribe with 503, when no Whisper server is configured', async () => {
     const app = appWith(undefined);
-    expect(SpeechStatus.parse(await (await app.request('/')).json())).toEqual({ available: false });
+    expect(SpeechStatus.parse(await (await app.request('/')).json())).toEqual({ transcribe: false, speak: false });
     expect((await transcribe(app, 'audio')).status).toBe(503);
   });
 
   it('is available when the Whisper server answers, and asks it only once in a while', async () => {
     let time = 0;
     const app = appWith(createWhisper({ url: whisperUrl, now: () => time }));
-    expect(SpeechStatus.parse(await (await app.request('/')).json())).toEqual({ available: true });
+    expect(SpeechStatus.parse(await (await app.request('/')).json())).toEqual({ transcribe: true, speak: false });
     await app.request('/');
     expect(received.filter((r) => r.url === '/')).toHaveLength(1);
     time = 30_000;
@@ -77,7 +78,7 @@ describe('speech routes', () => {
 
   it('is unavailable when the Whisper server does not answer', async () => {
     const app = appWith(createWhisper({ url: await deadUrl() }));
-    expect(SpeechStatus.parse(await (await app.request('/')).json())).toEqual({ available: false });
+    expect(SpeechStatus.parse(await (await app.request('/')).json())).toEqual({ transcribe: false, speak: false });
     expect((await transcribe(app, 'audio')).status).toBe(503);
   });
 
@@ -166,5 +167,66 @@ describe('speech routes', () => {
     const tooLong = await app.request('/transcribe', { method: 'POST', headers: { 'content-type': 'audio/mp4', 'content-length': String(26 * 1024 * 1024) }, body: new Uint8Array(1) });
     expect(tooLong.status).toBe(413);
     expect(received.filter((r) => r.url === '/inference')).toHaveLength(0);
+  });
+});
+
+/** A TTS server as the route sees it: up or down, speaking or failing. */
+const fakeSynthesis = (up: boolean, speak: Synthesis['speak'] = async () => ({ audio: new Uint8Array([7, 8, 9]), contentType: 'audio/mpeg' })) => {
+  const spoken: string[] = [];
+  const synthesis: Synthesis = {
+    available: async () => up,
+    speak: (text) => {
+      spoken.push(text);
+      return speak(text);
+    },
+  };
+  return { synthesis, spoken };
+};
+
+const speak = (app: ReturnType<typeof appWith>, body: unknown) =>
+  app.request('/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+describe('reading aloud', () => {
+  it('reports speak on its own, next to transcribe', async () => {
+    expect(SpeechStatus.parse(await (await appWith(undefined, fakeSynthesis(true).synthesis).request('/')).json())).toEqual({ transcribe: false, speak: true });
+    expect(SpeechStatus.parse(await (await appWith(undefined, fakeSynthesis(false).synthesis).request('/')).json())).toEqual({ transcribe: false, speak: false });
+    const both = appWith(createWhisper({ url: whisperUrl }), fakeSynthesis(true).synthesis);
+    expect(SpeechStatus.parse(await (await both.request('/')).json())).toEqual({ transcribe: true, speak: true });
+  });
+
+  it('answers with the audio and its type, for the trimmed text', async () => {
+    const { synthesis, spoken } = fakeSynthesis(true);
+    const response = await speak(appWith(undefined, synthesis), { text: '  Hello, drums.  ' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('audio/mpeg');
+    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([7, 8, 9]);
+    expect(spoken).toEqual(['Hello, drums.']);
+  });
+
+  it('answers 503 when no TTS server is configured or it is down', async () => {
+    expect((await speak(appWith(undefined), { text: 'Hello.' })).status).toBe(503);
+    const { synthesis, spoken } = fakeSynthesis(false);
+    expect((await speak(appWith(undefined, synthesis), { text: 'Hello.' })).status).toBe(503);
+    expect(spoken).toEqual([]);
+  });
+
+  it('answers 502 when the TTS server fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { synthesis } = fakeSynthesis(true, async () => {
+      throw new SpeechError('The TTS server answered 500: boom');
+    });
+    expect((await speak(appWith(undefined, synthesis), { text: 'Hello.' })).status).toBe(502);
+    expect(error).toHaveBeenCalledWith('The TTS server answered 500: boom');
+    error.mockRestore();
+  });
+
+  it('refuses empty text, text over the limit and what is not {text}, without asking the TTS server', async () => {
+    const { synthesis, spoken } = fakeSynthesis(true);
+    const app = appWith(undefined, synthesis);
+    for (const body of [{ text: '' }, { text: '  \n ' }, { text: 'x'.repeat(MAX_SPEAK_CHARS + 1) }, { words: 'Hello.' }, 'not json']) {
+      expect((await speak(app, body)).status).toBe(400);
+    }
+    expect((await speak(app, { text: 'x'.repeat(MAX_SPEAK_CHARS) })).status).toBe(200);
+    expect(spoken).toHaveLength(1);
   });
 });

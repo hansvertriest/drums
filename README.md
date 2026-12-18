@@ -26,6 +26,7 @@ State lives in files, per spec §8. These environment variables move it; use the
 | `DRUMS_MAX_PARALLEL` | `orchestration.maxParallel` in `config.json`, else 3 | how many delegated tasks run at once per workspace; more wait in a queue |
 | `DRUMS_ALLOWED_HOSTS` | none | comma-separated hostnames, without port, that a proxy such as `tailscale serve` reaches the server by; they get the API and map, and `X-Forwarded-Proto` is believed for them only |
 | `DRUMS_WHISPER_URL` | `speech.whisperUrl` in `config.json`, else none | the whisper.cpp server dictation goes to; see [Dictation with Whisper](#dictation-with-whisper) |
+| `DRUMS_TTS_URL` | `speech.ttsUrl` in `config.json`, else none | the OpenAI-compatible TTS server replies are read aloud with; see [Reading aloud with a TTS server](#reading-aloud-with-a-tts-server) |
 | `ANTHROPIC_API_KEY` | none | with a key, roles are picked over the Anthropic API; without one, on the machine's Claude Code login |
 
 To attach repos to workspaces, list them in `config.json`: `{ "projects": ["/path/to/repo"] }`. A repo's folder name is what you see. Workspaces get a worktree of each repo, and base indexes are shared in `<home>/dyffle-base`.
@@ -140,6 +141,23 @@ Use a multilingual model (one without `.en` in its name): this setup uses `ggml-
 - `POST /api/speech/transcribe` takes the raw recording (up to 25 MB) and forwards it to `<whisperUrl>/inference` with `language` and `suppress_nst=true`; a transcript of only tags such as `[BLANK_AUDIO]` comes back empty ("Nothing was heard."). It answers 503 when Whisper isn't configured or reachable, 502 when Whisper fails.
 - While recording, the browser sends the whole recording so far to `POST /api/speech/transcribe` about every 2 s, one request at a time, and not while the tab is hidden; a failed preview is skipped. Past about 25 s the piece is made final and a new recording starts, so previews stay quick; on stop the last piece is transcribed once more and replaces the preview.
 - **Browsers only give the microphone to secure pages.** `http://127.0.0.1` counts, but an iPad reaching drums over the network needs it on **https**, e.g. behind `tailscale serve` with `DRUMS_ALLOWED_HOSTS` set. On a plain-http page the button stays hidden.
+
+## Reading aloud with a TTS server
+
+drums can read agents' replies aloud through a text-to-speech server you run yourself, such as [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) or a Piper server with an OpenAI-compatible API; there is no cloud TTS. It is configured next to Whisper, and either works without the other:
+
+```json
+{ "speech": { "whisperUrl": "http://127.0.0.1:8080", "ttsUrl": "http://127.0.0.1:8880", "ttsModel": "kokoro", "ttsVoice": "af_heart" } }
+```
+
+`ttsModel` and `ttsVoice` are optional and default to Kokoro's `kokoro` and `af_heart`. `DRUMS_TTS_URL` wins over `ttsUrl`.
+
+```sh
+docker run -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu
+```
+
+- `GET /api/speech` answers `{ transcribe, speak }`: each is true only when its server is configured and answers (any HTTP answer counts, 2 s timeout, cached 30 s).
+- `POST /api/speech/speak` takes `{ "text": "…" }` (up to 4000 characters) and forwards it to `<ttsUrl>/v1/audio/speech` as `{ model, voice, input, response_format: "mp3" }`; it answers with the audio bytes and their content type. It answers 400 on empty text, 503 when no TTS server is configured or reachable, and 502 when it fails or answers with something other than audio.
 
 ## dyffle
 

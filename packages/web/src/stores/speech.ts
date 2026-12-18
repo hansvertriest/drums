@@ -5,18 +5,22 @@ import { api } from '../api/client';
 /** The browser can record: it needs a secure page (https or localhost) for the microphone. */
 export const canRecord = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof MediaRecorder !== 'undefined';
 
-/** How often to look again while Whisper is away, so the button comes back without a reload. */
+/** How often to look again while Whisper or the TTS server is away, so what they offer comes back without a reload. */
 export const RECHECK_MS = 60_000;
 
-/** Whether dictation is on offer: the server has a Whisper server that answers, and this browser can record. */
+/**
+ * What speech is on offer. `transcribe`: dictation, when the server has a Whisper server that answers and this browser can record.
+ * `speak`: reading aloud, when the server has a TTS server that answers and this browser can record, since voice is a conversation.
+ */
 export const useSpeech = defineStore('speech', () => {
-  const available = ref(false);
+  const transcribe = ref(false);
+  const speak = ref(false);
   let watching = false;
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  /** Look again every minute while watching and unavailable; stop once it answers. */
+  /** Look again every minute while watching and something is unavailable; stop once all answer. */
   const sync = () => {
-    if (watching && !available.value && canRecord()) {
+    if (watching && !(transcribe.value && speak.value) && canRecord()) {
       timer ??= setInterval(() => void check(), RECHECK_MS);
     } else {
       clearInterval(timer);
@@ -26,13 +30,16 @@ export const useSpeech = defineStore('speech', () => {
 
   /** Asked on load and whenever the window comes back; the server caches its probe. */
   const check = async () => {
+    // Voice is a conversation: without a microphone neither is offered, and the server isn't asked.
     if (!canRecord()) {
-      available.value = false;
+      transcribe.value = false;
+      speak.value = false;
     } else {
       try {
-        available.value = (await api.speech()).available;
+        ({ transcribe: transcribe.value, speak: speak.value } = await api.speech());
       } catch {
-        available.value = false;
+        transcribe.value = false;
+        speak.value = false;
       }
     }
     sync();
@@ -44,5 +51,5 @@ export const useSpeech = defineStore('speech', () => {
     sync();
   };
 
-  return { available, check, watch };
+  return { transcribe, speak, check, watch };
 });

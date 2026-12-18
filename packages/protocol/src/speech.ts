@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
-/** `GET /api/speech`: whether dictation can be offered, i.e. a Whisper server is configured and answers. */
-export const SpeechStatus = z.object({ available: z.boolean() });
+/**
+ * `GET /api/speech`: which speech services the server can offer. Each is true only when its server is configured and answers:
+ * `transcribe` a Whisper server for dictation, `speak` an OpenAI-compatible TTS server for reading replies aloud.
+ */
+export const SpeechStatus = z.object({ transcribe: z.boolean(), speak: z.boolean() });
 export type SpeechStatus = z.infer<typeof SpeechStatus>;
 
 /** The audio types `POST /api/speech/transcribe` takes, as its raw body, with the file extension Whisper gets for each. */
@@ -26,3 +29,10 @@ export const MAX_SPEECH_BYTES = 25 * 1024 * 1024;
 /** `POST /api/speech/transcribe` answers with the text Whisper heard. */
 export const TranscriptionResponse = z.object({ text: z.string() });
 export type TranscriptionResponse = z.infer<typeof TranscriptionResponse>;
+
+/** The most text one `POST /api/speech/speak` reads aloud: a few paragraphs. The browser sends a reply sentence by sentence. */
+export const MAX_SPEAK_CHARS = 4_000;
+
+/** `POST /api/speech/speak` takes the text to read aloud, and answers with the audio bytes and their content type. */
+export const SpeakRequest = z.object({ text: z.string().max(MAX_SPEAK_CHARS) });
+export type SpeakRequest = z.infer<typeof SpeakRequest>;
