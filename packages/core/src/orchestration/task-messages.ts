@@ -1,5 +1,5 @@
 import { toldWrapper } from '../told/told.js';
-import { inCore, notOrchestrator, orchestratorOnly, type MessageBlock } from '../anatomy/block.js';
+import { inCore, notOrchestrator, orchestratorOnly, talksToUser, type MessageBlock } from '../anatomy/block.js';
 import type { PermissionDecision, PermissionRequest, Retrospective, RoleId, Task, TaskUsage } from '@drums/protocol';
 
 const attr = (value: string) => value.replace(/["<>\n]/g, ' ');
@@ -121,6 +121,16 @@ export const taskMessages: readonly MessageBlock[] = [
     description: 'Commit what works and report what is done and left.',
     text: WRAP_UP,
     appliesTo: notOrchestrator,
+  },
+  {
+    id: 'message:task-turn-limit',
+    title: 'Turn limit',
+    source: inCore(TASK_MESSAGES, 'TURN_LIMIT'),
+    where: 'on-event',
+    when: 'a task turn of a role that talks to the user hit its ceiling',
+    description: 'Post what it found so far and ask the user; its task goes on.',
+    text: TURN_LIMIT,
+    appliesTo: talksToUser,
   },
   {
     id: 'message:drums-task-update',

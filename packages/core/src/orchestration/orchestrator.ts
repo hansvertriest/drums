@@ -184,7 +184,8 @@ export function createOrchestrator({ tasks, runner, posts, roles, events, decisi
     }
     if (status === 'idle' && lastOutcome.get(k) === 'ceiling' && talksToUser(found.role)) {
       // A role that talks to the user has no size to reach: its turn ends, and it checks in with them. Its review goes on.
-      if ((await runner.deliver(workspace, agent, TURN_LIMIT)) === 'busy') await inbox.add(workspace, agent, TURN_LIMIT);
+      const turnLimit = taskTold('message:task-turn-limit', TURN_LIMIT);
+      if ((await runner.deliver(workspace, agent, turnLimit)) === 'busy') await inbox.add(workspace, agent, turnLimit);
       return true;
     }
     if (status === 'idle' && lastOutcome.get(k) === 'ceiling') {

@@ -20,7 +20,7 @@ export interface TextBlock extends BlockSource {
   text: string;
 }
 
-type RoleFlags = Pick<RoleDefinition, 'orchestrates' | 'needsRepo'>;
+type RoleFlags = Pick<RoleDefinition, 'orchestrates' | 'needsRepo' | 'talksToUser'>;
 
 /** A message format drums sends: when it comes and what it carries. Its content is built per event. */
 export interface MessageBlock extends BlockSource {
@@ -35,3 +35,4 @@ export interface MessageBlock extends BlockSource {
 
 export const orchestratorOnly = (role: RoleFlags) => role.orchestrates === true;
 export const notOrchestrator = (role: RoleFlags) => role.orchestrates !== true;
+export const talksToUser = (role: RoleFlags) => role.talksToUser === true;
