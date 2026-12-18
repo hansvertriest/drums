@@ -31,6 +31,7 @@ import {
   type CustomRoleSettings,
   type CreateWorkspaceRequest,
   type SendFeedbackRequest,
+  type SpeakRequest,
   type StrategyDraft,
   type UpdateWorkspaceRequest,
   type ImageType,
@@ -130,4 +131,13 @@ export const api = {
   speech: () => request('/api/speech', SpeechStatus),
   /** The recording goes as it is, with its own type; Whisper answers with the text. */
   transcribe: (audio: Blob) => request('/api/speech/transcribe', TranscriptionResponse, { method: 'POST', headers: { 'content-type': audio.type }, body: audio }),
+  /** The text read aloud by the server's TTS: the audio, as a blob of its own type. Only `speech-playback` calls this (rule r1). */
+  speak: async (text: string, signal?: AbortSignal): Promise<Blob> => {
+    const response = await fetch('/api/speech/speak', { ...withBody('POST', { text } satisfies SpeakRequest), signal });
+    if (!response.ok) {
+      const body = ApiErrorBody.safeParse(await response.json().catch(() => undefined));
+      throw new ApiError(body.success ? body.data.error : `The server answered ${response.status}.`);
+    }
+    return response.blob();
+  },
 };
