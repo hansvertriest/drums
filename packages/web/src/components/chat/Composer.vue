@@ -14,6 +14,8 @@ import { useWorkspaces } from '../../stores/workspaces';
 import MicButton from '../shared/MicButton.vue';
 import RecipientMenu from '../shared/RecipientMenu.vue';
 import FocusChip from './FocusChip.vue';
+import VoiceBar from './VoiceBar.vue';
+import VoiceButton from './VoiceButton.vue';
 
 /**
  * The composer (spec §2): "To: X ▾" first, then what sending does. A running recipient gets the
@@ -107,6 +109,7 @@ const stop = () => {
       <span v-if="agent" class="outcome">{{ outcome }}<template v-if="aboutTask"> · about {{ aboutTask.id }} “{{ aboutTask.title }}”</template></span>
     </p>
     <FocusChip />
+    <VoiceBar />
     <div v-if="images.length > 0" class="images">
       <span v-for="(image, i) in images" :key="image.id" class="image">
         <img :src="image.url" alt="Pasted image" />
@@ -126,6 +129,7 @@ const stop = () => {
         @paste="paste"
       />
       <MicButton :disabled="!agent && !firstMessage" @partial="dictation.partial" @piece="dictation.piece" @heard="dictation.heard" />
+      <VoiceButton :agent="agent?.id" />
       <button class="round" type="submit" aria-label="Send" title="Send" :disabled="!canSend">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" /></svg>
       </button>
