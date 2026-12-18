@@ -5,8 +5,12 @@
 //
 // Chromium gets a fake microphone (a beep) and allows it without asking. The step checks
 // that `/vad/` serves the voice detector's files, shoots the composer with the voice
-// button, turns voice mode on, waits for the bar to say Listening and shoots it, then
-// ends voice mode. Findings go to stdout as `check:` lines.
+// button, turns voice mode on, waits for the bar to say Listening and shoots it. Then it
+// makes the agent talk: the browser voice is swapped for one that never finishes, and a
+// reply from the agent is handed to the voice store (through the app's Pinia, as the live
+// stream would), so the talking pill shows; it shoots the pill, taps it, checks that it
+// went and that no stop request was made, then ends voice mode. Findings go to stdout as
+// `check:` lines.
 
 export const browserArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'];
 
@@ -69,6 +73,24 @@ export default async function steps(page, { device, shot }) {
   if (!worklets.some((w) => w.url === '/vad/vad.worklet.bundle.min.js' && w.ok === true)) throw new Error('the VAD worklet did not load');
   log(device, 'bar text', (await bar.textContent()).replace(/\s+/g, ' ').trim());
   await shot('listening');
+
+  // The agent talks: a voice that never ends (no TTS server here), and a post as the stream brings it.
+  const stops = [];
+  page.on('request', (r) => r.method() === 'POST' && /\/stop$/.test(new URL(r.url()).pathname) && stops.push(r.url()));
+  await page.evaluate(() => {
+    speechSynthesis.speak = () => {};
+    const voice = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('voice');
+    voice.landed({ kind: 'note', seq: 1_000_000, agent: voice.agent, at: new Date().toISOString(), title: 'Reply', message: 'Here is what I found in the code. It is a long story.' });
+  });
+  const pill = page.locator('.talking-pill');
+  await pill.waitFor({ timeout: 5000 });
+  log(device, 'pill', { label: await pill.getAttribute('aria-label'), box: await pill.boundingBox(), bar: await bar.getAttribute('class') });
+  await shot('talking');
+  await pill.click();
+  await pill.waitFor({ state: 'detached', timeout: 5000 });
+  await page.locator('.voice-bar.listening, .voice-bar.hearing').waitFor({ timeout: 5000 });
+  log(device, 'pill tapped', { gone: true, stopRequests: stops });
+  if (stops.length > 0) throw new Error(`tapping the pill stopped the agent: ${stops.join(', ')}`);
 
   await page.locator('.voice-bar button.end').click();
   await bar.waitFor({ state: 'detached', timeout: 5000 });

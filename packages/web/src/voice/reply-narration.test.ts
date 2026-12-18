@@ -87,6 +87,16 @@ describe('reply narration', () => {
     expect(narration.landed(note('a1', 'Fresh.'))).toEqual(['Fresh.']);
   });
 
+  it('says nothing more of a hushed draft, nor of the post it lands as, and reads the posts after it', () => {
+    const narration = createReplyNarration();
+    expect(narration.draft('a1', 'd1', 'Long reply. Goes on')).toEqual(['Long reply.']);
+    narration.hush('a1');
+    expect(narration.draft('a1', 'd1', 'Long reply. Goes on and on. ')).toEqual([]);
+    expect(narration.landed(note('a1', 'Long reply. Goes on and on. The end.'))).toEqual([]);
+    expect(narration.draft('a1', 'd2', 'Next one. ')).toEqual(['Next one.']);
+    expect(narration.landed(note('a1', 'Another post.', 2))).toEqual(['Another post.']);
+  });
+
   it('speaks only the one-line note of an artifact version, and nothing of other posts', () => {
     const narration = createReplyNarration();
     const version: Post = { kind: 'version', seq: 2, agent: 'a1', at, title: 'Plan', message: 'First draft of the plan', artifact: 'x1', version: 1 };

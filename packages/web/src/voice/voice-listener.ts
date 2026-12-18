@@ -1,8 +1,8 @@
 /**
  * @mechanic voice-listener
  * @responsibility Turn the microphone into finished utterances as text, one transcription request per utterance.
- * @hides `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`), the microphone with echo cancellation, the speech thresholds and how they rise during playback, dropping blips too short to be speech, WAV encoding, and the call to `/api/speech/transcribe`.
- * @interface `start`/`stop`/`pause`/`resume`, `setPlayback(on)` and a `state`; calls `speechStart` once speech is real (for barge-in), then per utterance, in order, either `utterance(text)` or `dropped()` (a misfire, a blip, an empty or failed transcript).
+ * @hides `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`), the microphone with echo cancellation, the speech thresholds, dropping blips too short to be speech, WAV encoding, and the call to `/api/speech/transcribe`.
+ * @interface `start`/`stop`/`pause`/`resume` and a `state`; calls `utterance(text)` per finished utterance, in order. Misfires, blips and empty transcripts are dropped.
  * @dependsOn speech
  * @rejected Dictation's loop that re-sends the whole recording every 2 s: a Whisper call every 2 s, no end of turn, no speech-start signal.
  */
@@ -23,8 +23,6 @@ export interface VadTuning {
 
 /** Normal listening: a pause of `REDEMPTION_MS` ends the utterance. */
 export const LISTENING: VadTuning = { positiveSpeechThreshold: 0.5, negativeSpeechThreshold: 0.35, minSpeechMs: 300 };
-/** While the agent's voice plays: echo cancellation doesn't always catch it, so only clear, longer speech counts. */
-export const DURING_PLAYBACK: VadTuning = { positiveSpeechThreshold: 0.8, negativeSpeechThreshold: 0.65, minSpeechMs: 500 };
 /** The pause that ends an utterance. */
 export const REDEMPTION_MS = 900;
 /** Audio kept from before speech was detected, so the first syllable isn't cut. */
@@ -37,7 +35,6 @@ export interface Vad {
   start(): Promise<void>;
   pause(): Promise<void>;
   destroy(): Promise<void>;
-  setOptions(update: Partial<VadTuning>): void;
 }
 
 export interface VadCallbacks {
@@ -75,7 +72,6 @@ export const micVad: VadFactory = async (callbacks, tuning) => {
     return {
       start: () => vad.start(),
       pause: () => vad.pause(),
-      setOptions: (update) => vad.setOptions(update),
       destroy: async () => {
         await vad.destroy();
         await audioContext.close();
@@ -88,12 +84,8 @@ export const micVad: VadFactory = async (callbacks, tuning) => {
 };
 
 export interface VoiceListenerEvents {
-  /** Speech has gone on long enough to be real: the user is talking. */
-  speechStart(): void;
   /** What one utterance said. */
   utterance(text: string): void;
-  /** Speech that came to nothing: a misfire, a blip too short to send, or a transcript that is empty or failed. */
-  dropped(): void;
   /** Something failed: no microphone, the model didn't load, or Whisper didn't answer. */
   error(message: string): void;
 }
@@ -113,8 +105,6 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
   /** Whether the VAD is paused now, and whether it should be: a pause asked for during a slow start holds once it has started. */
   let paused = false;
   let held = false;
-  /** The agent's voice is playing: kept so a VAD that starts later gets the raised thresholds too. */
-  let playback = false;
   /** This session's transcriptions in flight; utterances come out in the order they were spoken. */
   let pending = 0;
   let queue: Promise<void> = Promise.resolve();
@@ -142,7 +132,6 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
       pending--;
       settle();
       if (text) events.utterance(text);
-      else events.dropped();
     });
   };
 
@@ -152,21 +141,17 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
       if (mine !== session) return;
       hearing = true;
       settle();
-      events.speechStart();
     },
     onVADMisfire: () => {
       if (mine !== session) return;
       hearing = false;
       settle();
-      events.dropped();
     },
     onSpeechEnd: (audio) => {
       if (mine !== session) return;
       hearing = false;
-      const long = audio.length >= (MIN_UTTERANCE_MS / 1000) * VAD_SAMPLE_RATE;
-      if (long) transcribe(audio, mine);
+      if (audio.length >= (MIN_UTTERANCE_MS / 1000) * VAD_SAMPLE_RATE) transcribe(audio, mine);
       settle();
-      if (!long) events.dropped();
     },
   });
 
@@ -176,7 +161,7 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
     state.value = 'starting';
     let made: Vad;
     try {
-      made = await deps.vad(callbacks(mine), playback ? DURING_PLAYBACK : LISTENING);
+      made = await deps.vad(callbacks(mine), LISTENING);
       if (mine !== session) {
         void made.destroy();
         return;
@@ -231,11 +216,6 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
       if (!vad || !paused) return;
       paused = false;
       await vad.start();
-    },
-    /** The agent's voice is playing, or stopped: only clear speech cuts in while it plays. */
-    setPlayback: (on: boolean) => {
-      playback = on;
-      vad?.setOptions(on ? DURING_PLAYBACK : LISTENING);
     },
   };
 }

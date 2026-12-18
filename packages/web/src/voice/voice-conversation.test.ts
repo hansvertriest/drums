@@ -2,7 +2,7 @@ import type { AgentStatus, Post } from '@drums/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { useSpeechPlayback, type PlaybackEngines } from './speech-playback';
-import { createVoiceConversation, HOLD_HEARING_MS, isEcho } from './voice-conversation';
+import { createVoiceConversation } from './voice-conversation';
 import type { ListenerState, VoiceListenerEvents } from './voice-listener';
 
 const at = '2026-01-01T10:00:00.000Z';
@@ -16,37 +16,27 @@ function setup({ lastSeq = 5 } = {}) {
     state: listenerState,
     start: vi.fn(async () => void (listenerState.value = 'listening')),
     stop: vi.fn(() => void (listenerState.value = 'off')),
-    setPlayback: vi.fn(),
+    pause: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
   };
   const playing = ref(false);
-  const held = ref(false);
+  const audible = ref(false);
   const said: string[] = [];
   const playback = {
     playing,
-    held,
-    hold: vi.fn(() => {
-      if (!playing.value || held.value) return [];
-      held.value = true;
-      return said.slice(-2);
-    }),
-    resume: vi.fn(() => void (held.value = false)),
+    audible,
     enqueue: vi.fn((sentences: string[]) => {
       said.push(...sentences);
-      playing.value = true;
+      playing.value = audible.value = true;
     }),
-    stop: vi.fn(() => {
-      playing.value = false;
-      held.value = false;
-    }),
+    stop: vi.fn(() => void (playing.value = audible.value = false)),
     unlock: vi.fn(),
-    onDrained: vi.fn(),
   };
   const status = ref<Record<string, AgentStatus>>({ a1: 'idle' });
   const deps = {
     listener: (events: VoiceListenerEvents) => ((heard = events), listener),
     playback,
     send: vi.fn(async () => {}),
-    stopTurn: vi.fn(async () => {}),
     running: (agent: string) => status.value[agent] === 'running',
     lastSeq: () => lastSeq,
     report: vi.fn(),
@@ -56,7 +46,7 @@ function setup({ lastSeq = 5 } = {}) {
     status.value[agent] = next;
     voice.statusChanged(agent, next);
   };
-  return { voice, deps, listener, listenerState, playback, playing, held, said, setStatus, heard: () => heard };
+  return { voice, deps, listener, listenerState, playback, playing, audible, said, setStatus, heard: () => heard };
 }
 
 describe('voice conversation', () => {
@@ -95,27 +85,51 @@ describe('voice conversation', () => {
     expect(t.voice.state.value).toBe('listening');
   });
 
-  it('raises the listener threshold while playback is on', async () => {
+  it('pauses the listener while a reply is read, and resumes it once the queue is said', async () => {
     const t = setup();
     t.voice.start('a1');
-    t.playing.value = true;
     await flush();
-    expect(t.listener.setPlayback).toHaveBeenLastCalledWith(true);
-    t.playing.value = false;
+    t.voice.landed(note(6, 'A reply.'));
     await flush();
-    expect(t.listener.setPlayback).toHaveBeenLastCalledWith(false);
+    expect(t.listener.pause).toHaveBeenCalledOnce();
+    expect(t.listener.resume).not.toHaveBeenCalled();
+    t.playing.value = t.audible.value = false;
+    await flush();
+    expect(t.listener.resume).toHaveBeenCalledOnce();
   });
 
-  it('stops on a tap while speaking, like a barge-in', async () => {
+  it('stops talking on request: drops the reply and its open draft, resumes listening, and leaves the turn running', async () => {
     const t = setup();
     t.voice.start('a1');
     await flush();
     t.setStatus('a1', 'running');
-    t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. ' });
-    t.voice.interrupt();
-    expect(t.playback.stop).toHaveBeenCalled();
-    expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
+    t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. Goes' });
+    await flush();
+    expect(t.voice.talking.value).toBe(true);
+    t.voice.stopTalking();
+    await flush();
+    expect(t.playback.stop).toHaveBeenCalledOnce();
+    expect(t.voice.talking.value).toBe(false);
+    expect(t.listener.resume).toHaveBeenCalledOnce();
     expect(t.listener.stop).not.toHaveBeenCalled();
+    expect(t.voice.agent.value).toBe('a1');
+    // The rest of that reply is not read, but the agent's later posts are.
+    t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. Goes on. ' });
+    t.voice.landed(note(6, 'A long answer. Goes on. The end.'));
+    expect(t.said).toEqual(['A long answer.']);
+    t.voice.landed(note(7, 'Next post.'));
+    expect(t.said).toEqual(['A long answer.', 'Next post.']);
+  });
+
+  it('is talking only while the reply is audible', () => {
+    const t = setup();
+    t.voice.start('a1');
+    t.playing.value = true;
+    expect(t.voice.talking.value).toBe(false);
+    t.audible.value = true;
+    expect(t.voice.talking.value).toBe(true);
+    t.voice.stop();
+    expect(t.voice.talking.value).toBe(false);
   });
 
   it('reads only its own agent, and nothing from before the session', () => {
@@ -129,139 +143,19 @@ describe('voice conversation', () => {
     expect(t.said).toEqual(['Mine.']);
   });
 
-  it('on barge-in while the turn runs: stops playback, stops the agent, and reads nothing more of that turn', () => {
+  it('sends speech as the next message while the agent works and nothing plays', () => {
     const t = setup();
     t.voice.start('a1');
     t.setStatus('a1', 'running');
-    t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'A long answer. ' });
-    expect(t.playing.value).toBe(true);
-    t.heard().speechStart();
-    t.heard().utterance('Wait, do something else.');
-    expect(t.playback.stop).toHaveBeenCalled();
-    expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
-    t.voice.landed(note(6, 'A long answer. With more.'));
-    expect(t.said).toEqual(['A long answer.']);
-    // The next turn is read again.
-    t.setStatus('a1', 'idle');
-    t.setStatus('a1', 'running');
-    t.voice.landed(note(8, 'Fresh reply.'));
-    expect(t.said).toEqual(['A long answer.', 'Fresh reply.']);
-  });
-
-  it('on barge-in after the turn ended: stops playback only', () => {
-    const t = setup();
-    t.voice.start('a1');
-    t.voice.landed(note(6, 'Done here.'));
-    t.heard().speechStart();
-    t.heard().utterance('Thanks, now the tests.');
-    expect(t.playback.stop).toHaveBeenCalled();
-    expect(t.deps.stopTurn).not.toHaveBeenCalled();
-  });
-
-  it('does not interrupt a working agent when nothing plays: speech is the next message', () => {
-    const t = setup();
-    t.voice.start('a1');
-    t.setStatus('a1', 'running');
-    t.heard().speechStart();
-    expect(t.playback.stop).not.toHaveBeenCalled();
-    expect(t.deps.stopTurn).not.toHaveBeenCalled();
     t.heard().utterance('Also check the tests.');
+    expect(t.playback.stop).not.toHaveBeenCalled();
     expect(t.deps.send).toHaveBeenCalledWith('a1', 'Also check the tests.');
-  });
-
-  describe('speech over the reply: hold, then check', () => {
-    /** A session reading a running turn's reply, with the user's speech just starting over it. */
-    async function held() {
-      const t = setup();
-      t.voice.start('a1');
-      await flush();
-      t.setStatus('a1', 'running');
-      t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'First I read the code. Then I ran the tests. ' });
-      t.listenerState.value = 'hearing';
-      t.heard().speechStart();
-      return t;
-    }
-
-    it('holds at once, without stopping the agent, and shows hearing', async () => {
-      const t = await held();
-      expect(t.playback.hold).toHaveBeenCalledOnce();
-      expect(t.held.value).toBe(true);
-      expect(t.playback.stop).not.toHaveBeenCalled();
-      expect(t.deps.stopTurn).not.toHaveBeenCalled();
-      expect(t.voice.state.value).toBe('hearing');
-      t.listenerState.value = 'transcribing';
-      expect(t.voice.state.value).toBe('transcribing');
-    });
-
-    it('barges in on real speech: drops the reply, stops the turn, sends the words', async () => {
-      const t = await held();
-      t.listenerState.value = 'transcribing';
-      t.heard().utterance('Stop, look at the server instead.');
-      expect(t.playback.stop).toHaveBeenCalled();
-      expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
-      expect(t.deps.send).toHaveBeenCalledWith('a1', 'Stop, look at the server instead.');
-      expect(t.playback.resume).not.toHaveBeenCalled();
-      // What is left of the stopped turn isn't read.
-      t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'First I read the code. Then I ran the tests. All pass. ' });
-      expect(t.said).toEqual(['First I read the code.', 'Then I ran the tests.']);
-    });
-
-    it.each([
-      ['a misfire', (t: Awaited<ReturnType<typeof held>>) => t.heard().dropped()],
-      ['an utterance too short to send', (t: Awaited<ReturnType<typeof held>>) => t.heard().dropped()],
-    ])('resumes from the held sentence after %s', async (_, drop) => {
-      const t = await held();
-      // A draft that arrives while held is queued as usual.
-      t.voice.drafting({ type: 'post.drafting', workspace: 'w1', agent: 'a1', draftId: 'd1', text: 'First I read the code. Then I ran the tests. All pass. ' });
-      expect(t.said.at(-1)).toBe('All pass.');
-      drop(t);
-      expect(t.playback.resume).toHaveBeenCalledOnce();
-      expect(t.held.value).toBe(false);
-      expect(t.playback.stop).not.toHaveBeenCalled();
-      expect(t.deps.stopTurn).not.toHaveBeenCalled();
-      expect(t.deps.send).not.toHaveBeenCalled();
-    });
-
-    it('resumes on an echo of what was being read, and sends nothing', async () => {
-      const t = await held();
-      t.heard().utterance('then I ran the test');
-      expect(t.playback.resume).toHaveBeenCalledOnce();
-      expect(t.playback.stop).not.toHaveBeenCalled();
-      expect(t.deps.stopTurn).not.toHaveBeenCalled();
-      expect(t.deps.send).not.toHaveBeenCalled();
-    });
-
-    it('resumes when no verdict comes in time, and still barges in on real speech that ends later', async () => {
-      vi.useFakeTimers();
-      try {
-        const holding = held();
-        await vi.advanceTimersByTimeAsync(0);
-        const t = await holding;
-        vi.advanceTimersByTime(HOLD_HEARING_MS - 1);
-        expect(t.playback.resume).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(1);
-        expect(t.playback.resume).toHaveBeenCalledOnce();
-        expect(t.deps.send).not.toHaveBeenCalled();
-        t.heard().utterance('Hold on, I have a question.');
-        expect(t.playback.stop).toHaveBeenCalled();
-        expect(t.deps.send).toHaveBeenCalledWith('a1', 'Hold on, I have a question.');
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('lets a tap stop a held reply', async () => {
-      const t = await held();
-      t.voice.interrupt();
-      expect(t.playback.stop).toHaveBeenCalled();
-      expect(t.deps.stopTurn).toHaveBeenCalledWith('a1');
-    });
   });
 
   it.each([
     ['server', true],
     ['browser', false],
-  ] as const)('takes the %s voice through the same hold: a misfire replays the held sentence, real speech stops it', async (engine, serverVoice) => {
+  ] as const)('pauses the listener while the %s voice reads, and a stop resumes it', async (engine, serverVoice) => {
     const log: string[] = [];
     const wait = (signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
     const engines: PlaybackEngines = {
@@ -277,23 +171,14 @@ describe('voice conversation', () => {
     await flush();
     voice.landed(note(6, 'Only sentence.'));
     await flush();
-    t.heard().speechStart();
-    expect(playback.held.value).toBe(true);
-    t.heard().dropped();
+    expect(log).toEqual([`${engine}:Only sentence.`]);
+    expect(t.listener.pause).toHaveBeenCalledOnce();
+    expect(voice.talking.value).toBe(true);
+    voice.stopTalking();
     await flush();
-    expect(log).toEqual([`${engine}:Only sentence.`, `${engine}:Only sentence.`]);
-    t.heard().speechStart();
-    t.heard().utterance('Something else entirely.');
     expect(playback.playing.value).toBe(false);
-    expect(t.deps.send).toHaveBeenCalledWith('a1', 'Something else entirely.');
-  });
-
-  it('tells an echo from the user', () => {
-    const read = ['First I read the code.', 'Then I ran the tests — all 12 pass!'];
-    expect(isEcho('Then I ran the tests, all twelve pass.', read)).toBe(true);
-    expect(isEcho('...', read)).toBe(true);
-    expect(isEcho('No, wait. Check the deploy first.', read)).toBe(false);
-    expect(isEcho('Run the tests again please', read)).toBe(false);
+    expect(voice.talking.value).toBe(false);
+    expect(t.listener.resume).toHaveBeenCalledOnce();
   });
 
   it('drops an unfinished draft when the turn ends, so the post is read whole', () => {

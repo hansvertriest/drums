@@ -9,6 +9,7 @@ import EmptyState from './components/layout/EmptyState.vue';
 import SideSheet from './components/layout/SideSheet.vue';
 import WorkspaceDetails from './components/layout/WorkspaceDetails.vue';
 import WorkspaceStrip from './components/layout/WorkspaceStrip.vue';
+import TalkingPill from './components/chat/TalkingPill.vue';
 import StatusRail from './components/timeline/StatusRail.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
@@ -101,6 +102,7 @@ onBeforeUnmount(() => {
     <NewWorkspace v-if="ui.newWorkspaceOpen" />
     <AddAgent v-if="ui.addAgentOpen" />
     <ConnectionLost v-if="ui.offline" />
+    <TalkingPill />
     <div v-if="ui.error" class="toast" role="alert">
       <span>{{ ui.error }}</span>
       <button type="button" aria-label="Dismiss" @click="ui.error = undefined">×</button>

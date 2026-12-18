@@ -30,7 +30,6 @@ export const useVoice = defineStore('voice', () => {
     listener: (events) => useVoiceListener(events),
     playback: useSpeechPlayback({ serverVoice: () => speech.speak, engines: browserEngines() }),
     send: (agent, text) => api.sendMessage(workspace(), agent, text, focus.focus),
-    stopTurn: (agent) => api.stop(workspace(), agent),
     running: (agent) => agents.agents.find((entry) => entry.id === agent)?.status === 'running',
     lastSeq: () => threads.posts.reduce((max, post) => Math.max(max, post.seq), 0),
     report: (message) => ui.report(message),

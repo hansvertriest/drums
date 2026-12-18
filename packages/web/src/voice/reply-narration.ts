@@ -2,7 +2,7 @@
  * @mechanic reply-narration
  * @responsibility Decide which sentences of an agent's reply still have to be spoken, so each is said exactly once.
  * @hides How far each draft has been spoken (an offset into its markdown), sentence splitting (while drafting only complete sentences go out), turning markdown into speakable text, matching a landed post to the open draft whose text begins it, and holding back an agent's later drafts until its earlier one lands.
- * @interface `draft(agent, id, textSoFar)` returns the new complete sentences; `landed(post)` returns what is still unspoken of it, or all of it if it was never drafted; `abandon(agent)` drops that agent's open drafts.
+ * @interface `draft(agent, id, textSoFar)` returns the new complete sentences; `landed(post)` returns what is still unspoken of it, or all of it if it was never drafted; `hush(agent)` marks that agent's open drafts as said, so neither more of them nor their posts are read; `abandon(agent)` drops that agent's open drafts.
  * @dependsOn post-draft, post
  * @rejected Speaking the drafts and then the landed post: the reply would be read twice.
  * @rejected Speaking only landed posts: it gives up starting to speak while the agent is still writing.
@@ -185,6 +185,10 @@ export function createReplyNarration() {
         if (older.agent === post.agent && older.order < entry.order) older.passed = true;
       }
       return [...release(text, entry.spoken, true).sentences, ...catchUp(post.agent)];
+    },
+    /** The user stopped the agent talking: what its open drafts still write, and the posts they land as, go unsaid. */
+    hush(agent: string): void {
+      for (const entry of drafts.values()) if (entry.agent === agent) entry.spoken = Number.POSITIVE_INFINITY;
     },
     /** The agent's turn ended or was cut off: its open drafts will not land. */
     abandon(agent: string): void {

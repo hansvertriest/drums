@@ -98,51 +98,23 @@ describe('speech playback', () => {
     expect(fake.log).toEqual(['server:One.', 'server:Two.']);
   });
 
-  for (const [engine, serverVoice] of [
-    ['server', true],
-    ['browser', false],
-  ] as const) {
-    it(`holds the ${engine} voice, keeping its place, and resumes from the held sentence's start`, async () => {
-      const fake = fakeEngines();
-      const playback = useSpeechPlayback({ serverVoice: () => serverVoice, engines: fake.engines });
-      const drained = vi.fn();
-      playback.onDrained(drained);
-      playback.enqueue(['One.', 'Two.', 'Three.']);
-      await flush();
-      await fake.end();
-      expect(playback.hold()).toEqual(['One.', 'Two.']);
-      await flush();
-      expect(playback.held.value).toBe(true);
-      expect(playback.playing.value).toBe(true);
-      // A second hold changes nothing; what arrives while held waits.
-      expect(playback.hold()).toEqual([]);
-      playback.enqueue(['Four.']);
-      await flush();
-      expect(fake.log).toEqual([`${engine}:One.`, `${engine}:Two.`]);
-      playback.resume();
-      await flush();
-      expect(playback.held.value).toBe(false);
-      await fake.end();
-      await fake.end();
-      await fake.end();
-      expect(fake.log).toEqual([`${engine}:One.`, `${engine}:Two.`, `${engine}:Two.`, `${engine}:Three.`, `${engine}:Four.`]);
-      expect(playback.playing.value).toBe(false);
-      expect(drained).toHaveBeenCalledOnce();
-    });
-  }
-
-  it('drops what is held on stop', async () => {
+  it('is audible from the first sound until drained or stopped, not while the first sentence is fetched', async () => {
     const fake = fakeEngines();
-    const playback = useSpeechPlayback({ serverVoice: () => true, engines: fake.engines });
+    const waiting: (() => void)[] = [];
+    const slow: PlaybackEngines = {
+      ...fake.engines,
+      fetchAudio: (text) => new Promise<Blob>((resolve) => waiting.push(() => resolve(new Blob([text])))),
+    };
+    const playback = useSpeechPlayback({ serverVoice: () => true, engines: slow });
     playback.enqueue(['One.', 'Two.']);
     await flush();
-    playback.hold();
-    playback.stop();
-    expect(playback.held.value).toBe(false);
-    playback.resume();
+    expect(playback.playing.value).toBe(true);
+    expect(playback.audible.value).toBe(false);
+    for (const release of waiting) release();
     await flush();
-    expect(fake.log).toEqual(['server:One.']);
-    expect(playback.playing.value).toBe(false);
+    expect(playback.audible.value).toBe(true);
+    playback.stop();
+    expect(playback.audible.value).toBe(false);
   });
 });
 

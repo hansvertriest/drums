@@ -4,7 +4,7 @@ import { useAgents } from '../../stores/agents';
 import { useVoice } from '../../stores/voice';
 import type { VoiceState } from '../../voice/voice-conversation';
 
-/** While voice mode is on: who you talk with, what the session is doing, stop (while it speaks), mute and end. Wraps at phone widths. */
+/** While voice mode is on: who you talk with, what the session is doing, mute and end. Stopping a reply is the `TalkingPill`'s. Wraps at phone widths. */
 const voice = useVoice();
 const agents = useAgents();
 
@@ -25,7 +25,6 @@ const name = computed(() => (voice.agent ? agents.nameOf(voice.agent) : ''));
   <div v-if="voice.agent" class="voice-bar" :class="voice.state" role="status" aria-live="polite">
     <span class="dot" aria-hidden="true" />
     <span class="what"><b>{{ label }}</b><template v-if="name"> · voice with {{ name }}</template></span>
-    <button v-if="voice.state === 'speaking'" type="button" class="action" @click="voice.interrupt()">Stop</button>
     <button type="button" class="action" :aria-pressed="voice.muted" @click="voice.toggleMute()">{{ voice.muted ? 'Unmute' : 'Mute' }}</button>
     <button type="button" class="action end" @click="voice.stop()">End</button>
   </div>
