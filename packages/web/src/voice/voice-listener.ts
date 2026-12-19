@@ -1,10 +1,10 @@
 /**
  * @mechanic voice-listener
- * @responsibility Turn the microphone into finished utterances as text, one transcription request per utterance.
- * @hides `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`), the microphone with echo cancellation, the speech thresholds, dropping blips too short to be speech, WAV encoding, and the call to `/api/speech/transcribe`.
- * @interface `start`/`stop`/`pause`/`resume` and a `state`; calls `utterance(text)` per finished utterance, in order. Misfires, blips and empty transcripts are dropped.
+ * @responsibility Turn the microphone into finished utterances as text, one transcription request per utterance, cut either by voice activity or by a held capture.
+ * @hides The two ways an utterance is cut: `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`) with its speech thresholds for voice activity, and recording raw microphone audio between begin and end for a held capture, without loading the VAD model at all; plus what both share: the microphone with echo cancellation, opened once per session so a press records without delay, dropping blips too short to be speech, WAV encoding, the call to `/api/speech/transcribe`, and delivering transcripts in the order they were spoken.
+ * @interface A browser composable: `start(capture)` with capture `voice` or `held`, `stop`, `pause`/`resume` (voice capture), `begin`/`end` (held capture: end closes the utterance, a cancel flag drops it), `setCapture(capture)` to switch without releasing the microphone, and a `state`; calls `utterance(text)` per finished utterance, in order. Misfires, blips and empty transcripts are dropped.
  * @dependsOn speech
- * @rejected Dictation's loop that re-sends the whole recording every 2 s: a Whisper call every 2 s, no end of turn, no speech-start signal.
+ * @rejected A separate push-to-talk recorder next to the VAD listener: it would open the microphone a second time and copy WAV encoding, blip dropping, transcription and ordering, which are the listener's real secret; only the cutting differs.
  */
 import { ref } from 'vue';
 import { api } from '../api/client';
@@ -44,13 +44,88 @@ export interface VadCallbacks {
   onSpeechEnd(audio: Float32Array): void;
 }
 
-export type VadFactory = (callbacks: VadCallbacks, tuning: VadTuning) => Promise<Vad>;
+/** The session's microphone, shared by both captures. `release` lets it go only while the capture is `voice`. */
+export interface Mic {
+  open(): Promise<MediaStream>;
+  release(): void;
+}
+
+export type VadFactory = (callbacks: VadCallbacks, tuning: VadTuning, mic: Mic) => Promise<Vad>;
+
+/** Raw microphone audio between `begin` and `end`, as mono samples at `VAD_SAMPLE_RATE`. */
+export interface Recorder {
+  begin(): void;
+  end(): Float32Array;
+  destroy(): Promise<void>;
+}
+
+export type RecorderFactory = (mic: Mic) => Promise<Recorder>;
+
+/** How an utterance is cut: by voice activity, or by the user holding the talk control. */
+export type Capture = 'voice' | 'held';
 
 const microphone = () =>
   navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 
+/** `samples` at `from` Hz as `to` Hz, averaging the samples each output one covers. */
+export function downsample(samples: Float32Array, from: number, to = VAD_SAMPLE_RATE): Float32Array {
+  if (from <= to) return samples;
+  const ratio = from / to;
+  const out = new Float32Array(Math.floor(samples.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const first = Math.floor(i * ratio);
+    const last = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = first; j < last; j++) sum += samples[j]!;
+    out[i] = sum / Math.max(1, last - first);
+  }
+  return out;
+}
+
+/** Samples a ScriptProcessor hands over at once: small, so little is lost when the user lets go. */
+const RECORDER_FRAME = 1024;
+
+/** The real held capture: the shared mic into a ScriptProcessor, kept only between `begin` and `end`. */
+export const micRecorder: RecorderFactory = async (mic) => {
+  // Made before the first await, within the user's tap, so iOS lets it run.
+  const audioContext = new AudioContext();
+  void audioContext.resume();
+  try {
+    const stream = await mic.open();
+    const source = new MediaStreamAudioSourceNode(audioContext, { mediaStream: stream });
+    const node = audioContext.createScriptProcessor(RECORDER_FRAME, 1, 1);
+    let chunks: Float32Array[] | undefined;
+    node.onaudioprocess = (event) => chunks?.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+    source.connect(node);
+    // A ScriptProcessor runs only when connected; it writes nothing, so this is silent.
+    node.connect(audioContext.destination);
+    return {
+      begin: () => void (chunks = []),
+      end: () => {
+        const taken = chunks ?? [];
+        chunks = undefined;
+        const all = new Float32Array(taken.reduce((total, chunk) => total + chunk.length, 0));
+        let at = 0;
+        for (const chunk of taken) {
+          all.set(chunk, at);
+          at += chunk.length;
+        }
+        return downsample(all, audioContext.sampleRate);
+      },
+      destroy: async () => {
+        source.disconnect();
+        node.disconnect();
+        await audioContext.close();
+      },
+    };
+  } catch (error) {
+    void audioContext.close();
+    throw error;
+  }
+};
+
 /** The real VAD, loaded only when voice mode starts: ONNX Runtime is large. */
-export const micVad: VadFactory = async (callbacks, tuning) => {
+export const micVad: VadFactory = async (callbacks, tuning, mic) => {
   // Made before the first await, within the user's tap, so iOS lets it run.
   const audioContext = new AudioContext();
   void audioContext.resume();
@@ -62,8 +137,9 @@ export const micVad: VadFactory = async (callbacks, tuning) => {
       onnxWASMBasePath: VAD_ASSET_PATH,
       audioContext,
       startOnLoad: false,
-      getStream: microphone,
-      resumeStream: microphone,
+      getStream: () => mic.open(),
+      resumeStream: () => mic.open(),
+      pauseStream: async () => mic.release(),
       redemptionMs: REDEMPTION_MS,
       preSpeechPadMs: PRE_SPEECH_PAD_MS,
       ...tuning,
@@ -92,24 +168,55 @@ export interface VoiceListenerEvents {
 
 export interface VoiceListenerDeps {
   vad: VadFactory;
+  recorder: RecorderFactory;
+  microphone: () => Promise<MediaStream>;
   transcribe: (audio: Blob) => Promise<{ text: string }>;
 }
 
-/** `off`, `starting` (loading the model, asking for the mic), `listening`, `hearing` (speech now), `transcribing` (waiting on Whisper). */
+/** `off`, `starting` (loading the model, asking for the mic), `listening` (the mic is open), `hearing` (speech now, or the capture is held), `transcribing` (waiting on Whisper). */
 export type ListenerState = 'off' | 'starting' | 'listening' | 'hearing' | 'transcribing';
 
-export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListenerDeps = { vad: micVad, transcribe: api.transcribe }) {
+type Capturer = { capture: 'voice'; vad: Vad } | { capture: 'held'; recorder: Recorder };
+
+const release = (made: Capturer) => (made.capture === 'voice' ? made.vad.destroy() : made.recorder.destroy()).catch(() => {});
+
+export function useVoiceListener(events: VoiceListenerEvents, given: Partial<VoiceListenerDeps> = {}) {
+  const deps: VoiceListenerDeps = { vad: micVad, recorder: micRecorder, microphone, transcribe: api.transcribe, ...given };
   const state = ref<ListenerState>('off');
-  let vad: Vad | undefined;
+  let capture: Capture = 'voice';
+  let current: Capturer | undefined;
   let hearing = false;
   /** Whether the VAD is paused now, and whether it should be: a pause asked for during a slow start holds once it has started. */
   let paused = false;
-  let held = false;
+  let pauseWanted = false;
   /** This session's transcriptions in flight; utterances come out in the order they were spoken. */
   let pending = 0;
   let queue: Promise<void> = Promise.resolve();
   /** Bumped by stop, so a late transcript or a slow start is dropped. */
   let session = 0;
+  /** Bumped by every capture opened, so one a switch made obsolete is dropped. */
+  let opened = 0;
+  let stream: Promise<MediaStream> | undefined;
+
+  const closeMic = () => {
+    const open = stream;
+    stream = undefined;
+    void open?.then(
+      (media) => media.getTracks().forEach((track) => track.stop()),
+      () => {},
+    );
+  };
+  /** Opened once per session and shared; only the VAD's pause lets it go, so a held capture keeps it ready. */
+  const mic: Mic = {
+    open: () =>
+      (stream ??= deps.microphone().catch((error: unknown) => {
+        stream = undefined;
+        throw error;
+      })),
+    release: () => {
+      if (capture === 'voice') closeMic();
+    },
+  };
 
   const settle = () => {
     if (state.value === 'off' || state.value === 'starting') return;
@@ -117,6 +224,7 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
   };
 
   const transcribe = (audio: Float32Array, mine: number) => {
+    if (audio.length < (MIN_UTTERANCE_MS / 1000) * VAD_SAMPLE_RATE) return;
     pending++;
     const request = deps.transcribe(encodeWav(audio)).then(
       (response) => response.text.trim(),
@@ -150,51 +258,70 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
     onSpeechEnd: (audio) => {
       if (mine !== session) return;
       hearing = false;
-      if (audio.length >= (MIN_UTTERANCE_MS / 1000) * VAD_SAMPLE_RATE) transcribe(audio, mine);
+      transcribe(audio, mine);
       settle();
     },
   });
 
-  const start = async () => {
-    if (state.value !== 'off') return;
-    const mine = ++session;
+  /** Opens the capture `capture` names, in place of the one there is; transcriptions in flight carry on. */
+  const open = async () => {
+    const mine = session;
+    const made = ++opened;
+    const stale = () => mine !== session || made !== opened;
     state.value = 'starting';
-    let made: Vad;
+    hearing = false;
+    const old = current;
+    current = undefined;
+    if (old) void release(old);
+    let next: Capturer;
     try {
-      made = await deps.vad(callbacks(mine), LISTENING);
-      if (mine !== session) {
-        void made.destroy();
+      next =
+        capture === 'voice'
+          ? { capture: 'voice', vad: await deps.vad(callbacks(mine), LISTENING, mic) }
+          : { capture: 'held', recorder: await deps.recorder(mic) };
+      if (stale()) {
+        void release(next);
         return;
       }
-      await made.start();
+      if (next.capture === 'voice') await next.vad.start();
     } catch {
-      if (mine !== session) return;
+      if (stale()) return;
       state.value = 'off';
+      closeMic();
       events.error('No access to the microphone, or voice detection did not load.');
       return;
     }
-    if (mine !== session) {
-      void made.destroy();
+    if (stale()) {
+      void release(next);
       return;
     }
-    vad = made;
+    current = next;
     paused = false;
-    if (held) {
+    if (next.capture === 'voice' && pauseWanted) {
       paused = true;
-      await made.pause();
+      await next.vad.pause();
     }
     state.value = 'listening';
     settle();
   };
 
+  const start = async (how: Capture = 'voice') => {
+    if (state.value !== 'off') return;
+    session++;
+    capture = how;
+    await open();
+  };
+
   const stop = () => {
     session++;
     hearing = false;
-    held = false;
+    pauseWanted = false;
     pending = 0;
     queue = Promise.resolve();
-    void vad?.destroy().catch(() => {});
-    vad = undefined;
+    const old = current;
+    current = undefined;
+    if (old) void release(old);
+    closeMic();
     state.value = 'off';
   };
 
@@ -202,20 +329,42 @@ export function useVoiceListener(events: VoiceListenerEvents, deps: VoiceListene
     state,
     start,
     stop,
-    /** Stop hearing for a while (the mic is released); `resume` picks up again. */
+    /** Cut utterances the other way from now on, keeping the microphone and what is being transcribed. A held capture going on is dropped. */
+    setCapture: async (how: Capture) => {
+      if (how === capture) return;
+      capture = how;
+      if (state.value === 'off') return;
+      await open();
+    },
+    /** Voice capture: stop hearing for a while (the mic is released); `resume` picks up again. */
     pause: async () => {
-      held = true;
-      if (!vad || paused) return;
+      pauseWanted = true;
+      if (current?.capture !== 'voice' || paused) return;
       paused = true;
       hearing = false;
       settle();
-      await vad.pause();
+      await current.vad.pause();
     },
     resume: async () => {
-      held = false;
-      if (!vad || !paused) return;
+      pauseWanted = false;
+      if (current?.capture !== 'voice' || !paused) return;
       paused = false;
-      await vad.start();
+      await current.vad.start();
+    },
+    /** Held capture: start recording an utterance. */
+    begin: () => {
+      if (current?.capture !== 'held' || hearing) return;
+      hearing = true;
+      current.recorder.begin();
+      settle();
+    },
+    /** Held capture: the utterance is over and is sent, unless `cancel` or too short to be speech. */
+    end: (cancel = false) => {
+      if (current?.capture !== 'held' || !hearing) return;
+      hearing = false;
+      const audio = current.recorder.end();
+      if (!cancel) transcribe(audio, session);
+      settle();
     },
   };
 }

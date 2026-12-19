@@ -6,6 +6,7 @@ import type { LiveModuleFactory } from '../live/registry';
 import { browserEngines, useSpeechPlayback } from '../voice/speech-playback';
 import { createVoiceConversation } from '../voice/voice-conversation';
 import { useVoiceListener } from '../voice/voice-listener';
+import { createModePreference } from '../voice/voice-mode-preference';
 import { useAgents } from './agents';
 import { useFocus } from './focus';
 import { useSpeech } from './speech';
@@ -33,6 +34,7 @@ export const useVoice = defineStore('voice', () => {
     running: (agent) => agents.agents.find((entry) => entry.id === agent)?.status === 'running',
     lastSeq: () => threads.posts.reduce((max, post) => Math.max(max, post.seq), 0),
     report: (message) => ui.report(message),
+    preference: createModePreference(),
   });
 
   // An agent that is closed won't answer: its session ends.

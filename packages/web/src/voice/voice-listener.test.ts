@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LISTENING, useVoiceListener, type Vad, type VadCallbacks, type VadTuning } from './voice-listener';
+import { downsample, LISTENING, useVoiceListener, type Mic, type Recorder, type Vad, type VadCallbacks, type VadTuning } from './voice-listener';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** Half a second of audio at 16 kHz, and a blip of a tenth. */
@@ -10,20 +10,49 @@ function setup(transcribe: (audio: Blob) => Promise<{ text: string }> = async ()
   let callbacks!: VadCallbacks;
   const tunings: Array<Partial<VadTuning>> = [];
   const vad: Vad = { start: vi.fn(async () => {}), pause: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
+  /** What the held recorder will hand over at the next `end`. */
+  let recorded: Float32Array = speech;
+  const recorder: Recorder = { begin: vi.fn(), end: vi.fn(() => recorded), destroy: vi.fn(async () => {}) };
+  const track = { stop: vi.fn() };
+  const microphone = vi.fn(async () => ({ getTracks: () => [track] }) as unknown as MediaStream);
+  const mics: Mic[] = [];
+  const vadFactory = vi.fn(async (made: VadCallbacks, tuning: VadTuning, mic: Mic) => {
+    callbacks = made;
+    tunings.push(tuning);
+    mics.push(mic);
+    return vad;
+  });
+  const recorderFactory = vi.fn(async (mic: Mic) => {
+    mics.push(mic);
+    await mic.open();
+    return recorder;
+  });
   const events = { utterance: vi.fn(), error: vi.fn() };
   const sent: Blob[] = [];
   const listener = useVoiceListener(events, {
-    vad: async (made, tuning) => {
-      callbacks = made;
-      tunings.push(tuning);
-      return vad;
-    },
+    vad: vadFactory,
+    recorder: recorderFactory,
+    microphone,
     transcribe: (audio) => {
       sent.push(audio);
       return transcribe(audio);
     },
   });
-  return { listener, vad, events, sent, tunings, vadEvents: () => callbacks };
+  return {
+    listener,
+    vad,
+    vadFactory,
+    recorder,
+    recorderFactory,
+    microphone,
+    track,
+    mics,
+    events,
+    sent,
+    tunings,
+    vadEvents: () => callbacks,
+    record: (audio: Float32Array) => void (recorded = audio),
+  };
 }
 
 describe('the voice listener', () => {
@@ -139,5 +168,119 @@ describe('the voice listener', () => {
     expect(vad.pause).toHaveBeenCalledOnce();
     await listener.resume();
     expect(vad.start).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the held capture', () => {
+  it('records between begin and end without loading the VAD, and sends one WAV', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    expect(t.vadFactory).not.toHaveBeenCalled();
+    expect(t.listener.state.value).toBe('listening');
+    t.listener.begin();
+    expect(t.recorder.begin).toHaveBeenCalledOnce();
+    expect(t.listener.state.value).toBe('hearing');
+    t.listener.end();
+    expect(t.listener.state.value).toBe('transcribing');
+    await flush();
+    expect(t.sent).toHaveLength(1);
+    expect(t.events.utterance).toHaveBeenCalledWith('hello');
+    expect(t.listener.state.value).toBe('listening');
+  });
+
+  it('drops a blip, and a cancelled hold', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    t.record(blip);
+    t.listener.begin();
+    t.listener.end();
+    expect(t.listener.state.value).toBe('listening');
+    t.record(speech);
+    t.listener.begin();
+    t.listener.end(true);
+    await flush();
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it('ignores begin and end outside a held capture, and an end without a begin', async () => {
+    const t = setup();
+    await t.listener.start('voice');
+    t.listener.begin();
+    t.listener.end();
+    expect(t.recorder.begin).not.toHaveBeenCalled();
+    await t.listener.setCapture('held');
+    t.listener.end();
+    expect(t.recorder.end).not.toHaveBeenCalled();
+  });
+
+  it('keeps earlier utterances first when the user talks again while one is transcribed', async () => {
+    const answers = [
+      { text: 'first', delay: 20 },
+      { text: 'second', delay: 0 },
+    ];
+    const t = setup(() => {
+      const { text, delay } = answers.shift()!;
+      return new Promise((resolve) => setTimeout(() => resolve({ text }), delay));
+    });
+    await t.listener.start('held');
+    t.listener.begin();
+    t.listener.end();
+    t.listener.begin();
+    expect(t.listener.state.value).toBe('hearing');
+    t.listener.end();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(t.events.utterance.mock.calls.map(([text]) => text)).toEqual(['first', 'second']);
+  });
+
+  it('switches capture mid-session on the same microphone, keeping what is being transcribed', async () => {
+    let answer!: (value: { text: string }) => void;
+    const t = setup(() => new Promise((resolve) => (answer = resolve)));
+    await t.listener.start('held');
+    t.listener.begin();
+    t.listener.end();
+    await t.listener.setCapture('voice');
+    expect(t.recorder.destroy).toHaveBeenCalledOnce();
+    expect(t.vadFactory).toHaveBeenCalledOnce();
+    expect(t.listener.state.value).toBe('transcribing');
+    // The VAD takes the session's microphone: already open, so not asked for again.
+    await t.mics[1]!.open();
+    expect(t.microphone).toHaveBeenCalledOnce();
+    answer({ text: 'kept' });
+    await flush();
+    expect(t.events.utterance).toHaveBeenCalledWith('kept');
+    expect(t.listener.state.value).toBe('listening');
+  });
+
+  it('keeps the microphone when the VAD lets go of it while switching to held', async () => {
+    const t = setup();
+    await t.listener.start('voice');
+    await t.mics[0]!.open();
+    await t.listener.setCapture('held');
+    // What the VAD's destroy does to its stream.
+    t.mics[0]!.release();
+    await flush();
+    expect(t.track.stop).not.toHaveBeenCalled();
+    expect(t.microphone).toHaveBeenCalledOnce();
+    t.listener.stop();
+    await flush();
+    expect(t.track.stop).toHaveBeenCalledOnce();
+    expect(t.recorder.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('applies a pause asked for in held capture once it switches to voice', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    await t.listener.pause();
+    await t.listener.setCapture('voice');
+    expect(t.vad.pause).toHaveBeenCalledOnce();
+  });
+
+  it('downsamples to 16 kHz', () => {
+    const [first, second, ...rest] = downsample(new Float32Array([0, 1, 1, 0.5, 0.5, 0.5]), 48_000);
+    expect(first).toBeCloseTo(2 / 3);
+    expect(second).toBeCloseTo(0.5);
+    expect(rest).toEqual([]);
+    const same = new Float32Array(4);
+    expect(downsample(same, 16_000)).toBe(same);
   });
 });

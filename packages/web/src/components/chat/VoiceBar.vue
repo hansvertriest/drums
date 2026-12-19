@@ -12,6 +12,7 @@ const LABELS: Record<VoiceState, string> = {
   off: '',
   starting: 'Starting…',
   listening: 'Listening',
+  ready: 'Ready',
   hearing: 'Hearing you',
   transcribing: 'Transcribing…',
   waiting: 'Thinking…',
