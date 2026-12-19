@@ -1,7 +1,7 @@
 /**
  * @mechanic voice-listener
  * @responsibility Turn the microphone into finished utterances as text, one transcription request per utterance, cut either by voice activity or by a held capture.
- * @hides The two ways an utterance is cut: `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`) with its speech thresholds for voice activity, and recording raw microphone audio between begin and end for a held capture, without loading the VAD model at all; plus what both share: the microphone with echo cancellation, opened once per session so a press records without delay, dropping blips too short to be speech, WAV encoding, the call to `/api/speech/transcribe`, and delivering transcripts in the order they were spoken.
+ * @hides The two ways an utterance is cut: `@ricky0123/vad-web` (Silero v5 in ONNX Runtime's WASM, its worklet, served from `/vad/`) with its speech thresholds for voice activity, and recording raw microphone audio between begin and end for a held capture, without loading the VAD model at all; plus what both share: the microphone with echo cancellation, opened once per session so a press records without delay and released only by the current VAD, a short tail recorded after letting go so the last syllable isn't clipped, dropping blips too short to be speech, WAV encoding, the call to `/api/speech/transcribe`, and delivering transcripts in the order they were spoken.
  * @interface A browser composable: `start(capture)` with capture `voice` or `held`, `stop`, `pause`/`resume` (voice capture), `begin`/`end` (held capture: end closes the utterance, a cancel flag drops it), `setCapture(capture)` to switch without releasing the microphone, and a `state`; calls `utterance(text)` per finished utterance, in order. Misfires, blips and empty transcripts are dropped.
  * @dependsOn speech
  * @rejected A separate push-to-talk recorder next to the VAD listener: it would open the microphone a second time and copy WAV encoding, blip dropping, transcription and ordering, which are the listener's real secret; only the cutting differs.
@@ -29,6 +29,8 @@ export const REDEMPTION_MS = 900;
 const PRE_SPEECH_PAD_MS = 400;
 /** Utterances shorter than this (padding included) are coughs and clicks: not sent to Whisper. */
 export const MIN_UTTERANCE_MS = 500;
+/** A held capture keeps recording this long after the user lets go, so the audio still in the pipeline isn't clipped. */
+export const RELEASE_TAIL_MS = 200;
 
 /** The part of `@ricky0123/vad-web`'s `MicVAD` this uses. */
 export interface Vad {
@@ -44,7 +46,7 @@ export interface VadCallbacks {
   onSpeechEnd(audio: Float32Array): void;
 }
 
-/** The session's microphone, shared by both captures. `release` lets it go only while the capture is `voice`. */
+/** The session's microphone, shared by both captures; each capturer gets its own handle. `release` lets it go only while that capturer is the current one. */
 export interface Mic {
   open(): Promise<MediaStream>;
   release(): void;
@@ -197,6 +199,8 @@ export function useVoiceListener(events: VoiceListenerEvents, given: Partial<Voi
   /** Bumped by every capture opened, so one a switch made obsolete is dropped. */
   let opened = 0;
   let stream: Promise<MediaStream> | undefined;
+  /** A held capture let go of, still recording its tail: sent (or dropped) when the timer fires. */
+  let tail: { timer: ReturnType<typeof setTimeout>; recorder: Recorder } | undefined;
 
   const closeMic = () => {
     const open = stream;
@@ -206,21 +210,25 @@ export function useVoiceListener(events: VoiceListenerEvents, given: Partial<Voi
       () => {},
     );
   };
-  /** Opened once per session and shared; only the VAD's pause lets it go, so a held capture keeps it ready. */
-  const mic: Mic = {
-    open: () =>
-      (stream ??= deps.microphone().catch((error: unknown) => {
-        stream = undefined;
-        throw error;
-      })),
+  const openMic = () =>
+    (stream ??= deps.microphone().catch((error: unknown) => {
+      stream = undefined;
+      throw error;
+    }));
+  /**
+   * The capture opened as `made` in session `mine`: opened once per session and shared; only the current VAD's pause lets it go,
+   * so a held capture keeps it ready and a VAD a switch made obsolete can't close the stream its successor uses.
+   */
+  const micFor = (mine: number, made: number): Mic => ({
+    open: openMic,
     release: () => {
-      if (capture === 'voice') closeMic();
+      if (mine === session && made === opened && capture === 'voice') closeMic();
     },
-  };
+  });
 
   const settle = () => {
     if (state.value === 'off' || state.value === 'starting') return;
-    state.value = hearing ? 'hearing' : pending > 0 ? 'transcribing' : 'listening';
+    state.value = hearing ? 'hearing' : pending > 0 || tail ? 'transcribing' : 'listening';
   };
 
   const transcribe = (audio: Float32Array, mine: number) => {
@@ -263,11 +271,25 @@ export function useVoiceListener(events: VoiceListenerEvents, given: Partial<Voi
     },
   });
 
+  /** Ends the tail now: what it recorded is sent, unless `drop`. */
+  const finishTail = (drop = false) => {
+    const ending = tail;
+    if (!ending) return;
+    tail = undefined;
+    clearTimeout(ending.timer);
+    const audio = ending.recorder.end();
+    if (!drop) transcribe(audio, session);
+    settle();
+  };
+
   /** Opens the capture `capture` names, in place of the one there is; transcriptions in flight carry on. */
   const open = async () => {
+    // What was said before a switch is still sent.
+    finishTail();
     const mine = session;
     const made = ++opened;
     const stale = () => mine !== session || made !== opened;
+    const mic = micFor(mine, made);
     state.value = 'starting';
     hearing = false;
     const old = current;
@@ -313,6 +335,7 @@ export function useVoiceListener(events: VoiceListenerEvents, given: Partial<Voi
   };
 
   const stop = () => {
+    finishTail(true);
     session++;
     hearing = false;
     pauseWanted = false;
@@ -351,19 +374,34 @@ export function useVoiceListener(events: VoiceListenerEvents, given: Partial<Voi
       paused = false;
       await current.vad.start();
     },
-    /** Held capture: start recording an utterance. */
+    /** Held capture: start recording an utterance; during the tail of the last one, that one goes on. */
     begin: () => {
       if (current?.capture !== 'held' || hearing) return;
       hearing = true;
-      current.recorder.begin();
+      if (tail) {
+        clearTimeout(tail.timer);
+        tail = undefined;
+      } else {
+        current.recorder.begin();
+      }
       settle();
     },
-    /** Held capture: the utterance is over and is sent, unless `cancel` or too short to be speech. */
+    /**
+     * Held capture: the utterance is over. It records `RELEASE_TAIL_MS` more, then is sent, unless too short to be speech.
+     * `cancel` drops it at once, or drops the tail going on.
+     */
     end: (cancel = false) => {
+      if (tail && !hearing) {
+        if (cancel) finishTail(true);
+        return;
+      }
       if (current?.capture !== 'held' || !hearing) return;
       hearing = false;
-      const audio = current.recorder.end();
-      if (!cancel) transcribe(audio, session);
+      if (cancel) {
+        current.recorder.end();
+      } else {
+        tail = { recorder: current.recorder, timer: setTimeout(() => finishTail(), RELEASE_TAIL_MS) };
+      }
       settle();
     },
   };

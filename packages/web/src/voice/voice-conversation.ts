@@ -18,7 +18,7 @@ import type { ModePreference, VoiceMode } from './voice-mode-preference';
 /**
  * @entity voice-session
  * @holds Browser state of the conversation: the talked-to agent, its mode (hands-free or push-to-talk), its state (off, starting, listening, ready, hearing, transcribing, waiting, speaking), whether output is muted, and whether the talk control is held.
- * @dependsOn agent, voice-mode-preference
+ * @dependsOn agent
  * @invariant at most one session, bound to one agent; only that agent's posts and drafts made while it is on are read aloud
  * @invariant listening occurs only in hands-free mode, ready only in push-to-talk mode
  * @invariant in push-to-talk mode the microphone is captured only while the talk control is held, so hearing there means held
@@ -117,7 +117,7 @@ export function createVoiceConversation(deps: ConversationDeps) {
     listener.begin();
   }
 
-  /** Push to talk: the user let go. What they said is sent, and what came meanwhile is read. */
+  /** Push to talk: the user let go. What they said is sent once the listener has recorded its short tail, and what came meanwhile is read. */
   function release() {
     if (!held.value) return;
     held.value = false;

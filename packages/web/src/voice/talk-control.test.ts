@@ -47,6 +47,33 @@ describe('the talk control', () => {
     expect(conversation.release).not.toHaveBeenCalled();
   });
 
+  it('leaves Space to focused buttons, links, interactive roles and dialogs', () => {
+    const { conversation } = setup();
+    document.body.innerHTML = `
+      <button id="b">End</button><a id="a" href="#x">link</a><div id="r" role="button" tabindex="0">r</div>
+      <div id="tab" role="tab" tabindex="0">t</div><div role="dialog"><p id="d">text in a dialog</p></div>
+      <dialog open><span id="dl">x</span></dialog>`;
+    for (const id of ['b', 'a', 'r', 'tab', 'd', 'dl']) {
+      const event = key('keydown', {}, document.getElementById(id)!);
+      expect(event.defaultPrevented, id).toBe(false);
+      const up = key('keyup', {}, document.getElementById(id)!);
+      expect(up.defaultPrevented, id).toBe(false);
+    }
+    expect(conversation.press).not.toHaveBeenCalled();
+    expect(conversation.release).not.toHaveBeenCalled();
+  });
+
+  it('takes Space on non-interactive content and on the talk button itself', () => {
+    const { conversation } = setup();
+    document.body.innerHTML = '<p id="p">text</p><button id="talk" data-talk-button><span id="in">Hold</span></button>';
+    for (const id of ['p', 'talk', 'in']) {
+      expect(key('keydown', {}, document.getElementById(id)!).defaultPrevented, id).toBe(true);
+      expect(key('keyup', {}, document.getElementById(id)!).defaultPrevented, id).toBe(true);
+    }
+    expect(conversation.press).toHaveBeenCalledTimes(3);
+    expect(conversation.release).toHaveBeenCalledTimes(3);
+  });
+
   it('ignores Space with a modifier and other keys', () => {
     const { conversation } = setup();
     key('keydown', { shiftKey: true });

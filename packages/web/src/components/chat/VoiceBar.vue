@@ -45,6 +45,7 @@ const name = computed(() => (voice.agent ? agents.nameOf(voice.agent) : ''));
       v-if="pushToTalk"
       type="button"
       class="talk"
+      data-talk-button
       :aria-pressed="voice.held"
       :aria-label="voice.held ? 'Recording: let go to send' : 'Hold to talk, or hold Space'"
       @pointerdown.prevent="voice.hold($event)"

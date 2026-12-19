@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { downsample, LISTENING, useVoiceListener, type Mic, type Recorder, type Vad, type VadCallbacks, type VadTuning } from './voice-listener';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { downsample, LISTENING, RELEASE_TAIL_MS, useVoiceListener, type Mic, type Recorder, type Vad, type VadCallbacks, type VadTuning } from './voice-listener';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** Half a second of audio at 16 kHz, and a blip of a tenth. */
@@ -160,6 +160,31 @@ describe('the voice listener', () => {
     expect(events.utterance.mock.calls).toEqual([['now']]);
   });
 
+  it('keeps the microphone when a VAD a switch made obsolete lets go of it', async () => {
+    const t = setup();
+    let started!: () => void;
+    vi.mocked(t.vad.start).mockImplementationOnce(() => new Promise<void>((resolve) => (started = resolve)));
+    // Hands-free: the first VAD is still starting, waiting on the permission prompt.
+    const first = t.listener.start('voice');
+    await flush();
+    void t.mics[0]!.open();
+    // Push to talk and back to hands-free meanwhile.
+    await t.listener.setCapture('held');
+    await t.listener.setCapture('voice');
+    expect(t.mics).toHaveLength(3);
+    // The first VAD starts at last, is stale, and its destroy lets go of the mic.
+    started();
+    await first;
+    t.mics[0]!.release();
+    await flush();
+    expect(t.track.stop).not.toHaveBeenCalled();
+    expect(t.listener.state.value).toBe('listening');
+    // The current VAD's pause still lets it go.
+    t.mics[2]!.release();
+    await flush();
+    expect(t.track.stop).toHaveBeenCalledOnce();
+  });
+
   it('holds a pause asked for while it starts, and resumes', async () => {
     const { listener, vad } = setup();
     const starting = listener.start();
@@ -172,6 +197,11 @@ describe('the voice listener', () => {
 });
 
 describe('the held capture', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  /** Lets the tail after a release run out, and what is waiting on it settle. */
+  const tailOut = () => vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS);
+
   it('records between begin and end without loading the VAD, and sends one WAV', async () => {
     const t = setup();
     await t.listener.start('held');
@@ -182,7 +212,7 @@ describe('the held capture', () => {
     expect(t.listener.state.value).toBe('hearing');
     t.listener.end();
     expect(t.listener.state.value).toBe('transcribing');
-    await flush();
+    await tailOut();
     expect(t.sent).toHaveLength(1);
     expect(t.events.utterance).toHaveBeenCalledWith('hello');
     expect(t.listener.state.value).toBe('listening');
@@ -194,11 +224,13 @@ describe('the held capture', () => {
     t.record(blip);
     t.listener.begin();
     t.listener.end();
+    await tailOut();
     expect(t.listener.state.value).toBe('listening');
     t.record(speech);
     t.listener.begin();
     t.listener.end(true);
-    await flush();
+    expect(t.listener.state.value).toBe('listening');
+    await tailOut();
     expect(t.sent).toHaveLength(0);
   });
 
@@ -225,10 +257,11 @@ describe('the held capture', () => {
     await t.listener.start('held');
     t.listener.begin();
     t.listener.end();
+    await tailOut();
     t.listener.begin();
     expect(t.listener.state.value).toBe('hearing');
     t.listener.end();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await vi.advanceTimersByTimeAsync(40 + RELEASE_TAIL_MS);
     expect(t.events.utterance.mock.calls.map(([text]) => text)).toEqual(['first', 'second']);
   });
 
@@ -246,7 +279,7 @@ describe('the held capture', () => {
     await t.mics[1]!.open();
     expect(t.microphone).toHaveBeenCalledOnce();
     answer({ text: 'kept' });
-    await flush();
+    await vi.advanceTimersByTimeAsync(0);
     expect(t.events.utterance).toHaveBeenCalledWith('kept');
     expect(t.listener.state.value).toBe('listening');
   });
@@ -258,13 +291,73 @@ describe('the held capture', () => {
     await t.listener.setCapture('held');
     // What the VAD's destroy does to its stream.
     t.mics[0]!.release();
-    await flush();
+    await vi.advanceTimersByTimeAsync(0);
     expect(t.track.stop).not.toHaveBeenCalled();
     expect(t.microphone).toHaveBeenCalledOnce();
     t.listener.stop();
-    await flush();
+    await vi.advanceTimersByTimeAsync(0);
     expect(t.track.stop).toHaveBeenCalledOnce();
     expect(t.recorder.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('keeps recording a short tail after the release before sending', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    t.listener.begin();
+    t.listener.end();
+    expect(t.recorder.end).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS - 1);
+    expect(t.recorder.end).not.toHaveBeenCalled();
+    expect(t.sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.recorder.end).toHaveBeenCalledOnce();
+    expect(t.sent).toHaveLength(1);
+    expect(t.events.utterance).toHaveBeenCalledWith('hello');
+  });
+
+  it('goes on with the same utterance when pressed again during the tail', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    t.listener.begin();
+    t.listener.end();
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS / 2);
+    t.listener.begin();
+    expect(t.listener.state.value).toBe('hearing');
+    await tailOut();
+    expect(t.recorder.end).not.toHaveBeenCalled();
+    t.listener.end();
+    await tailOut();
+    expect(t.recorder.begin).toHaveBeenCalledOnce();
+    expect(t.recorder.end).toHaveBeenCalledOnce();
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it('drops the tail on a cancel or a stop, and starts the next press cleanly', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    t.listener.begin();
+    t.listener.end();
+    t.listener.end(true);
+    expect(t.recorder.end).toHaveBeenCalledOnce();
+    expect(t.listener.state.value).toBe('listening');
+    t.listener.begin();
+    expect(t.recorder.begin).toHaveBeenCalledTimes(2);
+    t.listener.end();
+    t.listener.stop();
+    await tailOut();
+    expect(t.recorder.end).toHaveBeenCalledTimes(2);
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it('sends the tail at once when the capture switches during it', async () => {
+    const t = setup();
+    await t.listener.start('held');
+    t.listener.begin();
+    t.listener.end();
+    await t.listener.setCapture('voice');
+    expect(t.recorder.end).toHaveBeenCalledOnce();
+    expect(t.recorder.destroy).toHaveBeenCalledOnce();
+    expect(t.sent).toHaveLength(1);
   });
 
   it('applies a pause asked for in held capture once it switches to voice', async () => {
