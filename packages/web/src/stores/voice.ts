@@ -4,6 +4,7 @@ import { watch } from 'vue';
 import { api } from '../api/client';
 import type { LiveModuleFactory } from '../live/registry';
 import { browserEngines, useSpeechPlayback } from '../voice/speech-playback';
+import { useTalkControl } from '../voice/talk-control';
 import { createVoiceConversation } from '../voice/voice-conversation';
 import { useVoiceListener } from '../voice/voice-listener';
 import { createModePreference } from '../voice/voice-mode-preference';
@@ -13,7 +14,7 @@ import { useSpeech } from './speech';
 import { useThreads } from './threads';
 import { useUi } from './ui';
 
-/** The one voice conversation of the open workspace, wired to the browser and the server. */
+/** The one voice conversation of the open workspace, wired to the browser and the server, with its talk control. */
 export const useVoice = defineStore('voice', () => {
   const agents = useAgents();
   const threads = useThreads();
@@ -43,7 +44,10 @@ export const useVoice = defineStore('voice', () => {
     (gone) => gone && conversation.stop(),
   );
 
-  return conversation;
+  // Space and the hold-to-talk button, while a push-to-talk session is on.
+  const talk = useTalkControl(conversation);
+
+  return { ...conversation, hold: talk.hold, letGo: talk.letGo };
 });
 
 /** The stream's part: the agent's drafts, posts and turns go to the conversation; another workspace ends it. */

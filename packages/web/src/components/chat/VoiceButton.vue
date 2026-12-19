@@ -4,7 +4,7 @@ import { canRecord, useSpeech } from '../../stores/speech';
 import { useVoice } from '../../stores/voice';
 
 /**
- * Voice mode for `agent`: tap to talk with it hands-free, tap again to end. Next to the dictation
+ * Voice mode for `agent`: tap to talk with it in the last chosen mode (hands-free or push to talk), tap again to end. Next to the dictation
  * mic; only there when the server can transcribe and the browser can record. The state of the
  * session shows in `VoiceBar`.
  */
@@ -14,7 +14,7 @@ const speech = useSpeech();
 const voice = useVoice();
 const shown = computed(() => speech.transcribe && canRecord());
 const on = computed(() => !!props.agent && voice.agent === props.agent);
-const label = computed(() => (on.value ? 'End voice mode' : 'Talk hands-free'));
+const label = computed(() => (on.value ? 'End voice mode' : voice.mode === 'push-to-talk' ? 'Talk, push to talk' : 'Talk hands-free'));
 
 /** Synchronous within the tap: iOS gives audio and the microphone only there. */
 const toggle = () => {
