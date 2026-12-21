@@ -1,7 +1,7 @@
-import type { VersionResponse } from '@drums/protocol';
+import { MarkSeenRequest, type VersionResponse } from '@drums/protocol';
 import { Hono } from 'hono';
 import type { RouteGroup } from '../route-group.js';
-import { artifactParam, versionParam, workspaceParam } from '../validate.js';
+import { artifactParam, parseBody, versionParam, workspaceParam } from '../validate.js';
 
 export const artifactRoutes: RouteGroup = {
   path: '/api/workspaces/:ws/artifacts/:id',
@@ -15,7 +15,12 @@ export const artifactRoutes: RouteGroup = {
         return c.json({ version, content, answers } satisfies VersionResponse);
       })
       .post('/archive', async (c) => c.json(await services.artifacts.setArchived(workspaceParam(c), artifactParam(c), true)))
-      .post('/restore', async (c) => c.json(await services.artifacts.setArchived(workspaceParam(c), artifactParam(c), false)));
+      .post('/restore', async (c) => c.json(await services.artifacts.setArchived(workspaceParam(c), artifactParam(c), false)))
+      .post('/seen', async (c) => {
+        const { version } = await parseBody(c, MarkSeenRequest);
+        await services.reviewShelf.markSeen(workspaceParam(c), artifactParam(c), version);
+        return c.body(null, 204);
+      });
   },
 };
 

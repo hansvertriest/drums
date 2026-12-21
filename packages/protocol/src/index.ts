@@ -23,3 +23,4 @@ export * from './one-off-session.js';
 export * from './speech.js';
 export * from './anatomy.js';
 export * from './told.js';
+export * from './review-shelf.js';

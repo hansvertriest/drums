@@ -19,6 +19,7 @@ export function createPaths(root: string) {
     status: (id: string) => join(data(id), 'status'),
     decisions: (id: string) => join(data(id), 'decisions'),
     proposals: (id: string) => join(data(id), 'proposals'),
+    seen: (id: string) => join(data(id), 'seen.json'),
     proposal: (ws: string, id: string) => join(data(ws), 'proposals', `${ProposalId.parse(id)}.json`),
     task: (ws: string, id: string) => join(data(ws), 'tasks', `${TaskId.parse(id)}.json`),
     image: (id: string, name: string) => join(data(id), 'images', ImageName.parse(name)),

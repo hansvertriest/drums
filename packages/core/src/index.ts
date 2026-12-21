@@ -43,3 +43,4 @@ export { createBuiltInStrategyRegistry, createStrategyService, type StrategyServ
 export { workspaceStatus } from './workspaces/status.js';
 export { createServices, type ServiceDeps, type Services } from './services.js';
 export { createOneOffSessions, titleFrom, UNTITLED_SESSION, type OneOffSessions, type OneOffSessionsDeps } from './sessions/one-off-sessions.js';
+export { createReviewShelf, type ReviewShelfDeps, type ReviewShelfService } from './review/review-shelf.js';

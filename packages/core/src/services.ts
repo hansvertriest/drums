@@ -21,6 +21,7 @@ import type { Folders } from './ports/folders.js';
 import type { Ids } from './ports/ids.js';
 import type { OneOffSessionStore } from './ports/one-off-session-store.js';
 import { createOneOffSessions, type OneOffSessions } from './sessions/one-off-sessions.js';
+import { createReviewShelf, type ReviewShelfService } from './review/review-shelf.js';
 import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
@@ -120,6 +121,8 @@ export interface Services {
   proposals: ProposalService;
   /** Plain Claude Code sessions that belong to no workspace. */
   sessions: OneOffSessions;
+  /** What waits for the user's eyes across all workspaces, and the seen marks it reads. */
+  reviewShelf: ReviewShelfService;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -222,6 +225,7 @@ export function createServices(deps: ServiceDeps): Services {
   });
   // Its own service: it shares only the backend, the bus, the clock and the ids with the workspace services (r1).
   const oneOffSessions = createOneOffSessions({ store: deps.sessionStore, backend, events, clock, ids, folders: deps.folders });
+  const reviewShelf = createReviewShelf({ store, artifacts, posts, kinds: artifactKinds, events, clock });
   return {
     posts,
     artifacts,
@@ -240,6 +244,7 @@ export function createServices(deps: ServiceDeps): Services {
     proposals,
     orchestrator,
     sessions: oneOffSessions,
+    reviewShelf,
     async close() {
       orchestrator.close();
       oneOffSessions.closeAll();

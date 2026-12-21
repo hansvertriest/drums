@@ -6,7 +6,7 @@ export interface HubHandlers {
   onConnect(): void;
 }
 
-/** The hub's live-update subscription, `GET /api/events`: one-off sessions across all workspaces. Returns how to end it. */
+/** The hub's live-update subscription, `GET /api/events`: one-off sessions, new artifact versions, seen marks and which workspaces changed. Returns how to end it. Use `useHubStream` to share one connection. */
 export function subscribeHub({ onEvent, onConnect }: HubHandlers): () => void {
   const source = new EventSource('/api/events');
   source.addEventListener('ready', onConnect);

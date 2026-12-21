@@ -17,6 +17,7 @@ import { metricsRoutes } from './routes/metrics.js';
 import { nudgeRoutes } from './routes/nudges.js';
 import { permissionRoutes } from './routes/permissions.js';
 import { projectRoutes } from './routes/projects.js';
+import { reviewShelfRoutes } from './routes/review-shelf.js';
 import { retrospectiveRoutes } from './routes/retrospective.js';
 import { roleRoutes } from './routes/roles.js';
 import { sessionRoutes } from './routes/sessions.js';
@@ -54,6 +55,7 @@ const routeGroups: readonly RouteGroup[] = [
   speechRoutes,
   sessionRoutes,
   folderRoutes,
+  reviewShelfRoutes,
   hubStreamRoutes,
 ];
 

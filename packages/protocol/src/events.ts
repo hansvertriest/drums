@@ -9,6 +9,7 @@ import { HeldMessage } from './held.js';
 import { Task } from './task.js';
 import { TurnRecord } from './usage.js';
 import { OneOffSession, OneOffSessionId, SessionLogEntry } from './one-off-session.js';
+import { ShelfEntry } from './review-shelf.js';
 
 export const AgentAddedEvent = z.object({
   type: z.literal('agent.added'),
@@ -152,6 +153,15 @@ export const MapChangedEvent = z.object({
 });
 export type MapChangedEvent = z.infer<typeof MapChangedEvent>;
 
+/** The user's seen mark on an artifact went up. */
+export const ArtifactSeenEvent = z.object({
+  type: z.literal('artifact.seen'),
+  workspace: WorkspaceId,
+  artifact: ArtifactId,
+  version: VersionNumber,
+});
+export type ArtifactSeenEvent = z.infer<typeof ArtifactSeenEvent>;
+
 /** A one-off session was created. It belongs to no workspace, so it travels on the hub stream only. */
 export const SessionAddedEvent = z.object({
   type: z.literal('session.added'),
@@ -189,6 +199,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   PostDraftingEvent,
   ArtifactVersionEvent,
   ArtifactArchivedEvent,
+  ArtifactSeenEvent,
   AnswersChangedEvent,
   HeldChangedEvent,
   PermissionChangedEvent,
@@ -209,9 +220,36 @@ export const WORKSPACES_CHANGED = 'workspaces.changed';
 /** The events of one workspace, which its own stream carries: every domain event that names a workspace. */
 export type WorkspaceDomainEvent = Extract<DomainEvent, { workspace: string }>;
 
+/** A new artifact version, as the hub stream carries it: the summary the review shelf shows, not the whole artifact. */
+export const HubArtifactVersionEvent = z.object({
+  type: z.literal('artifact.version'),
+  workspace: WorkspaceId,
+  artifact: ArtifactId,
+  title: z.string(),
+  version: VersionNumber,
+  by: ShelfEntry.shape.by,
+  note: z.string(),
+  at: z.iso.datetime(),
+});
+export type HubArtifactVersionEvent = z.infer<typeof HubArtifactVersionEvent>;
+
+/** Content-free: some workspace's summary, or what waits in it, changed (status, a post, feedback, an archive). Fetch again. */
+export const HubWorkspacesChangedEvent = z.object({
+  type: z.literal(WORKSPACES_CHANGED),
+  workspace: WorkspaceId,
+});
+export type HubWorkspacesChangedEvent = z.infer<typeof HubWorkspacesChangedEvent>;
+
 /**
  * What `GET /api/events`, the hub stream that belongs to no workspace, carries. Add a member here, and its
- * projection in the server's hub stream, to put more on it (such as artifact summaries or workspace status).
+ * projection in the server's hub stream, to put more on it.
  */
-export const HubEvent = z.discriminatedUnion('type', [SessionAddedEvent, SessionUpdatedEvent, SessionLogEvent]);
+export const HubEvent = z.discriminatedUnion('type', [
+  SessionAddedEvent,
+  SessionUpdatedEvent,
+  SessionLogEvent,
+  HubArtifactVersionEvent,
+  ArtifactSeenEvent,
+  HubWorkspacesChangedEvent,
+]);
 export type HubEvent = z.infer<typeof HubEvent>;

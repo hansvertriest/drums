@@ -2,7 +2,7 @@ import type { HubEvent, OneOffSession, PermissionDecision, SessionLogEntry } fro
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api } from '../api/client';
-import { subscribeHub } from '../api/hub-live';
+import { useHubStream } from './hub-stream';
 import { useUi } from './ui';
 
 /** Where the hash points: Mission Control (with a workspace or Settings inside it), or a session tab. */
@@ -62,6 +62,7 @@ export function mergeLog(a: readonly SessionLogEntry[], b: readonly SessionLogEn
  */
 export const useHubTabs = defineStore('hub-tabs', () => {
   const ui = useUi();
+  const hubStream = useHubStream();
   /** Every session the server knows, open or closed. */
   const sessions = ref<OneOffSession[]>([]);
   /** Logs of the sessions shown so far, by session id. */
@@ -134,7 +135,7 @@ export const useHubTabs = defineStore('hub-tabs', () => {
       const log = logs.value[event.session];
       // A log not loaded yet comes whole when it is shown.
       if (log) logs.value = { ...logs.value, [event.session]: mergeLog(log, [event.entry]) };
-    } else upsert(event.session);
+    } else if (event.type === 'session.added' || event.type === 'session.updated') upsert(event.session);
   };
 
   let unsubscribe: (() => void) | undefined;
@@ -144,7 +145,7 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     window.addEventListener('hashchange', follow);
     // A failed load stays quiet: the workspace stream already tells of an outage, and the next connect reloads.
     const load = () => void reload().catch(() => undefined);
-    unsubscribe = typeof EventSource === 'undefined' ? () => undefined : subscribeHub({ onEvent, onConnect: load });
+    unsubscribe = hubStream.follow({ onEvent, onConnect: load });
     load();
   };
   const stop = () => {
