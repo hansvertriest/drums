@@ -161,10 +161,12 @@ export const useWorkspaces = defineStore('workspaces', () => {
     artifacts.replace(await api.setArtifactArchived(currentId.value, id, archived));
   };
 
-  const create = async (request: CreateWorkspaceRequest) => {
+  /** Makes the workspace and opens it; answers with its id. */
+  const create = async (request: CreateWorkspaceRequest): Promise<WorkspaceId> => {
     const state = await api.createWorkspace(request);
     await refreshList();
     await open(state.workspace.id);
+    return state.workspace.id;
   };
 
   /** On page load and on trying again: back to the workspace in the URL, or else the newest. */

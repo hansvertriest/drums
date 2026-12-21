@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { DEFAULT_STRATEGY, type ProjectList, type Strategy } from '@drums/protocol';
+import type { ProjectList, Strategy } from '@drums/protocol';
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../../api/client';
+import { LAUNCH_DEFAULTS, useWorkspaceLaunch } from '../../composables/useWorkspaceLaunch';
 import { useUi } from '../../stores/ui';
-import { useWorkspaces } from '../../stores/workspaces';
 
 /**
  * New workspace: a name, and go. No model call: the workspace opens empty, and an orchestrated one takes the
  * first message as its goal. Repos, branch and strategy are optional.
  */
-const workspaces = useWorkspaces();
 const ui = useUi();
+const { launch, launching: starting } = useWorkspaceLaunch();
 const name = ref('');
-const starting = ref(false);
 const input = ref<HTMLInputElement>();
 
 const projects = ref<ProjectList>([]);
@@ -40,10 +39,10 @@ const editBranch = (event: Event) => {
 };
 
 /** One orchestrator takes the first message as its goal and delegates, instead of agents you add yourself. */
-const orchestrate = ref(true);
+const orchestrate = ref<boolean>(LAUNCH_DEFAULTS.orchestrated);
 /** The strategy an orchestrated workspace runs: Lean build unless picked here, or switched later. */
 const strategies = ref<Strategy[]>([]);
-const strategy = ref(DEFAULT_STRATEGY);
+const strategy = ref<string>(LAUNCH_DEFAULTS.strategy);
 const nameOf = (s: Strategy) => s.versions.find((v) => v.version === s.current)?.name ?? s.id;
 /** Those listed, which leaves out hidden and deleted ones. */
 const options = computed(() => strategies.value.filter((s) => !s.hidden && !s.deleted).map((s) => ({ id: s.id, name: nameOf(s) })));
@@ -61,22 +60,16 @@ onMounted(() => {
   void api.strategies().then((list) => (strategies.value = list)).catch(ui.report);
 });
 
+/** Through `workspace-launch`, like the launch bar: it fills in what is left out (rule r4). */
 const start = async () => {
   const title = name.value.trim();
   if (!title || starting.value) return;
-  starting.value = true;
-  try {
-    const repos = Object.entries(picked.value).map(([repo, base]) => ({ name: repo, base }));
-    // A typed branch must be new; the prefilled one is left to drums, which keeps it unique.
-    const named = hasRepos.value && branchEdited.value && branch.value.trim() ? { branch: branch.value.trim() } : {};
-    const mode = orchestrate.value ? { mode: 'orchestrated' as const, strategy: strategy.value } : {};
-    await workspaces.create({ title, repos, ...named, ...mode });
-    ui.newWorkspaceOpen = false;
-  } catch (error) {
-    ui.report(error);
-  } finally {
-    starting.value = false;
-  }
+  const repos = Object.entries(picked.value).map(([repo, base]) => ({ name: repo, base }));
+  // A typed branch must be new; the prefilled one is left to drums, which keeps it unique.
+  const typed = hasRepos.value && branchEdited.value ? branch.value : undefined;
+  const { error } = await launch({ title, repos, branch: typed, orchestrated: orchestrate.value, strategy: strategy.value });
+  if (error) ui.report(error);
+  else ui.newWorkspaceOpen = false;
 };
 </script>
 
