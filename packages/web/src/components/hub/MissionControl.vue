@@ -52,8 +52,7 @@ const start = async () => {
   if (result.id) {
     localStorage.setItem(LAST_REPO_KEY, repo.value);
     goal.value = '';
-    hubTabs.openWorkspace(result.id);
-    // Made, but it didn't begin: the workspace is on screen now, so the toast says why.
+    // Made, but a later step failed: launch has navigated away from here, so the toast says why.
     if (result.error) ui.report(result.error);
   } else if (result.error) launchError.value = result.error.message;
 };

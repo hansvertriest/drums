@@ -1,5 +1,6 @@
 import { DEFAULT_STRATEGY, type CreateWorkspaceRequest, type WorkspaceId } from '@drums/protocol';
 import { ref } from 'vue';
+import { api } from '../api/client';
 import { useWorkspaces } from '../stores/workspaces';
 
 /** What a caller may say about the workspace; everything left out gets the defaults below. */
@@ -40,8 +41,8 @@ export function titleFromGoal(goal: string): string {
 /**
  * @mechanic workspace-launch
  * @responsibility Create a workspace and begin it in one step, filling in the settings the caller leaves out.
- * @hides The defaults (orchestrated, `DEFAULT_STRATEGY`, autonomy left to the strategy, the branch left to drums), the two steps create then begin, and that a failed begin leaves the workspace made but not started, with the error returned.
- * @interface `launch({ goal?, title?, repos?, branch?, orchestrated?, strategy? })` → `{ id?, error? }`, with `launching` while it runs. The caller navigates.
+ * @hides The defaults (orchestrated, `DEFAULT_STRATEGY`, autonomy left to the strategy, the branch left to drums), the steps create, open and begin, and that a step failing after create leaves the workspace made, with its id and the error returned.
+ * @interface `launch({ goal?, title?, repos?, branch?, orchestrated?, strategy? })` → `{ id?, error? }`, with `launching` while it runs. It opens the new workspace itself, so the caller doesn't navigate; with an `id` and an `error`, the caller reports the error with `ui.report`, since tab 1 may show the workspace by then.
  * @dependsOn workspace
  * @rejected A new server 'launch' route: copies the create and begin logic the server already has.
  * @rejected The launch bar calling create and begin itself, which copies the New workspace dialog's defaults into a second place.
@@ -64,7 +65,11 @@ export function useWorkspaceLaunch() {
     launching.value = true;
     let id: WorkspaceId | undefined;
     try {
-      id = await workspaces.create(body);
+      // The id is kept before anything else can fail, so every later failure still says which workspace was made,
+      // and the caller doesn't make a second one on retry.
+      id = (await api.createWorkspace(body)).workspace.id;
+      await workspaces.refreshList();
+      await workspaces.open(id);
       // Not orchestrated, or no goal yet: it waits, empty, for its first message or agent.
       if (goal && orchestrated) await workspaces.begin(goal);
       return { id };

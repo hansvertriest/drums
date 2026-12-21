@@ -67,9 +67,10 @@ const start = async () => {
   const repos = Object.entries(picked.value).map(([repo, base]) => ({ name: repo, base }));
   // A typed branch must be new; the prefilled one is left to drums, which keeps it unique.
   const typed = hasRepos.value && branchEdited.value ? branch.value : undefined;
-  const { error } = await launch({ title, repos, branch: typed, orchestrated: orchestrate.value, strategy: strategy.value });
+  const { id, error } = await launch({ title, repos, branch: typed, orchestrated: orchestrate.value, strategy: strategy.value });
   if (error) ui.report(error);
-  else ui.newWorkspaceOpen = false;
+  // Made, even if a later step failed: closing keeps a second press from making another.
+  if (id) ui.newWorkspaceOpen = false;
 };
 </script>
 

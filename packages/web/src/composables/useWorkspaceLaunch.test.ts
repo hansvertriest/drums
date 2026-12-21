@@ -25,11 +25,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 /** Each call, as `METHOD path body`. */
 let calls: string[];
 let beginFails: boolean;
+let openFails: boolean;
 
 beforeEach(() => {
   setActivePinia(createPinia());
   calls = [];
   beginFails = false;
+  openFails = false;
   vi.stubGlobal('EventSource', FakeEventSource);
   vi.stubGlobal(
     'fetch',
@@ -39,7 +41,7 @@ beforeEach(() => {
       if (path === '/api/workspaces' && method === 'POST') return json(state('w9'));
       if (path === '/api/workspaces') return json([{ id: 'w9', goal: '', title: 'x', status: 'idle' }]);
       if (path === '/api/workspaces/w9/begin') return beginFails ? json({ error: 'The orchestrator would not start.' }, 500) : json(orchestrator);
-      if (path === '/api/workspaces/w9') return json(state('w9'));
+      if (path === '/api/workspaces/w9') return openFails ? json({ error: 'Busy.' }, 503) : json(state('w9'));
       throw new Error(`Unexpected ${method} ${path}`);
     }),
   );
@@ -70,6 +72,16 @@ describe('workspace-launch', () => {
     expect(result.error?.message).toContain('would not start');
     expect(launching.value).toBe(false);
     expect(calls.some((call) => call.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('returns the id when opening fails after the create, so a retry makes no second workspace', async () => {
+    openFails = true;
+    const { launch } = useWorkspaceLaunch();
+    const result = await launch({ goal: 'Ship it' });
+    expect(result.id).toBe('w9');
+    expect(result.error).toBeDefined();
+    expect(calls.filter((call) => call.startsWith('POST /api/workspaces '))).toHaveLength(1);
+    expect(calls.some((call) => call.includes('/begin'))).toBe(false);
   });
 
   it('without a goal, only creates: the dialog names it and it waits for its first message', async () => {

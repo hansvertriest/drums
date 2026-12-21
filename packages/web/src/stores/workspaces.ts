@@ -1,4 +1,4 @@
-import type { AgentId, ArtifactId, CreateWorkspaceRequest, DomainEvent, WorkspaceId, WorkspaceState, WorkspaceSummary } from '@drums/protocol';
+import type { AgentId, ArtifactId, DomainEvent, WorkspaceId, WorkspaceState, WorkspaceSummary } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { api } from '../api/client';
@@ -195,14 +195,6 @@ export const useWorkspaces = defineStore('workspaces', () => {
     if (artifact && artifacts.shown.some((a) => a.id === artifact)) artifacts.open(artifact);
   };
 
-  /** Makes the workspace and opens it; answers with its id. */
-  const create = async (request: CreateWorkspaceRequest): Promise<WorkspaceId> => {
-    const state = await api.createWorkspace(request);
-    await refreshList();
-    await open(state.workspace.id);
-    return state.workspace.id;
-  };
-
   /** On page load and on trying again: back to the workspace in the URL; without one, Mission Control stays. */
   const boot = async () => {
     ui.booting = !current.value;
@@ -230,5 +222,5 @@ export const useWorkspaces = defineStore('workspaces', () => {
     }
   };
 
-  return { workspaces, currentId, current, refreshList, follow, open, openLink, create, addAgent, begin, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
+  return { workspaces, currentId, current, refreshList, follow, open, openLink, addAgent, begin, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
 });
