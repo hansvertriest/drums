@@ -137,6 +137,15 @@ describe('the workspaces store', () => {
     expect(store.workspaces.find((w) => w.id === 'w2')?.status).toBe('input');
   });
 
+  it('opens the artifact a deep link names when it boots', async () => {
+    const a1 = { id: 'a1', title: 'a1', kind: 'html', renderer: 'html', createdAt: at, versions: [{ version: 1, by: 'ag', note: '', at }] };
+    answer = async () => json({ ...state(), artifacts: [a1] });
+    window.location.hash = '#/w/w1/a/a1';
+    await useWorkspaces().boot();
+    expect(useArtifacts().currentId).toBe('a1');
+    expect(window.location.hash).toBe('#/w/w1/a/a1');
+  });
+
   it('opens nothing by itself, and leaves the open artifact alone when an agent the user is not watching posts', async () => {
     const store = useWorkspaces();
     await store.open('w1');

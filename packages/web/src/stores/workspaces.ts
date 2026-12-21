@@ -186,6 +186,9 @@ export const useWorkspaces = defineStore('workspaces', () => {
       const wanted = route.kind === 'mission-control' ? route.workspace : undefined;
       const first = workspaces.value.find((workspace) => workspace.id === wanted);
       if (first) await open(first.id);
+      // A deep link to an artifact (`#/w/<ws>/a/<artifact>`) opens it too, as following the link inside the app does.
+      const artifact = route.kind === 'mission-control' ? route.artifact : undefined;
+      if (first && artifact && artifacts.shown.some((a) => a.id === artifact)) artifacts.open(artifact);
     } finally {
       ui.booting = false;
     }
