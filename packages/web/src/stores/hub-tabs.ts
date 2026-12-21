@@ -114,10 +114,18 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     else if (!session.open) void reopen(session.id).catch(ui.report);
   };
 
+  /** Entries that arrived while a log's first load was on its way: the load may have been read before them. */
+  const arriving = new Map<string, SessionLogEntry[]>();
   const loadLog = async (id: string) => {
-    const detail = await api.session(id);
-    upsert(detail.session);
-    logs.value = { ...logs.value, [id]: mergeLog(detail.log, logs.value[id] ?? []) };
+    // Already subscribed to the hub stream: catch what comes during the GET, then merge it in by seq.
+    if (!logs.value[id]) arriving.set(id, arriving.get(id) ?? []);
+    try {
+      const detail = await api.session(id);
+      upsert(detail.session);
+      logs.value = { ...logs.value, [id]: mergeLog(mergeLog(detail.log, arriving.get(id) ?? []), logs.value[id] ?? []) };
+    } finally {
+      arriving.delete(id);
+    }
   };
 
   const reload = async () => {
@@ -133,8 +141,9 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   const onEvent = (event: HubEvent) => {
     if (event.type === 'session.event') {
       const log = logs.value[event.session];
-      // A log not loaded yet comes whole when it is shown.
+      // A log not loaded yet comes whole when it is shown; one loading now keeps the entry for the merge.
       if (log) logs.value = { ...logs.value, [event.session]: mergeLog(log, [event.entry]) };
+      else arriving.get(event.session)?.push(event.entry);
     } else if (event.type === 'session.added' || event.type === 'session.updated') upsert(event.session);
   };
 
@@ -157,8 +166,8 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   const switchTo = (tab: HubTab | 'mission-control') => go(tab === 'mission-control' ? missionRoute.value : tab.route);
   const openWorkspace = (id: string, artifact?: string) => go(workspaceHash(id, artifact));
 
-  const openNew = async (folder: string, message?: string) => {
-    const session = await api.createSession(folder, message);
+  const openNew = async (folder: string, message?: string, trust = false) => {
+    const session = await api.createSession(folder, message, trust);
     upsert(session);
     logs.value = { ...logs.value, [session.id]: logs.value[session.id] ?? [] };
     go(sessionHash(session.id));

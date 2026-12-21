@@ -248,7 +248,7 @@ export function createServices(deps: ServiceDeps): Services {
     reviewShelf,
     async close() {
       orchestrator.close();
-      oneOffSessions.closeAll();
+      await oneOffSessions.closeAll();
       agents.closeAll();
       tracking.close();
       await sessions.close();

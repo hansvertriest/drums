@@ -11,3 +11,8 @@ export class ConflictError extends Error {
 export class InvalidError extends Error {
   override readonly name = 'InvalidError';
 }
+
+/** A session may use the folder only once the user trusts it: its `.claude` settings and hooks will apply. */
+export class UntrustedFolderError extends ConflictError {
+  readonly code = 'untrusted-folder';
+}

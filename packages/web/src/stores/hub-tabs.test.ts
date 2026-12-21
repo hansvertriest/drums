@@ -154,4 +154,15 @@ describe('the tabs', () => {
     expect(hub.logs.a).toHaveLength(1);
     expect(hub.tabs.at(-1)?.id).toBe('z');
   });
+
+  it('keep an entry that arrives while the log is loading, though the GET was read before it', async () => {
+    const hub = await started();
+    let answer: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const loading = hub.loadLog('a');
+    hub.onEvent({ type: 'session.event', session: 'a', entry: { seq: 2, at: at(2), kind: 'assistant', text: 'live' } });
+    answer(json({ session: session('a', 1), log: [{ seq: 1, at: at(1), kind: 'user', text: 'hi' }] }));
+    await loading;
+    expect(hub.logs.a?.map((e) => e.seq)).toEqual([1, 2]);
+  });
 });

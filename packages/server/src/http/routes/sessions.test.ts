@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEventBus, createOneOffSessions, type AgentBackend, type AgentEvent, type AgentSessionOptions, type Services } from '@drums/core';
 import { OneOffSession, SessionDetail, SessionList, type HubEvent } from '@drums/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFsSessionStore } from '../../adapters/fs-store/sessions.js';
 import { createFsFolders } from '../../adapters/system/folders.js';
 import { onError } from '../errors.js';
@@ -40,20 +40,22 @@ function fakeBackend() {
   return { backend, sessions };
 }
 
-/** The service writes files as it follows the backend: give it real time to catch up. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
-
 let root: string;
+/** Stands in for the user's home: sessions only work inside it. */
+let home: string;
 let folder: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'drums-sessions-'));
-  folder = mkdtempSync(join(tmpdir(), 'drums-folder-'));
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'drums-home-')));
+  folder = join(home, 'project');
+  mkdirSync(folder);
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
-  rmSync(folder, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 });
 
+let booted = 0;
 /** One server run: the same files under `root`, a fresh backend and bus. */
 function boot() {
   const { backend, sessions: backendSessions } = fakeBackend();
@@ -69,14 +71,16 @@ function boot() {
     backend,
     events,
     clock: { now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, n)), after: () => () => {} },
-    ids: { next: () => `s${Date.now()}${++n}` },
-    folders: createFsFolders(),
+    ids: { next: () => `s${++booted}x${++n}` },
+    folders: createFsFolders({ home, trustFile: join(root, 'trusted-folders.json'), trusted: [folder] }),
   });
   const app = sessionRoutes.create({ services: { sessions } as unknown as Services } as HttpDeps);
   app.onError(onError);
   const json = (method: string, path: string, body?: unknown) =>
     app.request(path, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  return { sessions, backendSessions, hub, json };
+  /** Waits until the session's log on disk holds `count` entries: the service writes them as it follows the backend. */
+  const logged = (id: string, count: number) => vi.waitFor(async () => expect((await sessions.get(id)).log).toHaveLength(count));
+  return { sessions, backendSessions, hub, json, logged };
 }
 
 describe('one-off session routes', () => {
@@ -91,7 +95,8 @@ describe('one-off session routes', () => {
     run.backendSessions[0]!.emit({ type: 'session', sessionId: 'b1' });
     run.backendSessions[0]!.emit({ type: 'text', text: 'Hi.' });
     run.backendSessions[0]!.emit({ type: 'turn.ended', outcome: 'success' });
-    await settle();
+    await run.logged(session.id, 3);
+    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).session.status).toBe('idle'));
 
     expect(SessionList.parse(await (await run.json('GET', '/')).json()).map((s) => s.id)).toEqual([session.id]);
     const detail = SessionDetail.parse(await (await run.json('GET', `/${session.id}`)).json());
@@ -104,7 +109,7 @@ describe('one-off session routes', () => {
     expect((await run.json('POST', `/${session.id}/messages`, { text: 'Too soon' })).status).toBe(409);
 
     run.backendSessions[0]!.emit({ type: 'permission.requested', id: 'p1', tool: 'Bash', title: 'Run', detail: 'ls' });
-    await settle();
+    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).session.status).toBe('waiting-permission'));
     expect((await run.json('POST', `/${session.id}/permissions/p1`, { decision: 'allow' })).status).toBe(204);
     expect((await run.json('POST', `/${session.id}/permissions/p1`, { decision: 'allow' })).status).toBe(404);
     expect((await run.json('POST', `/${session.id}/interrupt`)).status).toBe(204);
@@ -120,6 +125,9 @@ describe('one-off session routes', () => {
   it('refuses what is not valid', async () => {
     const run = boot();
     expect((await run.json('POST', '/', { folder: join(folder, 'missing') })).status).toBe(400);
+    expect((await run.json('POST', '/', { folder: tmpdir() })).status).toBe(400);
+    expect((await run.json('POST', '/', { folder: home })).status).toBe(400);
+    expect((await run.json('POST', '/', { folder: join(folder, '..', '..') })).status).toBe(400);
     expect((await run.json('GET', '/nope')).status).toBe(404);
     expect((await run.json('GET', '/..%2Fx')).status).toBe(400);
     const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
@@ -131,17 +139,40 @@ describe('one-off session routes', () => {
     const first = boot();
     const session = OneOffSession.parse(await (await first.json('POST', '/', { folder, message: 'Start' })).json());
     first.backendSessions[0]!.emit({ type: 'session', sessionId: 'b1' });
-    await settle();
-    first.sessions.closeAll();
+    first.backendSessions[0]!.emit({ type: 'permission.requested', id: 'p1', tool: 'Bash', title: 'Run rm', detail: 'rm -rf dist' });
+    await first.logged(session.id, 2);
+    await vi.waitFor(async () => expect((await first.sessions.get(session.id)).session.backendSessionId).toBe('b1'));
+    await first.sessions.closeAll();
 
     const second = boot();
     await second.sessions.recover();
     const detail = SessionDetail.parse(await (await second.json('GET', `/${session.id}`)).json());
     expect(detail.session).toMatchObject({ status: 'error', backendSessionId: 'b1', title: 'Start' });
-    expect(detail.log.map((e) => e.kind)).toEqual(['user', 'error']);
+    // The request nobody can answer any more is settled, so the tab shows no live Allow or Deny.
+    expect(detail.log.filter((e) => e.kind === 'permission-settled')).toHaveLength(1);
+    expect(detail.log.at(-1)).toMatchObject({ kind: 'error' });
 
     expect((await second.json('POST', `/${session.id}/messages`, { text: 'Go on' })).status).toBe(200);
     expect(second.backendSessions[0]).toMatchObject({ resumedFrom: 'b1', received: ['Go on'] });
+  });
+
+  it('asks to trust a new folder once, and remembers the answer across restarts', async () => {
+    const other = join(home, 'cloned');
+    mkdirSync(other);
+    const run = boot();
+    const refused = await run.json('POST', '/', { folder: other });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'untrusted-folder' });
+    expect((await run.json('POST', '/', { folder: other, trust: true })).status).toBe(201);
+    expect((await boot().json('POST', '/', { folder: `${other}/` })).status).toBe(201);
+  });
+
+  it('refuses a message to a closed session', async () => {
+    const run = boot();
+    const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
+    await run.json('PATCH', `/${session.id}`, { open: false });
+    expect((await run.json('POST', `/${session.id}/messages`, { text: 'Hi' })).status).toBe(409);
+    expect(run.backendSessions).toHaveLength(0);
   });
 });
 

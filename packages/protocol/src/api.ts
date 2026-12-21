@@ -19,8 +19,8 @@ export const HealthResponse = z.object({
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-/** Every refused request answers with this. */
-export const ApiError = z.object({ error: z.string() });
+/** Every refused request answers with this. `code` names a refusal the client acts on, such as `untrusted-folder`. */
+export const ApiError = z.object({ error: z.string(), code: z.string().optional() });
 export type ApiError = z.infer<typeof ApiError>;
 
 /** `GET /api/workspaces` */

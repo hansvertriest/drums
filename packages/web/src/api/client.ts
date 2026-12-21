@@ -46,9 +46,15 @@ import {
   type VersionNumber,
 } from '@drums/protocol';
 
-/** A refusal from the server, with its message for the user. */
+/** A refusal from the server, with its message for the user, and its `code` when the client should act on it. */
 export class ApiError extends Error {
   override readonly name = 'ApiError';
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
 }
 
 interface Parser<T> {
@@ -59,7 +65,7 @@ async function request<T>(path: string, schema: Parser<T> | undefined, init?: Re
   const response = await fetch(path, init);
   if (!response.ok) {
     const body = ApiErrorBody.safeParse(await response.json().catch(() => undefined));
-    throw new ApiError(body.success ? body.data.error : `The server answered ${response.status}.`);
+    throw new ApiError(body.success ? body.data.error : `The server answered ${response.status}.`, body.success ? body.data.code : undefined);
   }
   return schema ? schema.parse(await response.json()) : (undefined as T);
 }
@@ -138,7 +144,9 @@ export const api = {
   /** One-off sessions: plain Claude Code sessions that belong to no workspace. */
   sessions: () => request('/api/sessions', SessionList),
   session: (id: string) => request(sessionPath(id), SessionDetail),
-  createSession: (folder: string, message?: string) => request('/api/sessions', OneOffSession, withBody('POST', { folder, ...(message ? { message } : {}) })),
+  /** `trust`: the user confirmed the folder. Without it an untrusted folder is refused with code `untrusted-folder`. */
+  createSession: (folder: string, message?: string, trust = false) =>
+    request('/api/sessions', OneOffSession, withBody('POST', { folder, ...(message ? { message } : {}), ...(trust ? { trust: true } : {}) })),
   updateSession: (id: string, change: UpdateSessionRequest) => request(sessionPath(id), OneOffSession, withBody('PATCH', change)),
   sendToSession: (id: string, text: string) => request(`${sessionPath(id)}/messages`, OneOffSession, withBody('POST', { text })),
   interruptSession: (id: string) => request<void>(`${sessionPath(id)}/interrupt`, undefined, { method: 'POST' }),

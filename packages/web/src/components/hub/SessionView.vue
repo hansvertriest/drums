@@ -18,7 +18,7 @@ const answering = ref(false);
 
 type Permission = Extract<SessionLogEntry, { kind: 'permission-requested' }> & { outcome?: string };
 type Item =
-  | { key: string; kind: 'user' | 'assistant' | 'tool' | 'stopped' | 'error'; entry: SessionLogEntry; text: string }
+  | { key: string; kind: 'user' | 'assistant' | 'tool' | 'stopped' | 'error' | 'notice'; entry: SessionLogEntry; text: string }
   | { key: string; kind: 'permission'; permission: Permission };
 
 const OUTCOME: Record<string, string> = { allowed: 'Allowed', denied: 'Denied', expired: 'No longer waiting' };
@@ -44,6 +44,8 @@ const items = computed<Item[]>(() => {
         return [{ key, kind: 'error', entry, text: [FAILED[entry.outcome], entry.error, entry.until ? `Until ${entry.until}.` : ''].filter(Boolean).join(' ') }];
       case 'error':
         return [{ key, kind: 'error', entry, text: entry.message }];
+      case 'notice':
+        return [{ key, kind: 'notice', entry, text: entry.text }];
       default:
         return [];
     }
@@ -51,6 +53,8 @@ const items = computed<Item[]>(() => {
 });
 
 const busy = computed(() => props.session.status === 'working' || props.session.status === 'waiting-permission');
+/** Allow and Deny only while the session really waits: a request the log never settled is dead otherwise. */
+const live = (permission: Permission) => !permission.outcome && props.session.status === 'waiting-permission';
 const canSend = computed(() => !busy.value && !sending.value && text.value.trim().length > 0);
 const cost = computed(() => {
   const { costUsd, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = props.session.cost;
@@ -154,16 +158,17 @@ const saveTitle = () => {
         <div v-else-if="item.kind === 'tool' && item.entry.kind === 'tool'" class="tool">
           <span>›</span><span><b>{{ item.entry.tool }}</b> {{ item.text }}</span>
         </div>
-        <div v-else-if="item.kind === 'permission'" class="permission" :class="{ pending: !item.permission.outcome }">
+        <div v-else-if="item.kind === 'permission'" class="permission" :class="{ pending: live(item.permission) }">
           <p class="p-title">{{ item.permission.title }}</p>
           <code>{{ item.permission.detail }}</code>
-          <div v-if="!item.permission.outcome" class="acts">
+          <div v-if="live(item.permission)" class="acts">
             <button type="button" :disabled="answering" @click="answer(item.permission, 'deny')">Deny</button>
             <button type="button" class="allow" :disabled="answering" @click="answer(item.permission, 'allow')">Allow</button>
           </div>
-          <p v-else class="outcome">{{ OUTCOME[item.permission.outcome] }}</p>
+          <p v-else class="outcome">{{ OUTCOME[item.permission.outcome ?? 'expired'] }}</p>
         </div>
         <p v-else-if="item.kind === 'stopped'" class="stopped">{{ item.text }}</p>
+        <p v-else-if="item.kind === 'notice'" class="stopped notice" role="status">{{ item.text }}</p>
         <p v-else-if="item.kind === 'error'" class="error" role="alert">{{ item.text }}</p>
       </template>
     </div>

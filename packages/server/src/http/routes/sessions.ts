@@ -17,8 +17,8 @@ export const sessionRoutes: RouteGroup = {
   create({ services: { sessions } }) {
     return new Hono()
       .post('/', async (c) => {
-        const { folder, message } = await parseBody(c, CreateSessionRequest);
-        return c.json(await sessions.create(folder, message), 201);
+        const { folder, message, trust } = await parseBody(c, CreateSessionRequest);
+        return c.json(await sessions.create(folder, message, { trust: trust === true }), 201);
       })
       .get('/', async (c) => c.json((await sessions.list()) satisfies SessionList))
       .get('/:id', async (c) => c.json((await sessions.get(sessionParam(c))) satisfies SessionDetail))

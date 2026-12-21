@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createServices, roles as builtInRoles, createToolRegistry, createTurnCheckRegistry, type AgentBackend, type CodeReview, type Git, type RolePicker } from '@drums/core';
 import { createClaudeBackend } from './adapters/claude/backend.js';
@@ -98,7 +99,8 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     sessionGraceMs: config.sessionGraceMs,
     // One-off sessions belong to no workspace, so they live beside the workspaces, not among them.
     sessionStore: createFsSessionStore(join(config.home, 'sessions')),
-    folders: createFsFolders(),
+    // Sessions work inside the user's home, in folders they trusted once; the configured repos are trusted already.
+    folders: createFsFolders({ home: homedir(), trustFile: join(config.home, 'trusted-folders.json'), trusted: config.projects }),
     maxParallel: config.orchestration.maxParallel,
     ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),
     ...(config.orchestration.ceilings ? { ceilings: config.orchestration.ceilings } : {}),

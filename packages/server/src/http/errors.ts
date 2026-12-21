@@ -12,7 +12,10 @@ const STATUS: ReadonlyArray<[new (message: string) => Error, ContentfulStatusCod
 /** Refusals explain themselves. Anything else is a bug: logged here, and no details leave the server. */
 export const onError: ErrorHandler = (error, c) => {
   const status = STATUS.find(([type]) => error instanceof type)?.[1];
-  if (status) return c.json({ error: error.message } satisfies ApiError, status);
+  if (status) {
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+    return c.json({ error: error.message, ...(code ? { code } : {}) } satisfies ApiError, status);
+  }
   console.error(error);
   return c.json({ error: 'Something went wrong on the server.' } satisfies ApiError, 500);
 };

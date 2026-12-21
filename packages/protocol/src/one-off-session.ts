@@ -6,16 +6,16 @@ import { TurnUsage } from './usage.js';
 export const OneOffSessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export type OneOffSessionId = z.infer<typeof OneOffSessionId>;
 
-/** `waiting-permission`: a call waits on the user. `error`: the last turn or the backend failed; the next message resumes it. */
+/** `waiting-permission`: a call waits on the user. `error`: the last turn or the backend failed, or its folder is gone; the next message tries again. */
 export const OneOffSessionStatus = z.enum(['idle', 'working', 'waiting-permission', 'error']);
 export type OneOffSessionStatus = z.infer<typeof OneOffSessionStatus>;
 
 /**
  * @entity one-off-session
- * @holds One plain Claude Code session outside any workspace: id, folder, backend session id, title, status (idle, working, waiting for permission), open (shown as a tab) or closed, cost (usage and dollars), created and last-active times, and its append-only log of events (user messages, assistant text, tool calls and results, permission requests).
+ * @holds One plain Claude Code session outside any workspace: id, folder, backend session id, title, status (idle, working, waiting for permission, error), open (shown as a tab) or closed, cost (usage and dollars), created and last-active times, and its append-only log of events (user messages, assistant text, tool calls and results, permission requests).
  * @invariant It has no workspace, no role, no tasks and no artifacts.
- * @invariant The folder is fixed at creation and exists.
- * @invariant The backend session id is set after the first turn and never changes.
+ * @invariant The folder is fixed at creation, and was inside the user's home and trusted then.
+ * @invariant The backend session id is set after the first turn, and changes only when the old one can't be resumed: then the log says a fresh one started.
  * @invariant The log is append-only and cost only grows.
  * @invariant No budget ever blocks it.
  */
@@ -29,7 +29,7 @@ export const OneOffSession = z.object({
   status: OneOffSessionStatus,
   /** Shown as a tab. A closed session is kept, so it can be reopened. */
   open: z.boolean(),
-  /** Summed from each turn's usage. A resumed session's first turn may report none, so this is a lower bound. */
+  /** Summed from each turn's usage. A lower bound: a resumed session's first turn may report none, and a turn cut off by closing the tab reports none. */
   cost: UsageTotals,
   createdAt: z.iso.datetime(),
   lastActiveAt: z.iso.datetime(),
@@ -58,6 +58,8 @@ export const SessionLogEntryBody = z.discriminatedUnion('kind', [
   }),
   /** The backend session died or could not start. */
   z.object({ kind: z.literal('error'), message: z.string() }),
+  /** Something the user should know that is no failure, such as a fresh backend session in place of one that couldn't be resumed. */
+  z.object({ kind: z.literal('notice'), text: z.string() }),
 ]);
 export type SessionLogEntryBody = z.infer<typeof SessionLogEntryBody>;
 
@@ -67,10 +69,14 @@ export type SessionLogDraft = SessionLogEntryBody & { at: string };
 
 // API
 
-/** `message`: the first thing to say, sent right away. Without it the session waits for one. */
+/**
+ * `message`: the first thing to say, sent right away. Without it the session waits for one.
+ * `trust`: the user confirmed the folder, so it is remembered as trusted. An untrusted folder is refused with 409 and code `untrusted-folder`.
+ */
 export const CreateSessionRequest = z.object({
   folder: z.string().trim().min(1).max(4096),
   message: z.string().trim().min(1).max(100_000).optional(),
+  trust: z.literal(true).optional(),
 });
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { ApiError } from '../../api/client';
 import { useHubTabs } from '../../stores/hub-tabs';
 import { useUi } from '../../stores/ui';
 
@@ -11,24 +12,32 @@ const folder = ref(hub.lastFolder ?? '');
 const message = ref('');
 const starting = ref(false);
 const error = ref<string>();
+/** The folder the server asked the user to trust first: its `.claude` settings and hooks will apply. */
+const confirming = ref<string>();
 const input = ref<HTMLInputElement>();
 const picks = computed(() => hub.folders.slice(0, 8));
 
 onMounted(() => input.value?.select());
 
-const start = async () => {
+const start = async (trust = false) => {
   if (!folder.value.trim() || starting.value) return;
   starting.value = true;
   error.value = undefined;
   try {
-    await hub.openNew(folder.value.trim(), message.value.trim() || undefined);
+    await hub.openNew(folder.value.trim(), message.value.trim() || undefined, trust);
     emit('close');
   } catch (cause) {
-    // A folder that doesn't exist is the usual refusal: say it here, next to the field.
-    error.value = cause instanceof Error ? cause.message : String(cause);
+    // The first time in a folder, the server asks for trust once; it remembers the answer.
+    if (cause instanceof ApiError && cause.code === 'untrusted-folder') confirming.value = folder.value.trim();
+    // A folder that doesn't exist, or lies outside home, is the usual refusal: say it here, next to the field.
+    else error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
     starting.value = false;
   }
+};
+const trustAndStart = () => {
+  confirming.value = undefined;
+  void start(true).catch(ui.report);
 };
 const startFromKeys = (event: KeyboardEvent) => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -40,7 +49,18 @@ const startFromKeys = (event: KeyboardEvent) => {
 
 <template>
   <div class="scrim" @click.self="emit('close')">
-    <form class="modal" aria-label="New session" @submit.prevent="start" @keydown.esc.prevent="emit('close')">
+    <form v-if="confirming" class="modal" aria-label="Trust this folder" @submit.prevent="trustAndStart" @keydown.esc.prevent="confirming = undefined">
+      <h3>Trust this folder?</h3>
+      <p class="trust">
+        <code>{{ confirming }}</code>
+        Its <code>.claude</code> settings and hooks will apply, including any rules that let Claude act without asking. drums remembers your answer for this folder.
+      </p>
+      <div class="acts">
+        <button type="button" @click="confirming = undefined">Back</button>
+        <button class="primary" type="submit">Trust and start</button>
+      </div>
+    </form>
+    <form v-else class="modal" aria-label="New session" @submit.prevent="start()" @keydown.esc.prevent="emit('close')">
       <h3>New session</h3>
       <label for="session-folder">Folder</label>
       <input id="session-folder" ref="input" v-model="folder" class="field" placeholder="/Users/you/code/project" spellcheck="false" autocomplete="off" required />
@@ -95,6 +115,18 @@ const startFromKeys = (event: KeyboardEvent) => {
 .pick.on {
   background: var(--accent-soft);
   color: var(--ink);
+}
+.trust {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.trust > code:first-child {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  word-break: break-all;
 }
 .optional {
   color: var(--muted);

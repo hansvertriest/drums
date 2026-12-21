@@ -67,6 +67,7 @@ export function createHarness() {
   /** Wall-clock moments, such as a usage limit's reset: `wallClock.advanceTo(date)` lets them come. */
   const wallClock = createFakeTimers();
   const sessionStore = createMemorySessionStore();
+  const folders = createMemoryFolders();
   const services = createServices({
     store,
     backend,
@@ -91,9 +92,9 @@ export function createHarness() {
     firstRole: 'scoper',
     sessionGraceMs: 60_000,
     sessionStore,
-    folders: createMemoryFolders(),
+    folders,
   });
-  return { store, sessionStore, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
+  return { store, sessionStore, folders, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
 }
 
 /** Lets the agent service's event loop catch up with what a test emitted. */

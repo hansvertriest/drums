@@ -24,7 +24,7 @@ export {
   type EventBus,
   type Unsubscribe,
 } from './events/event-bus.js';
-export { ConflictError, InvalidError, NotFoundError } from './errors.js';
+export { ConflictError, InvalidError, NotFoundError, UntrustedFolderError } from './errors.js';
 export type { PostService } from './posts/post-service.js';
 export type { Feed, FeedEntry } from './posts/feed.js';
 export type { ArtifactService, UpdateResult, VersionContent } from './artifacts/artifact-service.js';
@@ -42,5 +42,5 @@ export type { TrackingService } from './tracking/index.js';
 export { createBuiltInStrategyRegistry, createStrategyService, type StrategyService } from './strategies/index.js';
 export { workspaceStatus } from './workspaces/status.js';
 export { createServices, type ServiceDeps, type Services } from './services.js';
-export { createOneOffSessions, titleFrom, UNTITLED_SESSION, type OneOffSessions, type OneOffSessionsDeps } from './sessions/one-off-sessions.js';
+export { createOneOffSessions, IDLE_RELEASE_MS, RESUME_LOST, titleFrom, UNTITLED_SESSION, type OneOffSessions, type OneOffSessionsDeps } from './sessions/one-off-sessions.js';
 export { createReviewShelf, type ReviewShelfDeps, type ReviewShelfService } from './review/review-shelf.js';

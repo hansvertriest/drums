@@ -107,6 +107,18 @@ describe('a session tab', () => {
     expect(lastBody('/api/sessions/s1/permissions/p9')).toEqual({ decision: 'allow' });
   });
 
+  it('offers no Allow or Deny for a request the session no longer waits on, and shows notices', async () => {
+    current = session({ status: 'error' });
+    entries = [
+      { seq: 1, at, kind: 'permission-requested', id: 'p9', tool: 'Bash', title: 'Run rm?', detail: 'rm -rf dist' },
+      { seq: 2, at, kind: 'notice', text: 'Started a fresh one.' },
+    ];
+    const wrapper = await view();
+    expect(wrapper.find('.permission .acts').exists()).toBe(false);
+    expect(wrapper.get('.permission').text()).toContain('No longer waiting');
+    expect(wrapper.get('.notice').text()).toBe('Started a fresh one.');
+  });
+
   it('follows live entries from the hub stream', async () => {
     entries = [];
     const wrapper = await view();
