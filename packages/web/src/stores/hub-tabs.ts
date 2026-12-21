@@ -55,7 +55,7 @@ export function mergeLog(a: readonly SessionLogEntry[], b: readonly SessionLogEn
  * @mechanic hub-tabs
  * @responsibility Own the browser's tab model: Mission Control pinned first, one tab per open one-off session, and which tab and route is active.
  * @hides The hash scheme (`#/` Mission Control, `#/w/<workspace>` and `#/w/<workspace>/a/<artifact>` the workspace view inside tab 1, `#/s/<session>` a session tab), that the tab set is restored from the server's open sessions rather than stored in the browser, the ordering, and the last folder used (the folder of the newest session) as the new tab's preselection.
- * @interface `tabs`, `active`, `recent`, `lastFolder`, `folders`; `openNew(folder)`, `switchTo(tab)`, `close(id)`, `reopen(id)`, `rename(id, title)`, `openWorkspace(id, artifact?)`, and a session's `log`, `send`, `interrupt`, `answer`.
+ * @interface `tabs`, `active`, `recent`, `lastFolder`, `folders`; `openNew(folder)`, `switchTo(tab)`, `replaceRoute(hash)`, `close(id)`, `reopen(id)`, `rename(id, title)`, `openWorkspace(id, artifact?)`, and a session's `log`, `send`, `interrupt`, `answer`.
  * @dependsOn hub-tab, one-off-sessions
  * @rejected Tabs kept in localStorage: they differ per device and drift from the server's sessions, which already know which are open.
  * @rejected Workspaces as tabs as well: two ways to reach a workspace, for little gain (rule r6).
@@ -163,6 +163,12 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     unsubscribe = undefined;
   };
 
+  /** Rewrites tab 1's address in place, with no history entry and no `hashchange`; tab 1 comes back to it after a session tab. */
+  const replaceRoute = (to: string) => {
+    history.replaceState(history.state, '', to);
+    follow();
+  };
+
   const switchTo = (tab: HubTab | 'mission-control') => go(tab === 'mission-control' ? missionRoute.value : tab.route);
   const openWorkspace = (id: string, artifact?: string) => go(workspaceHash(id, artifact));
 
@@ -207,6 +213,7 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     onEvent,
     loadLog,
     switchTo,
+    replaceRoute,
     openWorkspace,
     openNew,
     close,

@@ -20,7 +20,6 @@ import { useEscStack } from './composables/useEscStack';
 import { useHistoryBack } from './composables/useHistoryBack';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
 import { useMarkSeenOnOpen } from './composables/useMarkSeenOnOpen';
-import { useArtifacts } from './stores/artifacts';
 import { parseHash, useHubTabs } from './stores/hub-tabs';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
 import { useSheet } from './stores/sheet';
@@ -34,7 +33,6 @@ const ui = useUi();
 const rolePrompts = useRolePrompts();
 const strategies = useStrategies();
 const sheet = useSheet();
-const artifacts = useArtifacts();
 const hubTabs = useHubTabs();
 useKeyboardViewport();
 useEscStack();
@@ -60,13 +58,7 @@ const onHash = () => {
   ui.page = settings ? 'settings' : route.kind === 'mission-control' && route.workspace ? 'workspace' : 'mission';
   if (settings) ui.settingsSection = section;
   if (route.kind !== 'mission-control' || !route.workspace) return;
-  const { workspace, artifact } = route;
-  const opening = workspace === workspaces.currentId ? Promise.resolve() : workspaces.open(workspace);
-  void opening
-    .then(() => {
-      if (artifact && artifacts.shown.some((a) => a.id === artifact)) artifacts.open(artifact);
-    })
-    .catch(ui.report);
+  void workspaces.openLink(route.workspace, route.artifact).catch(ui.report);
 };
 
 /** A phone drops the connection of an app in the background: coming back is not an outage. */

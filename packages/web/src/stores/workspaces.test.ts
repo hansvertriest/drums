@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAgents } from './agents';
 import { useArtifacts } from './artifacts';
+import { useHubTabs } from './hub-tabs';
 import { useThreads } from './threads';
 import { useWorkspaces } from './workspaces';
 
@@ -167,7 +168,25 @@ describe('the workspaces store', () => {
     window.location.hash = '#/w/w1/a/a1';
     await useWorkspaces().boot();
     expect(useArtifacts().currentId).toBe('a1');
-    expect(window.location.hash).toBe('#/w/w1/a/a1');
+    // The `/a/` part is one-shot: gone from the hash, so a reload or a return from a session tab doesn't reopen it.
+    expect(window.location.hash).toBe('#/w/w1');
+  });
+
+  it('drops /a/ from the hash before it opens the artifact, so closing it sticks after a session tab', async () => {
+    const a1 = { id: 'a1', title: 'a1', kind: 'html', renderer: 'html', createdAt: at, versions: [{ version: 1, by: 'ag', note: '', at }] };
+    answer = async () => json({ ...state(), artifacts: [a1] });
+    const tabs = useHubTabs();
+    const store = useWorkspaces();
+    window.location.hash = '#/w/w1/a/a1';
+    await store.openLink('w1', 'a1');
+    expect(useArtifacts().currentId).toBe('a1');
+    expect(window.location.hash).toBe('#/w/w1');
+    expect(tabs.tabs[0]!.route).toBe('#/w/w1');
+    useArtifacts().close();
+    // Back to tab 1 from a session tab: the route it returns to names no artifact.
+    tabs.switchTo('mission-control');
+    expect(window.location.hash).toBe('#/w/w1');
+    expect(useArtifacts().currentId).toBeUndefined();
   });
 
   it('opens nothing by itself, and leaves the open artifact alone when an agent the user is not watching posts', async () => {

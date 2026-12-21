@@ -10,7 +10,7 @@ import { useArtifacts } from './artifacts';
 import { recallTabs, rememberTabs } from './last-tabs';
 import { useNews } from './news';
 import { useHubStream } from './hub-stream';
-import { parseHash, workspaceHash } from './hub-tabs';
+import { parseHash, useHubTabs, workspaceHash } from './hub-tabs';
 import { useUi } from './ui';
 
 /** A busy workspace changes many times a second; the strip needs no more than this. */
@@ -183,6 +183,18 @@ export const useWorkspaces = defineStore('workspaces', () => {
     artifacts.replace(await api.setArtifactArchived(currentId.value, id, archived));
   };
 
+  /**
+   * Follows a link to a workspace, and to an artifact in it (`#/w/<ws>/a/<artifact>`). The `/a/` part is a one-shot
+   * instruction: the hash drops it first, so closing the artifact, coming back from a session tab or reloading
+   * doesn't open it again. Dropped before the artifact opens, so the history step that opening pushes sits on
+   * `#/w/<ws>` and Back closes the artifact without a `hashchange`.
+   */
+  const openLink = async (id: WorkspaceId, artifact?: ArtifactId) => {
+    if (artifact) useHubTabs().replaceRoute(workspaceHash(id));
+    if (id !== currentId.value) await open(id);
+    if (artifact && artifacts.shown.some((a) => a.id === artifact)) artifacts.open(artifact);
+  };
+
   /** Makes the workspace and opens it; answers with its id. */
   const create = async (request: CreateWorkspaceRequest): Promise<WorkspaceId> => {
     const state = await api.createWorkspace(request);
@@ -205,14 +217,12 @@ export const useWorkspaces = defineStore('workspaces', () => {
       const route = parseHash(window.location.hash);
       const wanted = route.kind === 'mission-control' ? route.workspace : undefined;
       const first = workspaces.value.find((workspace) => workspace.id === wanted);
-      if (first) await open(first.id);
       // A deep link to an artifact (`#/w/<ws>/a/<artifact>`) opens it too, as following the link inside the app does.
-      const artifact = route.kind === 'mission-control' ? route.artifact : undefined;
-      if (first && artifact && artifacts.shown.some((a) => a.id === artifact)) artifacts.open(artifact);
+      if (first) await openLink(first.id, route.kind === 'mission-control' ? route.artifact : undefined);
     } finally {
       ui.booting = false;
     }
   };
 
-  return { workspaces, currentId, current, refreshList, follow, open, create, addAgent, begin, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
+  return { workspaces, currentId, current, refreshList, follow, open, openLink, create, addAgent, begin, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
 });
