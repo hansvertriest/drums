@@ -3,7 +3,7 @@
  * @responsibility Decide which artifact versions across all workspaces are waiting for the user's eyes, and record when the user has seen one.
  * @hides A core query service. Hides the one definition of 'waiting': the artifact's latest version, in a workspace and artifact that are not archived, by an agent, that the user has not seen (its seen mark is lower) and has not answered (no feedback from the user on that version or later). Also hides walking all workspaces and the ordering, newest first.
  * @interface Service: `list()` gives entries (workspace id and name, artifact id and title, version, author, note, posted time); `markSeen(workspace, artifact, version)` raises the seen mark and emits `artifact.seen`.
- * @dependsOn artifact-versions, artifact-seen, posts-feed, workspace, event-bus
+ * @dependsOn artifact-versions, artifact-seen, posts-feed, workspace, event-bus, registry
  * @rejected Each view working out 'unseen' itself (the blue dots in one place, the shelf in another): two definitions that drift. Also rejected: a browser-only shelf over local seen marks, which shows a different shelf on the phone than on the desktop.
  * @invariant A seen mark only goes up, and never past the artifact's latest version.
  */
