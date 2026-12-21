@@ -3,3 +3,4 @@ dist
 .drums
 .dyffle
 tsconfig.tsbuildinfo
+check-output
