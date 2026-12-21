@@ -47,6 +47,7 @@ function shell() {
   const workspaces = useWorkspaces();
   workspaces.workspaces = [summary];
   workspaces.currentId = 'w1';
+  useUi().page = 'workspace';
   useOrchestration().load('w1', { mode: 'orchestrated' });
   useAgents().load(agentList);
   useTasks().load(taskList);

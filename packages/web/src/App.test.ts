@@ -34,6 +34,7 @@ function withWorkspace() {
   const workspaces = useWorkspaces();
   workspaces.workspaces = [summary];
   workspaces.currentId = 'w1';
+  useUi().page = 'workspace';
   useAgents().load([{ id: 'ag', role: 'scoper', name: 'Scoper', status: 'input' }]);
   return store;
 }
@@ -61,11 +62,11 @@ describe('App without a workspace', () => {
     expect(dialog.text()).not.toMatch(/role|scoper/i);
   });
 
-  it('says so on the stage, offers New workspace, and has no chat', async () => {
+  it('shows Mission Control, says so there, offers New workspace, and has no chat', async () => {
     const app = shell();
-    expect(app.get('main').text()).toContain('No workspace yet');
+    expect(app.get('main.mission-control').text()).toContain('No workspace yet');
     expect(app.find('section[aria-label="Chat"]').exists()).toBe(false);
-    await app.get('main button').trigger('click');
+    await app.get('main .empty button').trigger('click');
     expect(app.find('form[aria-label="New workspace"]').exists()).toBe(true);
   });
 });

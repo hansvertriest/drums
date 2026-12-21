@@ -13,11 +13,13 @@ import TalkingPill from './components/chat/TalkingPill.vue';
 import StatusRail from './components/timeline/StatusRail.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
+import MissionControl from './components/hub/MissionControl.vue';
 import SessionView from './components/hub/SessionView.vue';
 import TabBar from './components/hub/TabBar.vue';
 import { useEscStack } from './composables/useEscStack';
 import { useHistoryBack } from './composables/useHistoryBack';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
+import { useMarkSeenOnOpen } from './composables/useMarkSeenOnOpen';
 import { useArtifacts } from './stores/artifacts';
 import { parseHash, useHubTabs } from './stores/hub-tabs';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
@@ -37,9 +39,10 @@ const hubTabs = useHubTabs();
 useKeyboardViewport();
 useEscStack();
 useHistoryBack();
+useMarkSeenOnOpen();
 
 /**
- * Tab 1 follows the hash: `#/settings/roles` or a workspace's `#/w/<id>` (with `/a/<artifact>`). A session tab's
+ * Tab 1 follows the hash: `#/` Mission Control, `#/settings/roles` or a workspace's `#/w/<id>` (with `/a/<artifact>`). A session tab's
  * `#/s/<id>` leaves it as it was, underneath; `hub-tabs` follows that one.
  */
 const onHash = () => {
@@ -54,7 +57,7 @@ const onHash = () => {
     window.location.hash = ui.settingsSection === 'roles' ? SETTINGS_HASH : '#/settings/strategies';
     return;
   }
-  ui.page = settings ? 'settings' : 'workspace';
+  ui.page = settings ? 'settings' : route.kind === 'mission-control' && route.workspace ? 'workspace' : 'mission';
   if (settings) ui.settingsSection = section;
   if (route.kind !== 'mission-control' || !route.workspace) return;
   const { workspace, artifact } = route;
@@ -99,6 +102,7 @@ onBeforeUnmount(() => {
     <div v-show="!hubTabs.activeSession" class="mission">
       <WorkspaceStrip />
       <SettingsPage v-if="ui.page === 'settings'" />
+      <MissionControl v-else-if="ui.page === 'mission'" />
       <template v-else>
         <AppHeader />
         <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen, 'map-on-top': sheet.top?.kind === 'map' }">

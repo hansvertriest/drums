@@ -39,6 +39,7 @@ function app(repos = [repo('shop')]) {
   const workspaces = useWorkspaces();
   workspaces.workspaces = [summary];
   workspaces.currentId = 'w1';
+  useUi().page = 'workspace';
   useAgents().load([{ id: 'ag', role: 'coder', name: 'Coder', status: 'input' }]);
   useMap().repos = repos;
   useMap().branch = 'drums/paging';

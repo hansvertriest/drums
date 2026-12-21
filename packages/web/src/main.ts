@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 import App from './App.vue';
 import { useHubTabs } from './stores/hub-tabs';
+import { useReviewShelf } from './stores/review-shelf';
 import { useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
 import './styles/base.css';
@@ -16,6 +17,7 @@ function boot(): void {
   app.mount('#app');
   void useWorkspaces().boot().catch(useUi().report);
   useHubTabs().start();
+  useReviewShelf().start();
 }
 
 boot();

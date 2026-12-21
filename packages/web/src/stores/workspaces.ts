@@ -94,6 +94,8 @@ export const useWorkspaces = defineStore('workspaces', () => {
     currentId.value = id;
     news.update(workspaces.value, id);
     ui.detailsOpen = false;
+    // Opened from Mission Control (a launch, a pick): the workspace takes tab 1; its hash follows below.
+    if (ui.page === 'mission') ui.page = 'workspace';
     for (const module of live) module.reset?.();
     // The settings page keeps its own address; a workspace opening behind it doesn't take that over.
     // So does a session tab on top; and a hash that names this workspace already, with its artifact, stays as it is.
@@ -169,7 +171,7 @@ export const useWorkspaces = defineStore('workspaces', () => {
     return state.workspace.id;
   };
 
-  /** On page load and on trying again: back to the workspace in the URL, or else the newest. */
+  /** On page load and on trying again: back to the workspace in the URL; without one, Mission Control stays. */
   const boot = async () => {
     ui.booting = !current.value;
     try {
@@ -182,7 +184,7 @@ export const useWorkspaces = defineStore('workspaces', () => {
       ui.offline = false;
       const route = parseHash(window.location.hash);
       const wanted = route.kind === 'mission-control' ? route.workspace : undefined;
-      const first = workspaces.value.find((workspace) => workspace.id === wanted) ?? workspaces.value.filter((workspace) => !workspace.archived).at(-1);
+      const first = workspaces.value.find((workspace) => workspace.id === wanted);
       if (first) await open(first.id);
     } finally {
       ui.booting = false;

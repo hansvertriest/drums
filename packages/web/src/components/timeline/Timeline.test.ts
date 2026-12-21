@@ -42,6 +42,7 @@ function orchestrated(extra: { tasks?: Task[]; agents?: Agent[] } = {}) {
   const workspaces = useWorkspaces();
   workspaces.workspaces = [{ id: 'w1', goal: 'Checkout', status: 'running' }];
   workspaces.currentId = 'w1';
+  useUi().page = 'workspace';
   useOrchestration().load('w1', { mode: 'orchestrated' });
   useAgents().load(extra.agents ?? agents);
   useTasks().load(extra.tasks ?? tasks);

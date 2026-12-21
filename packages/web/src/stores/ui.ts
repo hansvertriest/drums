@@ -6,6 +6,8 @@ export const SETTINGS_HASH = '#/settings/roles';
 export const isSettingsHash = (hash: string) => hash.startsWith('#/settings');
 export const STRATEGIES_HASH = '#/settings/strategies';
 /** Which section of Settings a hash opens. */
+/** Which page tab 1 shows for a hash: Settings, a workspace (`#/w/…`), or else Mission Control. */
+export const pageOf = (hash: string): 'mission' | 'workspace' | 'settings' => (isSettingsHash(hash) ? 'settings' : /^#\/w\/[^/]/.test(hash) ? 'workspace' : 'mission');
 export const settingsSectionOf = (hash: string): 'roles' | 'strategies' => (hash.startsWith(STRATEGIES_HASH) ? 'strategies' : 'roles');
 
 export const useUi = defineStore('ui', () => {
@@ -30,7 +32,7 @@ export const useUi = defineStore('ui', () => {
   /** The server doesn't answer: an installed app has no address bar to reload from. */
   const offline = ref(false);
   /** Which page is on screen; follows the URL's hash. */
-  const page = ref<'workspace' | 'settings'>(isSettingsHash(window.location.hash) ? 'settings' : 'workspace');
+  const page = ref<'mission' | 'workspace' | 'settings'>(pageOf(window.location.hash));
   const settingsSection = ref(settingsSectionOf(window.location.hash));
   /** Workspaces whose pinned Orchestrator node shows its artifact cards; it starts as one line. */
   const pinOpen = ref<Record<string, boolean>>({});

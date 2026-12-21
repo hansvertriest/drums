@@ -4,13 +4,19 @@ import type { ArtifactCard } from '../../orchestration/timeline';
 import { useAgents } from '../../stores/agents';
 import { useAnswers } from '../../stores/answers';
 import { useArtifacts } from '../../stores/artifacts';
+import { useReviewShelf } from '../../stores/review-shelf';
 import { useSheet } from '../../stores/sheet';
+import { useWorkspaces } from '../../stores/workspaces';
 
 const props = defineProps<{ card: ArtifactCard }>();
 const agents = useAgents();
 const answers = useAnswers();
 const artifacts = useArtifacts();
 const sheet = useSheet();
+const shelf = useReviewShelf();
+const workspaces = useWorkspaces();
+/** Rule r3: blue while its latest version waits on the review shelf, as the shelf and Mission Control say. */
+const waiting = computed(() => workspaces.currentId !== undefined && shelf.entryFor(workspaces.currentId, props.card.artifact.id) !== undefined);
 
 const pending = computed(() => answers.pendingFor(props.card.artifact.id).length);
 const isMap = computed(() => props.card.artifact.renderer === 'branch-map');
@@ -31,7 +37,7 @@ const byline = computed(() => {
     :aria-current="on"
     @click="sheet.openArtifact(card.artifact.id)"
   >
-    <b>{{ isMap ? '⎇ ' : '' }}{{ card.artifact.title }}</b>
+    <b><i v-if="waiting" class="waiting" title="Waiting for your review" />{{ isMap ? '⎇ ' : '' }}{{ card.artifact.title }}</b>
     <small>{{ byline }}<span v-if="pending" class="pending" :title="`${pending} answers not sent yet`">{{ pending }}</span></small>
   </button>
 </template>
@@ -60,6 +66,15 @@ b {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.waiting {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 5px 1px 0;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
 }
 small {
   display: flex;

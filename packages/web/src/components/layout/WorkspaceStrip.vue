@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { WorkspaceSummary } from '@drums/protocol';
 import { computed, ref } from 'vue';
+import { workspaceHash } from '../../stores/hub-tabs';
 import { useNews } from '../../stores/news';
+import { useReviewShelf } from '../../stores/review-shelf';
 import { SETTINGS_HASH, isSettingsHash, useUi } from '../../stores/ui';
 import { useWorkspaces } from '../../stores/workspaces';
 import { workspaceName } from '../../composables/useWorkspaceSummary';
@@ -11,6 +13,7 @@ import AppLogo from './AppLogo.vue';
 const workspaces = useWorkspaces();
 const ui = useUi();
 const news = useNews();
+const shelf = useReviewShelf();
 const showArchived = ref(false);
 const active = computed(() => workspaces.workspaces.filter((workspace) => !workspace.archived));
 const archived = computed(() => workspaces.workspaces.filter((workspace) => workspace.archived));
@@ -24,9 +27,14 @@ const initials = (workspace: WorkspaceSummary) =>
 
 const open = (id: string) => {
   ui.drawerOpen = false;
-  // From the settings page, the address change takes it back, and opens the workspace (see App.vue).
-  if (isSettingsHash(window.location.hash)) window.location.hash = `#/w/${id}`;
+  // From Settings or Mission Control, the address change takes it there, and opens the workspace (see App.vue).
+  if (ui.page !== 'workspace' || isSettingsHash(window.location.hash)) window.location.hash = workspaceHash(id);
   else void workspaces.open(id).catch(ui.report);
+};
+
+const openMission = () => {
+  ui.drawerOpen = false;
+  window.location.hash = '#/';
 };
 
 const openSettings = () => {
@@ -39,13 +47,16 @@ const openSettings = () => {
   <div v-if="ui.drawerOpen" class="scrim" @click="ui.drawerOpen = false" />
   <aside class="strip" :class="{ open: ui.drawerOpen }" aria-label="Workspaces">
     <div class="brand"><AppLogo />drums</div>
+    <button class="mission" type="button" :class="{ on: ui.page === 'mission' }" :aria-current="ui.page === 'mission' ? 'page' : undefined" @click="openMission">
+      <span class="plus" aria-hidden="true">◎<b v-if="shelf.entries.length > 0" class="news" title="Waiting for review" /></span>Mission Control
+    </button>
     <div class="list">
       <button
         v-for="workspace in showArchived ? [...active, ...archived] : active"
         :key="workspace.id"
         type="button"
         class="item"
-        :class="{ on: workspace.id === workspaces.currentId, archived: workspace.archived }"
+        :class="{ on: ui.page === 'workspace' && workspace.id === workspaces.currentId, archived: workspace.archived }"
         @click="open(workspace.id)"
       >
         <span class="icon">{{ initials(workspace) }}<StatusDot class="corner" :status="workspace.status" /><b v-if="workspace.id !== workspaces.currentId && news.hasNews(workspace)" class="news" title="New since you looked" /></span>
@@ -238,7 +249,8 @@ const openSettings = () => {
   color: var(--muted);
 }
 .new,
-.settings {
+.settings,
+.mission {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -255,10 +267,13 @@ const openSettings = () => {
 }
 .new:hover,
 .settings:hover,
-.settings.on {
+.settings.on,
+.mission:hover,
+.mission.on {
   background: var(--surface-2);
 }
 .plus {
+  position: relative;
   flex: none;
   width: 36px;
   height: 36px;
@@ -281,7 +296,8 @@ const openSettings = () => {
   .toggle {
     width: 100%;
   }
-  .settings {
+  .settings,
+  .mission {
     width: auto;
   }
   .new {

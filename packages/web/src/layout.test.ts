@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
 import { useAgents } from './stores/agents';
 import { useNews } from './stores/news';
+import { useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
 
 const at = '2026-01-01T10:00:00.000Z';
@@ -64,6 +65,7 @@ const withWorkspace = () => {
   const workspaces = useWorkspaces();
   workspaces.workspaces = [summary];
   workspaces.currentId = 'w1';
+  useUi().page = 'workspace';
   useAgents().load([{ id: 'ag', role: 'scoper', name: 'Scoper', status: 'idle' }]);
   return shell();
 };
@@ -109,9 +111,20 @@ describe('the menu button on phones', () => {
 describe('not reaching the server', () => {
   const lost = (app: ReturnType<typeof shell>) => app.text().includes("Can't reach drums");
 
-  it('says so when the first load fails, and Try again recovers', async () => {
+  /** The next `GET /api/workspaces` answers with this; the rest as before. */
+  const listOnce = (answer: () => Promise<Response>) => {
     const fetchMock = vi.mocked(fetch);
-    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string | URL | Request, init?: RequestInit) => {
+      if (path !== '/api/workspaces') return usual(path, init);
+      fetchMock.mockImplementation(usual);
+      return answer();
+    });
+  };
+
+  it('says so when the first load fails, and Try again recovers, back to the workspace in the URL', async () => {
+    window.location.hash = '#/w/w1';
+    listOnce(() => Promise.reject(new TypeError('Failed to fetch')));
     const app = shell();
     await useWorkspaces().boot();
     await flushPromises();
@@ -123,9 +136,19 @@ describe('not reaching the server', () => {
     app.unmount();
   });
 
+  it('shows Mission Control, not the newest workspace, when the URL names none', async () => {
+    const app = shell();
+    await useWorkspaces().boot();
+    await flushPromises();
+    expect(useWorkspaces().currentId).toBeUndefined();
+    expect(app.find('main.mission-control').exists()).toBe(true);
+    expect(app.get('.workspaces').text()).toContain('Scope checkout');
+    app.unmount();
+  });
+
   it('shows lines instead of the empty page while loading', async () => {
     let answer: (response: Response) => void = () => {};
-    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    listOnce(() => new Promise((resolve) => (answer = resolve)));
     const app = shell();
     const booting = useWorkspaces().boot();
     await flushPromises();
@@ -202,5 +225,27 @@ describe('the news dot on the strip', () => {
     localStorage.setItem('drums.seen', '{nope');
     setActivePinia(createPinia());
     expect(useNews().hasNews(other)).toBe(false);
+  });
+});
+
+describe('getting to Mission Control', () => {
+  it('has an entry at the top of the strip, and from there a picked workspace goes by the address', async () => {
+    const app = withWorkspace();
+    await app.get('aside button.mission').trigger('click');
+    expect(window.location.hash).toBe('#/');
+    useUi().page = 'mission';
+    await flushPromises();
+    expect(app.get('aside button.mission').classes()).toContain('on');
+    await app.get('aside .item').trigger('click');
+    expect(window.location.hash).toBe('#/w/w1');
+    app.unmount();
+  });
+
+  it('goes home to #/ from the Mission Control tab when it is on top already', async () => {
+    const app = withWorkspace();
+    window.location.hash = '#/w/w1';
+    await app.get('.tab.mission').trigger('click');
+    expect(window.location.hash).toBe('#/');
+    app.unmount();
   });
 });

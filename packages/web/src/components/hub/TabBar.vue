@@ -12,6 +12,11 @@ const ui = useUi();
 const newOpen = ref(false);
 const recentOpen = ref(false);
 
+/** Mission Control's tab, while it is on top already, goes home to `#/`; otherwise back to where tab 1 was. */
+const toMission = () => {
+  if (hub.active === 'mission-control') window.location.hash = '#/';
+  else hub.switchTo('mission-control');
+};
 const close = (id: string) => void hub.close(id).catch(ui.report);
 const reopen = (id: string) => {
   recentOpen.value = false;
@@ -30,7 +35,7 @@ const shortFolder = (folder: string) => folder.split('/').filter(Boolean).slice(
         class="tab mission"
         :aria-selected="hub.active === 'mission-control'"
         title="Mission Control"
-        @click="hub.switchTo('mission-control')"
+        @click="toMission"
       >
         <span class="glyph" aria-hidden="true">◎</span><span class="label">Mission Control</span>
       </button>
