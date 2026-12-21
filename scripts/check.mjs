@@ -8,9 +8,10 @@
 //
 //   --base      attach to this URL; without it the script starts drums itself on a
 //               throwaway DRUMS_HOME (a temp dir, seeded with a demo workspace and a
-//               one-off session) so your real ~/.drums is never touched
+//               one-off session) so your real ~/.drums is never touched; each device
+//               gets a fresh one, so one pass never sees what another changed
 //   --no-build  when starting: skip `npm run build` (use the dist that is there)
-//   --keep      when starting: leave the server running and print its URL
+//   --keep      when starting: leave the last device's server running and print its URL
 //   --out       screenshot dir, default ./check-output/ (gitignored)
 //   --steps     optional ES module whose default export is
 //               `async (page, { path, device, shot }) => {}`; it runs after each
@@ -148,6 +149,7 @@ async function startDrums() {
       console.error('npm run build failed');
       process.exit(2);
     }
+    opt.build = false; // once: the next device's server uses the same dist
   }
   const home = mkdtempSync(join(tmpdir(), 'drums-check-'));
   seed(home);
@@ -189,17 +191,21 @@ const DEVICES = {
   phone: { ...devices['iPhone 13'], viewport: { width: 390, height: 844 }, defaultBrowserType: undefined },
 };
 
-const server = opt.base ? null : await startDrums();
-const base = opt.base ?? server.base;
-if (!paths.length) paths.push(...(server ? ROUTES : ['/']));
+if (!paths.length) paths.push(...(opt.base ? ['/'] : ROUTES));
 
 mkdirSync(opt.out, { recursive: true });
 const slug = (path) => path.replace(/^\/+/, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'root';
 const browser = await chromium.launch({ args: stepsModule?.browserArgs ?? [] });
 let problems = 0;
 
-for (const path of paths) {
-  for (const [device, options] of Object.entries(DEVICES)) {
+// Each device gets its own seeded server: what one pass does (marking a shelf entry seen,
+// say) must not change what the next one finds. Attached to --base, both share it.
+let server = null;
+for (const [device, options] of Object.entries(DEVICES)) {
+  server?.stop();
+  server = opt.base ? null : await startDrums();
+  const base = opt.base ?? server.base;
+  for (const path of paths) {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     const errors = [];
@@ -240,7 +246,7 @@ for (const path of paths) {
 
 await browser.close();
 console.log(`\n${problems ? `${problems} problem(s)` : 'no console errors or failed requests'}`);
-if (server && opt.keep) console.log(`server left running on ${base} (Ctrl-C to stop)`);
+if (server && opt.keep) console.log(`server left running on ${server.base} (Ctrl-C to stop)`);
 else {
   server?.stop();
   process.exit(problems ? 1 : 0);
