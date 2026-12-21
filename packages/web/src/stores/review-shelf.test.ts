@@ -61,6 +61,23 @@ describe('the review shelf in the browser', () => {
     expect(calls).toContain(`POST /api/workspaces/w1/artifacts/a1/seen ${JSON.stringify({ version: 2 })}`);
   });
 
+  it('keeps an entry marked seen gone when a refresh from before the mark answers late', async () => {
+    const store = useReviewShelf();
+    await store.refresh();
+    const before = [...shelf];
+    let answer: (response: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const late = store.refresh();
+    await store.markSeen('w1', 'a1', 2);
+    answer(json(before));
+    await late;
+    expect(store.entryFor('w1', 'a1')).toBeUndefined();
+    // A newer version still comes.
+    shelf = [entry('w1', 'a1', 3)];
+    await store.refresh();
+    expect(store.entryFor('w1', 'a1')?.version).toBe(3);
+  });
+
   it('drops what another device saw, but not a newer version', async () => {
     const store = useReviewShelf();
     await store.refresh();

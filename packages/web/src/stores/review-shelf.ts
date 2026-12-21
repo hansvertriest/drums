@@ -27,8 +27,15 @@ export const useReviewShelf = defineStore('review-shelf', () => {
     return byWorkspace;
   });
 
+  /**
+   * The highest version seen per artifact, as far as this page knows. A fetch that started before a mark answers
+   * with the list from before it: filtered through this, a seen entry can't come back.
+   */
+  const seenUpTo = new Map<string, VersionNumber>();
+  const unseen = (entry: ShelfEntry) => entry.version > (seenUpTo.get(key(entry.workspace, entry.artifact)) ?? 0);
+
   const refresh = async () => {
-    entries.value = await api.reviewShelf();
+    entries.value = (await api.reviewShelf()).filter(unseen);
     loaded.value = true;
   };
 
@@ -42,6 +49,8 @@ export const useReviewShelf = defineStore('review-shelf', () => {
   };
 
   const drop = (workspace: string, artifact: string, upTo: VersionNumber) => {
+    const at = key(workspace, artifact);
+    seenUpTo.set(at, Math.max(seenUpTo.get(at) ?? 0, upTo));
     entries.value = entries.value.filter((entry) => !(entry.workspace === workspace && entry.artifact === artifact && entry.version <= upTo));
   };
 
