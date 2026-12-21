@@ -137,6 +137,30 @@ describe('the workspaces store', () => {
     expect(store.workspaces.find((w) => w.id === 'w2')?.status).toBe('input');
   });
 
+  it('keeps the list live from the hub stream while no workspace is open', async () => {
+    vi.useFakeTimers();
+    const store = useWorkspaces();
+    await store.refreshList();
+    const stop = store.follow();
+    const hub = FakeEventSource.last;
+    expect(hub.url).toBe('/api/events');
+    list = [
+      { id: 'w1', goal: 'Goal', status: 'input', costUsd: 1.5 },
+      { id: 'w2', goal: 'Made elsewhere', status: 'idle' },
+    ];
+    fetchMock.mockClear();
+    hub.onmessage?.({ data: JSON.stringify({ type: 'workspaces.changed', workspace: 'w1' }) });
+    hub.onmessage?.({ data: JSON.stringify({ type: 'workspaces.changed', workspace: 'w2' }) });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fetchMock.mock.calls.filter(([path]) => path === '/api/workspaces')).toHaveLength(1);
+    expect(store.workspaces.map((w) => [w.id, w.status, w.costUsd])).toEqual([
+      ['w1', 'input', 1.5],
+      ['w2', 'idle', undefined],
+    ]);
+    stop();
+    expect(hub.closed).toBe(true);
+  });
+
   it('opens the artifact a deep link names when it boots', async () => {
     const a1 = { id: 'a1', title: 'a1', kind: 'html', renderer: 'html', createdAt: at, versions: [{ version: 1, by: 'ag', note: '', at }] };
     answer = async () => json({ ...state(), artifacts: [a1] });

@@ -269,4 +269,16 @@ describe('archiving', () => {
     expect(backend.last().resumedFrom).toBe('s-1');
     expect(backend.last().received).toEqual(['more']);
   });
+
+  it('announces a workspace created, archived and restored, so every list follows', async () => {
+    const { services, seen } = createHarness();
+    const { workspace } = await services.workspaces.create({ title: 'Named' });
+    await services.workspaces.archive(workspace.id);
+    await services.workspaces.restore(workspace.id);
+    expect(seen.filter((event) => event.type === 'workspace.changed')).toEqual([
+      { type: 'workspace.changed', workspace: workspace.id, change: 'created' },
+      { type: 'workspace.changed', workspace: workspace.id, change: 'archived' },
+      { type: 'workspace.changed', workspace: workspace.id, change: 'restored' },
+    ]);
+  });
 });

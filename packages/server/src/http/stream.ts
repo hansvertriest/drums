@@ -7,8 +7,8 @@ import { workspaceParam } from './validate.js';
 
 const HEARTBEAT_MS = 15_000;
 
-/** What changes a workspace's line in the strip: its status, and the role that posted last. */
-const SUMMARY_EVENTS: ReadonlyArray<DomainEvent['type']> = ['agent.added', 'agent.status', 'agent.closed', 'agent.reopened', 'post.created', 'permission.changed'];
+/** What changes a workspace's line in the strip: its status, the role that posted last, its cost, or that it came or went. */
+const SUMMARY_EVENTS: ReadonlyArray<DomainEvent['type']> = ['agent.added', 'agent.status', 'agent.closed', 'agent.reopened', 'agent.turn', 'post.created', 'permission.changed', 'workspace.changed'];
 
 export interface SseMessage {
   event?: string;

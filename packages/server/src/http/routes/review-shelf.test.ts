@@ -68,6 +68,8 @@ describe('hub stream', () => {
     expect(HubEvent.parse(version)).toEqual(version);
     expect(toHubEvent({ type: 'artifact.seen', workspace: 'w1', artifact: 'a1', version: 1 })).toEqual({ type: 'artifact.seen', workspace: 'w1', artifact: 'a1', version: 1 });
     expect(toHubEvent({ type: 'agent.status', workspace: 'w1', agent: 'scoper', status: 'running' })).toEqual({ type: 'workspaces.changed', workspace: 'w1' });
+    expect(toHubEvent({ type: 'agent.reopened', workspace: 'w1', agent: { id: 'scoper', role: 'scoper', name: 'Scoper', status: 'idle' } })).toEqual({ type: 'workspaces.changed', workspace: 'w1' });
+    expect(toHubEvent({ type: 'workspace.changed', workspace: 'w1', change: 'archived' })).toEqual({ type: 'workspaces.changed', workspace: 'w1' });
     expect(toHubEvent({ type: 'post.drafting', workspace: 'w1', agent: 'scoper', draftId: 'd', text: 'x' })).toBeUndefined();
   });
 });

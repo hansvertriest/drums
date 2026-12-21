@@ -16,6 +16,7 @@ function boot(): void {
   const app = createApp(App).use(createPinia());
   app.mount('#app');
   void useWorkspaces().boot().catch(useUi().report);
+  useWorkspaces().follow();
   useHubTabs().start();
   useReviewShelf().start();
 }

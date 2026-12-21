@@ -26,7 +26,9 @@ const TO_HUB: Projection = {
   'agent.added': changed,
   'agent.status': changed,
   'agent.closed': changed,
+  'agent.reopened': changed,
   'agent.turn': changed,
+  'workspace.changed': changed,
   'permission.changed': changed,
   'post.created': changed,
 };

@@ -60,6 +60,8 @@ export const agentsLive: LiveModuleFactory = () => {
       // Decisions show as posts in the thread; the log view comes with M12.
       'decision.added': () => {},
       'held.changed': (event) => agents.setHeld(event.held),
+      // Created, archived or restored: the list refreshes on the `workspaces.changed` the stream sends with it.
+      'workspace.changed': () => {},
     },
     load: (state) => agents.load(state.workspace.agents, state.held),
   };

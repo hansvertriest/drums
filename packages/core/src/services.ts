@@ -222,7 +222,7 @@ export function createServices(deps: ServiceDeps): Services {
     },
     strategyChanged: (workspace) => orchestrator.strategyChanged(workspace),
     costOf: async (workspace) => (await store.listTurns(workspace)).reduce((sum, turn) => sum + (turn.usage?.costUsd ?? 0), 0),
-    ...{ store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole },
+    ...{ store, clock, ids, events, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole },
   });
   // Its own service: it shares only the backend, the bus, the clock and the ids with the workspace services (r1).
   const oneOffSessions = createOneOffSessions({ store: deps.sessionStore, backend, events, clock, ids, folders: deps.folders });

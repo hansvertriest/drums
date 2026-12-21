@@ -162,6 +162,14 @@ export const ArtifactSeenEvent = z.object({
 });
 export type ArtifactSeenEvent = z.infer<typeof ArtifactSeenEvent>;
 
+/** A workspace was created, archived or restored: its line in the workspace list changed, or it came or went. */
+export const WorkspaceChangedEvent = z.object({
+  type: z.literal('workspace.changed'),
+  workspace: WorkspaceId,
+  change: z.enum(['created', 'archived', 'restored']),
+});
+export type WorkspaceChangedEvent = z.infer<typeof WorkspaceChangedEvent>;
+
 /** A one-off session was created. It belongs to no workspace, so it travels on the hub stream only. */
 export const SessionAddedEvent = z.object({
   type: z.literal('session.added'),
@@ -204,6 +212,7 @@ export const DomainEvent = z.discriminatedUnion('type', [
   HeldChangedEvent,
   PermissionChangedEvent,
   MapChangedEvent,
+  WorkspaceChangedEvent,
   SessionAddedEvent,
   SessionUpdatedEvent,
   SessionLogEvent,

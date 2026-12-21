@@ -9,6 +9,7 @@ import { useAgents } from './agents';
 import { useArtifacts } from './artifacts';
 import { recallTabs, rememberTabs } from './last-tabs';
 import { useNews } from './news';
+import { useHubStream } from './hub-stream';
 import { parseHash, workspaceHash } from './hub-tabs';
 import { useUi } from './ui';
 
@@ -46,6 +47,25 @@ export const useWorkspaces = defineStore('workspaces', () => {
       listTimer = undefined;
       void refreshList().catch(ui.report);
     }, LIST_REFRESH_MS);
+  };
+
+  /**
+   * Keeps the list live from the hub stream too, so Mission Control follows every workspace while none is open.
+   * Once per page; returns how to stop.
+   */
+  const hubStream = useHubStream();
+  let unfollowHub: (() => void) | undefined;
+  const follow = () => {
+    unfollowHub ??= hubStream.follow({
+      onEvent: (event) => {
+        if (event.type === 'workspaces.changed') scheduleListRefresh();
+      },
+      onConnect: scheduleListRefresh,
+    });
+    return () => {
+      unfollowHub?.();
+      unfollowHub = undefined;
+    };
   };
 
   /** The workspace whose tabs are on screen. Unset while one opens, when the tabs are cleared and then default to the first. */
@@ -194,5 +214,5 @@ export const useWorkspaces = defineStore('workspaces', () => {
     }
   };
 
-  return { workspaces, currentId, current, refreshList, open, create, addAgent, begin, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
+  return { workspaces, currentId, current, refreshList, follow, open, create, addAgent, begin, closeAgent, reopenAgent, setArchived, setArtifactArchived, boot };
 });

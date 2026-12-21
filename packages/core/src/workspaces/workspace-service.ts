@@ -3,6 +3,7 @@ import type { AgentService } from '../agents/agent-service.js';
 import type { ArtifactService } from '../artifacts/artifact-service.js';
 import { branchMapArtifactKind } from '../artifacts/branch-map.js';
 import type { CodeService } from '../code/code-service.js';
+import type { EventBus } from '../events/event-bus.js';
 import { refuseIfArchived } from '../agents/agent-records.js';
 import { InvalidError, NotFoundError } from '../errors.js';
 import type { FeedbackService } from '../feedback/feedback-service.js';
@@ -40,6 +41,8 @@ export interface WorkspaceServiceDeps {
   store: WorkspaceStore & Pick<PostStore, 'listSteps'>;
   clock: Clock;
   ids: Ids;
+  /** Announces a workspace created, archived or restored, so lists on every device follow. */
+  events: Pick<EventBus, 'emit'>;
   tasks: Pick<TaskService, 'list'>;
   agents: AgentService;
   artifacts: ArtifactService;
@@ -73,7 +76,7 @@ function refuseUnstartable(roles: RoleRegistry, picks: readonly RolePick[], hasR
 }
 
 export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceService {
-  const { store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole } = deps;
+  const { store, clock, ids, events, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole } = deps;
 
   const pick = (goal: string, hasRepos: boolean) => pickRoles({ picker: rolePicker, roles, fallback: firstRole }, { goal, hasRepos });
   /** Workspaces whose orchestrator is being started from the first message, so a second message can't start another. */
@@ -113,6 +116,8 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
     return { workspace, posts: threadPosts, steps, artifacts: artifactViews, answers, tasks: taskList, held: agents.held(id) };
   };
 
+  const created = (id: WorkspaceId) => events.emit({ type: 'workspace.changed', workspace: id, change: 'created' });
+
   return {
     async create({ goal = '', repos: requested = [], branch, title, agents: requestedAgents, mode, strategy }) {
       if (!goal && !title) throw new InvalidError('Give the workspace a name.');
@@ -138,6 +143,7 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       if (!hasRepos) {
         const { picks, titled } = await decide();
         await store.createWorkspace({ id, goal, ...titled, ...modeField, createdAt, agents: [], repos: [], permissions: [], nudges: {}, handoversInARow: 0 });
+        created(id);
         await startAll(id, picks);
         return state(id);
       }
@@ -149,6 +155,7 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       // With no agent to start yet, failed installs wait on the workspace for the first one.
       const pending = picks.length === 0 && failedInstalls.length > 0 ? { failedInstalls } : {};
       await store.createWorkspace({ id, goal, ...titled, ...modeField, ...pending, createdAt, agents: [], repos, branch: name, permissions: [], nudges: {}, handoversInARow: 0 });
+      created(id);
       await artifacts.createEmpty(id, { title: branchMapArtifactKind.name, kind: branchMapArtifactKind.id });
       await code.openAll(id);
       const [first] = await startAll(id, picks);
@@ -229,10 +236,12 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       await state(id);
       await store.updateWorkspace(id, (w) => ({ ...w, archivedAt: clock.now().toISOString() }));
       await agents.pause(id);
+      events.emit({ type: 'workspace.changed', workspace: id, change: 'archived' });
     },
     async restore(id) {
       await state(id);
       await store.updateWorkspace(id, (w) => ({ ...w, archivedAt: undefined }));
+      events.emit({ type: 'workspace.changed', workspace: id, change: 'restored' });
     },
   };
 }
