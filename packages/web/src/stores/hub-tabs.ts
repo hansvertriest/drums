@@ -70,7 +70,10 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   /** The quick picks the server offers: the configured repos. */
   const projectFolders = ref<string[]>([]);
   const hash = ref(window.location.hash);
-  /** Tab 1's own route, kept while a session tab is on top, so coming back lands where it was. */
+  /**
+   * Tab 1's own route, kept while a session tab is on top, so coming back lands where it was. It lives in memory only:
+   * a reload on a session tab starts tab 1 on `#/`, Mission Control, and the workspace it showed is not restored (r5).
+   */
   const missionRoute = ref(isMissionHash(hash.value) ? hash.value || '#/' : '#/');
   /** Tab 1's last route outside Settings: where leaving Settings goes back to, Mission Control or a workspace. */
   const pageRoute = ref(parseHash(hash.value).kind === 'mission-control' ? hash.value || '#/' : '#/');
@@ -113,7 +116,8 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     const now = route.value;
     if (now.kind !== 'session' || !loaded.value) return;
     const session = sessions.value.find((s) => s.id === now.session);
-    if (!session) go(missionRoute.value);
+    // Replaced, not pushed: Back would land on the unknown tab and bounce forward again.
+    if (!session) window.location.replace(missionRoute.value);
     else if (!session.open) void reopen(session.id).catch(ui.report);
   };
 
@@ -133,7 +137,12 @@ export const useHubTabs = defineStore('hub-tabs', () => {
 
   const reload = async () => {
     const [list, picks] = await Promise.all([api.sessions(), api.folders().catch(() => [])]);
-    sessions.value = list;
+    // A `session.updated` that came while the list was on its way may be newer than what the list says.
+    const known = new Map(sessions.value.map((s) => [s.id, s]));
+    sessions.value = list.map((listed) => {
+      const live = known.get(listed.id);
+      return live && live.lastActiveAt > listed.lastActiveAt ? live : listed;
+    });
     projectFolders.value = picks;
     loaded.value = true;
     // Logs shown before a reconnect may have missed entries.
