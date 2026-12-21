@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted } from 'vue';
 import { DISCARD, useRolePrompts } from '../../stores/role-prompts';
 import { useStrategies } from '../../stores/strategies';
 import { SETTINGS_HASH, STRATEGIES_HASH, useUi } from '../../stores/ui';
-import { useWorkspaces } from '../../stores/workspaces';
+import { useHubTabs } from '../../stores/hub-tabs';
 import RoleEditor from './RoleEditor.vue';
 import NewRoleForm from './NewRoleForm.vue';
 import RoleList from './RoleList.vue';
@@ -14,7 +14,7 @@ import StrategyList from './StrategyList.vue';
 const prompts = useRolePrompts();
 const strategies = useStrategies();
 const ui = useUi();
-const workspaces = useWorkspaces();
+const hubTabs = useHubTabs();
 
 /** Unsaved edits are lost on switching roles, so ask first. Leaving the page asks in App.vue. */
 const pick = (id: RoleId) => {
@@ -29,8 +29,9 @@ const pickStrategy = (id: string) => {
 const newStrategy = () => {
   if (!strategies.dirty || window.confirm(DISCARD)) strategies.startNew();
 };
+/** Back where Settings was opened from: Mission Control or a workspace. */
 const back = () => {
-  window.location.hash = workspaces.currentId ? `#/w/${workspaces.currentId}` : '#/';
+  window.location.hash = hubTabs.pageRoute;
 };
 const onUnload = (event: BeforeUnloadEvent) => {
   if (prompts.dirty || strategies.dirty) event.preventDefault();

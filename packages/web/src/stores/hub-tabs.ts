@@ -72,6 +72,8 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   const hash = ref(window.location.hash);
   /** Tab 1's own route, kept while a session tab is on top, so coming back lands where it was. */
   const missionRoute = ref(isMissionHash(hash.value) ? hash.value || '#/' : '#/');
+  /** Tab 1's last route outside Settings: where leaving Settings goes back to, Mission Control or a workspace. */
+  const pageRoute = ref(parseHash(hash.value).kind === 'mission-control' ? hash.value || '#/' : '#/');
   const loaded = ref(false);
 
   const route = computed(() => parseHash(hash.value));
@@ -107,6 +109,7 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   const follow = () => {
     hash.value = window.location.hash;
     if (isMissionHash(hash.value)) missionRoute.value = hash.value || '#/';
+    if (parseHash(hash.value).kind === 'mission-control') pageRoute.value = hash.value || '#/';
     const now = route.value;
     if (now.kind !== 'session' || !loaded.value) return;
     const session = sessions.value.find((s) => s.id === now.session);
@@ -203,6 +206,7 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     logs,
     tabs,
     route,
+    pageRoute,
     active,
     activeSession,
     recent,
