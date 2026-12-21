@@ -23,6 +23,10 @@ import {
   VersionResponse,
   Workspace,
   WorkspaceList,
+  FolderList,
+  OneOffSession,
+  SessionDetail,
+  SessionList,
   WorkspaceMetrics,
   WorkspaceState,
   type Answer,
@@ -37,6 +41,7 @@ import {
   type ImageType,
   type PermissionDecision,
   type Focus,
+  type UpdateSessionRequest,
   type VersionNumber,
 } from '@drums/protocol';
 
@@ -67,6 +72,7 @@ const withBody = (method: string, body: unknown): RequestInit => ({
 const workspacePath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
 const rolePath = (role: string) => `/api/roles/${encodeURIComponent(role)}`;
 const strategyPath = (id: string) => `/api/strategies/${encodeURIComponent(id)}`;
+const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
 /** The typed client for the HTTP API. Everything it returns went through the protocol's schemas. */
 export const api = {
@@ -128,6 +134,17 @@ export const api = {
   deleteStrategy: (id: string) => request<void>(strategyPath(id), undefined, { method: 'DELETE' }),
   resetStrategy: (id: string) => request(`${strategyPath(id)}/reset`, Strategy, { method: 'POST' }),
   strategyVersion: (id: string, version: number) => request(`${strategyPath(id)}/versions/${version}`, StrategyVersion),
+  /** One-off sessions: plain Claude Code sessions that belong to no workspace. */
+  sessions: () => request('/api/sessions', SessionList),
+  session: (id: string) => request(sessionPath(id), SessionDetail),
+  createSession: (folder: string, message?: string) => request('/api/sessions', OneOffSession, withBody('POST', { folder, ...(message ? { message } : {}) })),
+  updateSession: (id: string, change: UpdateSessionRequest) => request(sessionPath(id), OneOffSession, withBody('PATCH', change)),
+  sendToSession: (id: string, text: string) => request(`${sessionPath(id)}/messages`, OneOffSession, withBody('POST', { text })),
+  interruptSession: (id: string) => request<void>(`${sessionPath(id)}/interrupt`, undefined, { method: 'POST' }),
+  answerSessionPermission: (id: string, requestId: string, decision: PermissionDecision) =>
+    request<void>(`${sessionPath(id)}/permissions/${encodeURIComponent(requestId)}`, undefined, withBody('POST', { decision })),
+  /** Quick picks for a new session's folder. */
+  folders: () => request('/api/folders', FolderList),
   speech: () => request('/api/speech', SpeechStatus),
   /** The recording goes as it is, with its own type; Whisper answers with the text. */
   transcribe: (audio: Blob) => request('/api/speech/transcribe', TranscriptionResponse, { method: 'POST', headers: { 'content-type': audio.type }, body: audio }),

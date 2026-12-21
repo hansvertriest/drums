@@ -2,6 +2,7 @@ import { tokensCss } from '@drums/artifact-kit';
 import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 import App from './App.vue';
+import { useHubTabs } from './stores/hub-tabs';
 import { useUi } from './stores/ui';
 import { useWorkspaces } from './stores/workspaces';
 import './styles/base.css';
@@ -14,6 +15,7 @@ function boot(): void {
   const app = createApp(App).use(createPinia());
   app.mount('#app');
   void useWorkspaces().boot().catch(useUi().report);
+  useHubTabs().start();
 }
 
 boot();

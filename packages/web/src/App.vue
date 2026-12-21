@@ -13,9 +13,13 @@ import TalkingPill from './components/chat/TalkingPill.vue';
 import StatusRail from './components/timeline/StatusRail.vue';
 import Timeline from './components/timeline/Timeline.vue';
 import SettingsPage from './components/settings/SettingsPage.vue';
+import SessionView from './components/hub/SessionView.vue';
+import TabBar from './components/hub/TabBar.vue';
 import { useEscStack } from './composables/useEscStack';
 import { useHistoryBack } from './composables/useHistoryBack';
 import { useKeyboardViewport } from './composables/useKeyboardViewport';
+import { useArtifacts } from './stores/artifacts';
+import { parseHash, useHubTabs } from './stores/hub-tabs';
 import { DISCARD, useRolePrompts } from './stores/role-prompts';
 import { useSheet } from './stores/sheet';
 import { useSpeech } from './stores/speech';
@@ -28,12 +32,19 @@ const ui = useUi();
 const rolePrompts = useRolePrompts();
 const strategies = useStrategies();
 const sheet = useSheet();
+const artifacts = useArtifacts();
+const hubTabs = useHubTabs();
 useKeyboardViewport();
 useEscStack();
 useHistoryBack();
 
-/** The page follows the hash: `#/settings/roles` or a workspace's `#/w/<id>`. */
+/**
+ * Tab 1 follows the hash: `#/settings/roles` or a workspace's `#/w/<id>` (with `/a/<artifact>`). A session tab's
+ * `#/s/<id>` leaves it as it was, underneath; `hub-tabs` follows that one.
+ */
 const onHash = () => {
+  const route = parseHash(window.location.hash);
+  if (route.kind === 'session') return;
   const settings = isSettingsHash(window.location.hash);
   const section = settingsSectionOf(window.location.hash);
   // Leaving a section with unsaved edits, to another section or out of Settings, asks first.
@@ -45,8 +56,14 @@ const onHash = () => {
   }
   ui.page = settings ? 'settings' : 'workspace';
   if (settings) ui.settingsSection = section;
-  const id = /^#\/w\/(.+)$/.exec(window.location.hash)?.[1];
-  if (!settings && id && id !== workspaces.currentId) void workspaces.open(id).catch(ui.report);
+  if (route.kind !== 'mission-control' || !route.workspace) return;
+  const { workspace, artifact } = route;
+  const opening = workspace === workspaces.currentId ? Promise.resolve() : workspaces.open(workspace);
+  void opening
+    .then(() => {
+      if (artifact && artifacts.shown.some((a) => a.id === artifact)) artifacts.open(artifact);
+    })
+    .catch(ui.report);
 };
 
 /** A phone drops the connection of an app in the background: coming back is not an outage. */
@@ -76,27 +93,32 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app" :style="ui.keyboardHeight === undefined ? undefined : { height: `${ui.keyboardHeight}px` }">
-    <WorkspaceStrip />
-    <SettingsPage v-if="ui.page === 'settings'" />
-    <template v-else>
-      <AppHeader />
-      <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen, 'map-on-top': sheet.top?.kind === 'map' }">
-        <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
-        <main v-else-if="!workspaces.current" class="centre">
-          <EmptyState logo title="No workspace yet" text="Open one with a name, and tell the agents what to do.">
-            <button type="button" class="action-button primary" @click="ui.newWorkspaceOpen = true">New workspace</button>
-          </EmptyState>
-        </main>
-        <template v-else>
-          <main class="centre">
-            <!-- ⤢: the rail stands in; the timeline stays mounted so it keeps its scroll and open node. -->
-            <StatusRail v-if="sheet.expanded && sheet.isOpen" />
-            <Timeline v-show="!(sheet.expanded && sheet.isOpen)" />
+    <TabBar />
+    <SessionView v-if="hubTabs.activeSession" :key="hubTabs.activeSession.id" :session="hubTabs.activeSession" />
+    <!-- Tab 1, today's app. Kept mounted under a session tab, so it keeps its scroll, open node and unsaved edits. -->
+    <div v-show="!hubTabs.activeSession" class="mission">
+      <WorkspaceStrip />
+      <SettingsPage v-if="ui.page === 'settings'" />
+      <template v-else>
+        <AppHeader />
+        <div class="body" :class="{ 'with-view': sheet.isOpen && !ui.booting && workspaces.current, expanded: sheet.expanded && sheet.isOpen, 'map-on-top': sheet.top?.kind === 'map' }">
+          <main v-if="ui.booting" class="centre" aria-busy="true"><div class="skeleton"><i /><i /><i /></div></main>
+          <main v-else-if="!workspaces.current" class="centre">
+            <EmptyState logo title="No workspace yet" text="Open one with a name, and tell the agents what to do.">
+              <button type="button" class="action-button primary" @click="ui.newWorkspaceOpen = true">New workspace</button>
+            </EmptyState>
           </main>
-          <SideSheet />
-        </template>
-      </div>
-    </template>
+          <template v-else>
+            <main class="centre">
+              <!-- ⤢: the rail stands in; the timeline stays mounted so it keeps its scroll and open node. -->
+              <StatusRail v-if="sheet.expanded && sheet.isOpen" />
+              <Timeline v-show="!(sheet.expanded && sheet.isOpen)" />
+            </main>
+            <SideSheet />
+          </template>
+        </div>
+      </template>
+    </div>
     <WorkspaceDetails v-if="ui.detailsOpen && workspaces.current" />
     <SendBreakdown v-if="ui.sendOpen && workspaces.current" />
     <NewWorkspace v-if="ui.newWorkspaceOpen" />
@@ -117,6 +139,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* Below the tab bar: the strip lies over it as it lay over the whole page. */
+.mission {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .body {
   flex: 1;

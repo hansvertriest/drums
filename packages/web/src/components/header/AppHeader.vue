@@ -197,7 +197,8 @@ span.wide {
     gap: 6px;
     height: 50px;
     margin-left: 0;
-    padding: env(safe-area-inset-top, 0px) calc(8px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
+    /* The tab bar above takes the notch. */
+    padding: 0 calc(8px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
   }
   .pills {
     gap: 4px;

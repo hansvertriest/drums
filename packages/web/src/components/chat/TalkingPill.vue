@@ -37,7 +37,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 .talking-pill {
   position: fixed;
   z-index: 80;
-  top: calc(env(safe-area-inset-top, 0px) + 68px);
+  /* Below the tab bar and the header. */
+  top: calc(env(safe-area-inset-top, 0px) + 108px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;

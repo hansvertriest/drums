@@ -9,7 +9,8 @@ import { useAgents } from './agents';
 import { useArtifacts } from './artifacts';
 import { recallTabs, rememberTabs } from './last-tabs';
 import { useNews } from './news';
-import { isSettingsHash, useUi } from './ui';
+import { parseHash, workspaceHash } from './hub-tabs';
+import { useUi } from './ui';
 
 /** A busy workspace changes many times a second; the strip needs no more than this. */
 const LIST_REFRESH_MS = 250;
@@ -95,7 +96,9 @@ export const useWorkspaces = defineStore('workspaces', () => {
     ui.detailsOpen = false;
     for (const module of live) module.reset?.();
     // The settings page keeps its own address; a workspace opening behind it doesn't take that over.
-    if (!isSettingsHash(window.location.hash)) window.location.hash = `#/w/${id}`;
+    // So does a session tab on top; and a hash that names this workspace already, with its artifact, stays as it is.
+    const route = parseHash(window.location.hash);
+    if (route.kind === 'mission-control' && route.workspace !== id) window.location.hash = workspaceHash(id);
     unsubscribe = subscribe(id, {
       onEvent(event) {
         for (const missed of inFlight) missed.push(event);
@@ -175,7 +178,8 @@ export const useWorkspaces = defineStore('workspaces', () => {
         return;
       }
       ui.offline = false;
-      const wanted = /^#\/w\/(.+)$/.exec(window.location.hash)?.[1];
+      const route = parseHash(window.location.hash);
+      const wanted = route.kind === 'mission-control' ? route.workspace : undefined;
       const first = workspaces.value.find((workspace) => workspace.id === wanted) ?? workspaces.value.filter((workspace) => !workspace.archived).at(-1);
       if (first) await open(first.id);
     } finally {
