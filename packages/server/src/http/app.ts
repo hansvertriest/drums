@@ -20,6 +20,7 @@ import { projectRoutes } from './routes/projects.js';
 import { retrospectiveRoutes } from './routes/retrospective.js';
 import { roleRoutes } from './routes/roles.js';
 import { sessionRoutes } from './routes/sessions.js';
+import { folderRoutes } from './routes/folders.js';
 import { speechRoutes } from './routes/speech.js';
 import { strategyRoutes } from './routes/strategies.js';
 import { switchRoutes, toldRoutes } from './routes/told.js';
@@ -52,6 +53,7 @@ const routeGroups: readonly RouteGroup[] = [
   retrospectiveRoutes,
   speechRoutes,
   sessionRoutes,
+  folderRoutes,
   hubStreamRoutes,
 ];
 

@@ -9,6 +9,7 @@ import { createFsFolders } from '../../adapters/system/folders.js';
 import { onError } from '../errors.js';
 import { toHubEvent } from '../hub-stream.js';
 import type { HttpDeps } from '../route-group.js';
+import { folderRoutes } from './folders.js';
 import { sessionRoutes } from './sessions.js';
 
 /** A backend the test drives: it records what each session got and lets the test emit its events. */
@@ -141,5 +142,13 @@ describe('one-off session routes', () => {
 
     expect((await second.json('POST', `/${session.id}/messages`, { text: 'Go on' })).status).toBe(200);
     expect(second.backendSessions[0]).toMatchObject({ resumedFrom: 'b1', received: ['Go on'] });
+  });
+});
+
+describe('GET /api/folders', () => {
+  it('offers the configured repos as quick picks, and nothing without any', async () => {
+    const withRepos = folderRoutes.create({ projectFolders: ['/code/drums', '/code/site'] } as unknown as HttpDeps);
+    expect(await (await withRepos.request('/')).json()).toEqual(['/code/drums', '/code/site']);
+    expect(await (await folderRoutes.create({} as HttpDeps).request('/')).json()).toEqual([]);
   });
 });

@@ -108,7 +108,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   await services.orchestrator.recover();
   await services.sessions.recover();
 
-  const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, ...speechDeps(config.speech) }, { webRoot, host, allowedHosts: config.allowedHosts });
+  const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, projectFolders: config.projects, ...speechDeps(config.speech) }, { webRoot, host, allowedHosts: config.allowedHosts });
   const listening = await listen(app, port, host);
   origin = `http://${host}:${listening.port}`;
   return {

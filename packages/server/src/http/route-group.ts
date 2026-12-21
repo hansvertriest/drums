@@ -21,6 +21,8 @@ export interface HttpDeps {
   speech?: Speech;
   /** Reading replies aloud, when a TTS server is configured. */
   synthesis?: Synthesis;
+  /** The configured repos' folders: quick picks for a one-off session. */
+  projectFolders?: readonly string[];
 }
 
 export interface RouteGroup {

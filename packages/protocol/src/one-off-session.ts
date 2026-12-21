@@ -90,3 +90,7 @@ export const UpdateSessionRequest = z
   .object({ title: z.string().trim().min(1).max(200).optional(), open: z.boolean().optional() })
   .refine((body) => body.title !== undefined || body.open !== undefined, 'Nothing to change.');
 export type UpdateSessionRequest = z.infer<typeof UpdateSessionRequest>;
+
+/** `GET /api/folders`: absolute folders a new session may start in, offered as quick picks. Today the repos in `config.json`. */
+export const FolderList = z.array(z.string().min(1));
+export type FolderList = z.infer<typeof FolderList>;
