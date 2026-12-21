@@ -1,13 +1,17 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { parseHash } from './hub-tabs';
 
 /** The hash of the settings page for role prompts. Anything else is the workspace view. */
 export const SETTINGS_HASH = '#/settings/roles';
 export const isSettingsHash = (hash: string) => hash.startsWith('#/settings');
 export const STRATEGIES_HASH = '#/settings/strategies';
+/** Which page tab 1 shows for a hash: Settings, a workspace (`#/w/…`), or else Mission Control. Read the way `parseHash` reads it. */
+export const pageOf = (hash: string): 'mission' | 'workspace' | 'settings' => {
+  const route = parseHash(hash);
+  return route.kind === 'settings' ? 'settings' : route.kind === 'mission-control' && route.workspace ? 'workspace' : 'mission';
+};
 /** Which section of Settings a hash opens. */
-/** Which page tab 1 shows for a hash: Settings, a workspace (`#/w/…`), or else Mission Control. */
-export const pageOf = (hash: string): 'mission' | 'workspace' | 'settings' => (isSettingsHash(hash) ? 'settings' : /^#\/w\/[^/]/.test(hash) ? 'workspace' : 'mission');
 export const settingsSectionOf = (hash: string): 'roles' | 'strategies' => (hash.startsWith(STRATEGIES_HASH) ? 'strategies' : 'roles');
 
 export const useUi = defineStore('ui', () => {

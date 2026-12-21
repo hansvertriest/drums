@@ -217,6 +217,12 @@ export const useWorkspaces = defineStore('workspaces', () => {
       const route = parseHash(window.location.hash);
       const wanted = route.kind === 'mission-control' ? route.workspace : undefined;
       const first = workspaces.value.find((workspace) => workspace.id === wanted);
+      // A link to a workspace that is gone (an old bookmark, an archived-and-deleted one): Mission Control, not an empty page.
+      if (wanted && !first) {
+        ui.page = 'mission';
+        window.location.replace('#/');
+        return;
+      }
       // A deep link to an artifact (`#/w/<ws>/a/<artifact>`) opens it too, as following the link inside the app does.
       if (first) await openLink(first.id, route.kind === 'mission-control' ? route.artifact : undefined);
     } finally {

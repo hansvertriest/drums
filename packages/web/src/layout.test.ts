@@ -146,6 +146,19 @@ describe('not reaching the server', () => {
     app.unmount();
   });
 
+  it('goes to Mission Control for a link to a workspace that does not exist', async () => {
+    window.location.hash = '#/w/gone';
+    useUi().page = 'workspace';
+    const app = shell();
+    await useWorkspaces().boot();
+    await flushPromises();
+    expect(window.location.hash).toBe('#/');
+    expect(useWorkspaces().currentId).toBeUndefined();
+    expect(app.find('main.mission-control').exists()).toBe(true);
+    expect(app.text()).not.toContain('No workspace yet');
+    app.unmount();
+  });
+
   it('shows lines instead of the empty page while loading', async () => {
     let answer: (response: Response) => void = () => {};
     listOnce(() => new Promise((resolve) => (answer = resolve)));
