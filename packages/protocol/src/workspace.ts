@@ -100,5 +100,9 @@ export const WorkspaceSummary = z.object({
   archived: z.boolean().optional(),
   /** An orchestrated job that was finished. */
   finished: z.boolean().optional(),
+  /** How many things wait on the user: agents asking, or pending permission requests, whichever is more. Absent at 0. */
+  needsYou: z.number().int().positive().optional(),
+  /** What its turns cost so far, in dollars. An estimate, not a bill. */
+  costUsd: z.number().nonnegative().optional(),
 });
 export type WorkspaceSummary = z.infer<typeof WorkspaceSummary>;

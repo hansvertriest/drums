@@ -59,6 +59,8 @@ export interface WorkspaceServiceDeps {
   };
   /** The workspace switched strategy. Supplied lazily: the orchestrator is built after this service. */
   strategyChanged(workspace: WorkspaceId): Promise<void>;
+  /** What a workspace's turns cost so far, in dollars, for its summary. Left out of the summary without it. */
+  costOf?(workspace: WorkspaceId): Promise<number>;
 }
 
 /** Roles named by the caller rather than the picker: refused outright, because there is no model answer to fall back from. */
@@ -198,10 +200,14 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
       const workspaces = await store.listWorkspaces();
       return Promise.all(
         workspaces.map(async (workspace) => {
-          const { id, goal, title, agents: members, repos, archivedAt, finishedAt } = workspace;
+          const { id, goal, title, agents: members, repos, archivedAt, finishedAt, permissions } = workspace;
           const last = (await posts.list(id)).filter(isAuthored).at(-1);
           const lastRole = members.find((agent) => agent.id === last?.agent)?.role;
           const counts = repos.length > 0 ? await code.changes(workspace) : undefined;
+          const costUsd = await deps.costOf?.(id);
+          // Agents waiting on an answer, and permission rows no agent's question already stands for.
+          const asking = members.filter((agent) => agent.status === 'input').length;
+          const needsYou = Math.max(asking, permissions.filter((request) => request.status === 'pending').length);
           return {
             id,
             goal,
@@ -212,6 +218,8 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
             ...(counts ? { additions: counts.additions, deletions: counts.deletions } : {}),
             ...(archivedAt ? { archived: true } : {}),
             ...(finishedAt ? { finished: true } : {}),
+            ...(needsYou > 0 ? { needsYou } : {}),
+            ...(costUsd !== undefined ? { costUsd } : {}),
           };
         }),
       );

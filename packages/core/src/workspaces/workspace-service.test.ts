@@ -42,6 +42,17 @@ describe('WorkspaceService', () => {
     expect(await services.workspaces.list()).toMatchObject([{ title: 'Checkout scope' }, { goal: 'Other' }]);
   });
 
+  it('lists what each workspace cost so far and how many things wait on you', async () => {
+    const { services, store } = createHarness();
+    const { workspace } = await services.workspaces.create({ goal: 'Goal' });
+    const usage = (costUsd: number) => ({ costUsd, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, durationMs: 1, numTurns: 1 });
+    const turn = { agent: 'a', role: 'scoper', startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z', outcome: 'success' as const };
+    await store.appendTurn(workspace.id, { ...turn, usage: usage(0.25) });
+    await store.appendTurn(workspace.id, { ...turn, usage: usage(0.5) });
+    await store.updateWorkspace(workspace.id, (w) => ({ ...w, agents: w.agents.map((a) => ({ ...a, status: 'input' as const })) }));
+    expect((await services.workspaces.list())[0]).toMatchObject({ costUsd: 0.75, needsYou: 1 });
+  });
+
   it('lists workspaces with their status and the role that posted last', async () => {
     const { services, backend } = createHarness();
     const { workspace } = await services.workspaces.create({ goal: 'Goal' });

@@ -7,6 +7,7 @@ import {
   MapState,
   PromptAnatomy,
   ProjectList,
+  ReviewShelf,
   RoleOptions,
   RolePrompt,
   RolePromptList,
@@ -143,6 +144,10 @@ export const api = {
   interruptSession: (id: string) => request<void>(`${sessionPath(id)}/interrupt`, undefined, { method: 'POST' }),
   answerSessionPermission: (id: string, requestId: string, decision: PermissionDecision) =>
     request<void>(`${sessionPath(id)}/permissions/${encodeURIComponent(requestId)}`, undefined, withBody('POST', { decision })),
+  /** What waits for the user's eyes across all workspaces, newest first. */
+  reviewShelf: () => request('/api/review-shelf', ReviewShelf),
+  markSeen: (ws: string, artifact: string, version: VersionNumber) =>
+    request<void>(`${workspacePath(ws)}/artifacts/${encodeURIComponent(artifact)}/seen`, undefined, withBody('POST', { version })),
   /** Quick picks for a new session's folder. */
   folders: () => request('/api/folders', FolderList),
   speech: () => request('/api/speech', SpeechStatus),
