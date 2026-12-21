@@ -15,9 +15,10 @@ export interface MetricsInput {
   now: Date;
 }
 
-const emptyUsage = (): UsageTotals => ({ costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 });
+export const emptyUsage = (): UsageTotals => ({ costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 });
 
-function addUsage(totals: UsageTotals, turn: TurnRecord): UsageTotals {
+/** One more turn in the totals, with what it cost if known. One-off sessions sum their cost with this too. */
+export function addUsage(totals: UsageTotals, turn: Pick<TurnRecord, 'usage'>): UsageTotals {
   const usage = turn.usage;
   return {
     costUsd: totals.costUsd + (usage?.costUsd ?? 0),

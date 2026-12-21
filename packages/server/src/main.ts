@@ -1,9 +1,11 @@
+import { join } from 'node:path';
 import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createServices, roles as builtInRoles, createToolRegistry, createTurnCheckRegistry, type AgentBackend, type CodeReview, type Git, type RolePicker } from '@drums/core';
 import { createClaudeBackend } from './adapters/claude/backend.js';
 import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
 import { createFsCustomRoles, loadCustomRoles, loadRoleOverrides } from './adapters/fs-roles/custom-roles.js';
 import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
+import { createFsSessionStore } from './adapters/fs-store/sessions.js';
 import { createFsStore } from './adapters/fs-store/store.js';
 import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
 import { createLockfileDependencies } from './adapters/dependencies/lockfile.js';
@@ -11,6 +13,7 @@ import { createExecaGit } from './adapters/git/git.js';
 import { createSystemClock } from './adapters/system/clock.js';
 import { createConfigProjects } from './adapters/system/config-projects.js';
 import { createFsDesignFiles } from './adapters/system/design-files.js';
+import { createFsFolders } from './adapters/system/folders.js';
 import { createUuidIds } from './adapters/system/ids.js';
 import { createSystemTimers } from './adapters/system/timers.js';
 import { createTts } from './adapters/tts/tts.js';
@@ -93,6 +96,9 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     viewerUrl: (workspace, repo) => `${origin}/map/${mapToken}/${workspace}/${repo}/`,
     firstRole: FIRST_ROLE,
     sessionGraceMs: config.sessionGraceMs,
+    // One-off sessions belong to no workspace, so they live beside the workspaces, not among them.
+    sessionStore: createFsSessionStore(join(config.home, 'sessions')),
+    folders: createFsFolders(),
     maxParallel: config.orchestration.maxParallel,
     ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),
     ...(config.orchestration.ceilings ? { ceilings: config.orchestration.ceilings } : {}),
@@ -100,6 +106,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
   await services.agents.recover();
   await services.feedback.recover();
   await services.orchestrator.recover();
+  await services.sessions.recover();
 
   const app = createApp({ clock, ids, mapToken, host, allowedHosts: config.allowedHosts, events, roles, tools, artifactKinds, services, ...speechDeps(config.speech) }, { webRoot, host, allowedHosts: config.allowedHosts });
   const listening = await listen(app, port, host);

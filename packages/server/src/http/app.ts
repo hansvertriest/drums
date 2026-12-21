@@ -19,10 +19,12 @@ import { permissionRoutes } from './routes/permissions.js';
 import { projectRoutes } from './routes/projects.js';
 import { retrospectiveRoutes } from './routes/retrospective.js';
 import { roleRoutes } from './routes/roles.js';
+import { sessionRoutes } from './routes/sessions.js';
 import { speechRoutes } from './routes/speech.js';
 import { strategyRoutes } from './routes/strategies.js';
 import { switchRoutes, toldRoutes } from './routes/told.js';
 import { workspaceRoutes } from './routes/workspaces.js';
+import { hubStreamRoutes } from './hub-stream.js';
 import { streamRoutes } from './stream.js';
 
 /** Add a route group: one new file in `routes/`, one line here. */
@@ -49,6 +51,8 @@ const routeGroups: readonly RouteGroup[] = [
   strategyRoutes,
   retrospectiveRoutes,
   speechRoutes,
+  sessionRoutes,
+  hubStreamRoutes,
 ];
 
 export interface AppOptions {

@@ -17,7 +17,10 @@ import type { CodeReview } from './ports/code-review.js';
 import type { Dependencies } from './ports/dependencies.js';
 import type { DesignFiles } from './ports/design-files.js';
 import type { Git } from './ports/git.js';
+import type { Folders } from './ports/folders.js';
 import type { Ids } from './ports/ids.js';
+import type { OneOffSessionStore } from './ports/one-off-session-store.js';
+import { createOneOffSessions, type OneOffSessions } from './sessions/one-off-sessions.js';
 import type { Projects } from './ports/projects.js';
 import type { RolePicker } from './ports/role-picker.js';
 import type { RolePrompts } from './ports/role-prompts.js';
@@ -82,6 +85,10 @@ export interface ServiceDeps {
   maxRetries?: number;
   /** The model calls a task's turn may make at each size. S 20, M 40, L 70 if not given. */
   ceilings?: Ceilings;
+  /** Where one-off sessions and their logs are kept: apart from the workspaces. */
+  sessionStore: OneOffSessionStore;
+  /** Checks a one-off session's folder. */
+  folders: Folders;
   /** How long a workspace's code sessions outlast the last reason to keep them, so a reload doesn't churn them. */
   sessionGraceMs: number;
 }
@@ -111,6 +118,8 @@ export interface Services {
   strategies: StrategyService;
   /** Changes proposed from retrospectives, applied only from the user's sent answers. */
   proposals: ProposalService;
+  /** Plain Claude Code sessions that belong to no workspace. */
+  sessions: OneOffSessions;
   /** Ends what keeps running in the background. */
   close(): Promise<void>;
 }
@@ -211,6 +220,8 @@ export function createServices(deps: ServiceDeps): Services {
     strategyChanged: (workspace) => orchestrator.strategyChanged(workspace),
     ...{ store, clock, ids, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole },
   });
+  // Its own service: it shares only the backend, the bus, the clock and the ids with the workspace services (r1).
+  const oneOffSessions = createOneOffSessions({ store: deps.sessionStore, backend, events, clock, ids, folders: deps.folders });
   return {
     posts,
     artifacts,
@@ -228,8 +239,10 @@ export function createServices(deps: ServiceDeps): Services {
     strategies,
     proposals,
     orchestrator,
+    sessions: oneOffSessions,
     async close() {
       orchestrator.close();
+      oneOffSessions.closeAll();
       agents.closeAll();
       tracking.close();
       await sessions.close();

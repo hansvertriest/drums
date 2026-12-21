@@ -12,6 +12,7 @@ import { createFakeCode } from './fake-code.js';
 import { createFakeTimers } from './fake-timers.js';
 import { createMemoryRolePrompts } from './memory-role-prompts.js';
 import { createMemoryStore } from './memory-store.js';
+import { createMemoryFolders, createMemorySessionStore } from './memory-sessions.js';
 import { createMemoryCustomRoles } from './memory-custom-roles.js';
 import { createMemoryStrategies } from './memory-strategies.js';
 
@@ -65,6 +66,7 @@ export function createHarness() {
   const customRoles = createMemoryCustomRoles();
   /** Wall-clock moments, such as a usage limit's reset: `wallClock.advanceTo(date)` lets them come. */
   const wallClock = createFakeTimers();
+  const sessionStore = createMemorySessionStore();
   const services = createServices({
     store,
     backend,
@@ -88,8 +90,10 @@ export function createHarness() {
     viewerUrl: (workspace, repo) => `http://drums/map/${workspace}/${repo}/`,
     firstRole: 'scoper',
     sessionGraceMs: 60_000,
+    sessionStore,
+    folders: createMemoryFolders(),
   });
-  return { store, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
+  return { store, sessionStore, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
 }
 
 /** Lets the agent service's event loop catch up with what a test emitted. */

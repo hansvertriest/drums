@@ -8,6 +8,7 @@ import { Decision } from './decision.js';
 import { HeldMessage } from './held.js';
 import { Task } from './task.js';
 import { TurnRecord } from './usage.js';
+import { OneOffSession, OneOffSessionId, SessionLogEntry } from './one-off-session.js';
 
 export const AgentAddedEvent = z.object({
   type: z.literal('agent.added'),
@@ -151,6 +152,28 @@ export const MapChangedEvent = z.object({
 });
 export type MapChangedEvent = z.infer<typeof MapChangedEvent>;
 
+/** A one-off session was created. It belongs to no workspace, so it travels on the hub stream only. */
+export const SessionAddedEvent = z.object({
+  type: z.literal('session.added'),
+  session: OneOffSession,
+});
+export type SessionAddedEvent = z.infer<typeof SessionAddedEvent>;
+
+/** A one-off session's status, cost, last-active time, title or open flag changed. Carries the whole session. */
+export const SessionUpdatedEvent = z.object({
+  type: z.literal('session.updated'),
+  session: OneOffSession,
+});
+export type SessionUpdatedEvent = z.infer<typeof SessionUpdatedEvent>;
+
+/** One entry appended to a one-off session's log. */
+export const SessionLogEvent = z.object({
+  type: z.literal('session.event'),
+  session: OneOffSessionId,
+  entry: SessionLogEntry,
+});
+export type SessionLogEvent = z.infer<typeof SessionLogEvent>;
+
 /** Everything `core` announces. Add a member here to add an event. */
 export const DomainEvent = z.discriminatedUnion('type', [
   AgentAddedEvent,
@@ -170,6 +193,9 @@ export const DomainEvent = z.discriminatedUnion('type', [
   HeldChangedEvent,
   PermissionChangedEvent,
   MapChangedEvent,
+  SessionAddedEvent,
+  SessionUpdatedEvent,
+  SessionLogEvent,
 ]);
 export type DomainEvent = z.infer<typeof DomainEvent>;
 
@@ -179,3 +205,13 @@ export type DomainEvent = z.infer<typeof DomainEvent>;
  * extra connection, and other workspaces' content stays off this stream.
  */
 export const WORKSPACES_CHANGED = 'workspaces.changed';
+
+/** The events of one workspace, which its own stream carries: every domain event that names a workspace. */
+export type WorkspaceDomainEvent = Extract<DomainEvent, { workspace: string }>;
+
+/**
+ * What `GET /api/events`, the hub stream that belongs to no workspace, carries. Add a member here, and its
+ * projection in the server's hub stream, to put more on it (such as artifact summaries or workspace status).
+ */
+export const HubEvent = z.discriminatedUnion('type', [SessionAddedEvent, SessionUpdatedEvent, SessionLogEvent]);
+export type HubEvent = z.infer<typeof HubEvent>;
