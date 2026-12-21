@@ -2,7 +2,7 @@
  * @mechanic agent-backend
  * @responsibility Run an agent's session on a backend: start it, send messages, interrupt a turn, and stream its session events.
  * @hides The backend SDK (the Claude Agent SDK query, with partial messages on) and how its stream maps to session events.
- * @interface `start` or `resume` a session; it streams `AgentEvent`s, among them generic `tool-input-delta`s, and takes `send`, `interrupt` and `respondPermission`.
+ * @interface `start` or `resume` a session; it streams `AgentEvent`s, among them generic `tool-input-delta`s, and takes `send`, `interrupt` and `respondPermission`. New: a plain session option, where the backend uses Claude Code's own system prompt, built-in tools and the folder's settings, with no bound drums tools.
  * @rejected A backend-specific 'post-delta' session event: ties the port to drums' post tool, which is reply-streaming's knowledge.
  */
 import type { PermissionDecision, ToolId, TurnUsage } from '@drums/protocol';
@@ -73,6 +73,13 @@ export interface AgentSessionOptions {
    * or undefined if it may (spec §4.1). Absent: nothing beyond the usual permissions.
    */
   editsBlocked?: () => Promise<string | undefined>;
+  /**
+   * A plain Claude Code session, as if run in `cwd` (a one-off session): Claude Code's own system prompt and
+   * built-in tools, the user's and the folder's settings and CLAUDE.md, and the default permission mode, where
+   * every call that needs approval comes as `permission.requested`. `prompt`, `tools`, `access`, `writesDesigns`
+   * and `editsBlocked` don't apply: no drums tools are bound.
+   */
+  plain?: boolean;
 }
 
 export interface AgentSession {

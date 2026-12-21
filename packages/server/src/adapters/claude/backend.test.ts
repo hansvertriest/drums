@@ -44,6 +44,23 @@ const start = (messages: unknown[]) => {
 };
 
 describe('permissions', () => {
+  it('runs a plain session like Claude Code in the folder: its own prompt, tools and settings, asking for every edit', async () => {
+    const { backend, calls } = start([]);
+    await backend.start({ cwd: '/w', prompt: '', tools: [], access: 'shell-and-files', plain: true });
+    const { options } = calls[0]!;
+    expect(options.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code' });
+    expect(options.settingSources).toEqual(['user', 'project', 'local']);
+    expect(options.permissionMode).toBe('default');
+    expect(options.mcpServers).toBeUndefined();
+    expect(options.allowedTools).toBeUndefined();
+    expect(options.tools).toBeUndefined();
+    expect(options.cwd).toBe('/w');
+    const asked = options.canUseTool!('Edit', { file_path: '/w/a.ts' }, { signal: new AbortController().signal, toolUseID: 't1' } as Parameters<NonNullable<Options['canUseTool']>>[2]);
+    // Not allowed outright: even an edit inside the folder waits for the user.
+    const answer = await Promise.race([asked, new Promise((resolve) => setTimeout(() => resolve('waiting'), 20))]);
+    expect(answer).toBe('waiting');
+  });
+
   it('gives a session exactly its tools, with every prompt turned into a denial', async () => {
     const { backend, calls } = start([]);
     await backend.start(session);

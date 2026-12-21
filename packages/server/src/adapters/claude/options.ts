@@ -54,11 +54,31 @@ const BY_ACCESS: Record<SystemAccess, (allowed: string[], choices: PermissionCho
 };
 
 /**
+ * A plain Claude Code session (a one-off session), as if `claude` ran in the folder: its own system prompt and
+ * built-in tools, the user's and the folder's settings, MCP servers and CLAUDE.md, and the default permission
+ * mode, where every call that needs approval comes to `canUseTool`. No drums tools, so no drums MCP server.
+ */
+export function plainSessionOptions(session: AgentSessionOptions, model: string, { canUseTool }: PermissionChoices): Options {
+  return {
+    cwd: session.cwd,
+    model,
+    systemPrompt: { type: 'preset', preset: 'claude_code' },
+    settingSources: ['user', 'project', 'local'],
+    strictMcpConfig: false,
+    disallowedTools: TERMINAL_ONLY_TOOLS,
+    permissionMode: 'default',
+    includePartialMessages: true,
+    ...(canUseTool ? { canUseTool } : {}),
+  };
+}
+
+/**
  * What every session starts from: `strictMcpConfig` and `settingSources: []` keep out the user's MCP
  * servers, plugins, hooks and rules unless its access lets them in, and `allowedTools` approves drums' tools by their full names.
  * Authentication is not touched: the CLI uses whatever login the machine already has.
  */
 export function sessionOptions(session: AgentSessionOptions, model: string, choices: PermissionChoices): Options {
+  if (session.plain) return plainSessionOptions(session, model, choices);
   const allowed = session.tools.map((t) => qualifiedToolName(t.id));
   return {
     cwd: session.cwd,

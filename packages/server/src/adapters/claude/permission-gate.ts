@@ -50,6 +50,8 @@ export function reopenedEditGuard(editsBlocked: () => Promise<string | undefined
 export interface GateScope {
   /** The role writes designs (the Architect): only the designs folder passes without asking. */
   writesDesigns?: boolean;
+  /** A plain session, like bare Claude Code: no edit passes without asking. */
+  asksEdits?: boolean;
 }
 
 export interface PermissionGate {
@@ -73,7 +75,7 @@ export function createPermissionGate(cwd: string, emit: (event: AgentEvent) => v
 
   return {
     canUseTool(tool, input, { signal, title, toolUseID }) {
-      if (!classifier && isWorkspaceEdit(cwd, tool, input, scope)) {
+      if (!classifier && !scope.asksEdits && isWorkspaceEdit(cwd, tool, input, scope)) {
         return Promise.resolve({ behavior: 'allow', updatedInput: input, toolUseID });
       }
       const id = randomUUID();
@@ -96,7 +98,11 @@ export function createPermissionGate(cwd: string, emit: (event: AgentEvent) => v
     observeMode(mode) {
       classifier = mode === 'auto';
       const where = scope.writesDesigns ? 'the designs folder' : 'the workspace folder';
-      const summary = classifier ? 'auto mode: a classifier decides, the rest asks you' : `no auto mode (${mode}): edits in ${where} pass, the rest asks you`;
+      const summary = classifier
+        ? 'auto mode: a classifier decides, the rest asks you'
+        : scope.asksEdits
+          ? `${mode} mode: what Claude Code would ask, asks you`
+          : `no auto mode (${mode}): edits in ${where} pass, the rest asks you`;
       if (summary === reported) return [];
       reported = summary;
       return [{ type: 'step', tool: 'permissions', summary }];
