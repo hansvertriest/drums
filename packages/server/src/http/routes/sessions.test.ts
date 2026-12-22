@@ -260,6 +260,24 @@ describe('the terminal WebSocket', () => {
     expect(run.ptys).toHaveLength(1);
   });
 
+  it('refuses Origin: null, as sandboxed artifacts send it', async () => {
+    const run = boot();
+    const host = await serveTerminal(run);
+    const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
+    expect(await connect(`ws://${host}/api/sessions/${session.id}/terminal`, 'null').opened).toBe(403);
+  });
+
+  it('lets a socket without Origin through, as the API lets such requests through: browsers always send one', async () => {
+    const run = boot();
+    const host = await serveTerminal(run);
+    const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
+    const client = connect(`ws://${host}/api/sessions/${session.id}/terminal`);
+    expect(await client.opened).toBe(101);
+    await client.seen(2);
+    expect(client.frames.at(-1)).toEqual({ type: 'ready' });
+    client.socket.close();
+  });
+
   it('replays, streams both ways, and restarts fresh after an exit', async () => {
     const run = boot();
     const host = await serveTerminal(run);
