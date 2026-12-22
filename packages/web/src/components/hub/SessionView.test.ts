@@ -37,7 +37,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const view = async (s = current) => {
-  const wrapper = mount(SessionView, { props: { session: s } });
+  const wrapper = mount(SessionView, { props: { session: s }, global: { stubs: { TerminalView: true } } });
   await flushPromises();
   return wrapper;
 };

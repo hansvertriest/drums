@@ -5,6 +5,7 @@ import { formatTokens, formatUsd } from '../../format';
 import { sessionDot, useHubTabs } from '../../stores/hub-tabs';
 import { useUi } from '../../stores/ui';
 import StatusDot from '../shared/StatusDot.vue';
+import TerminalView from '../../terminal/TerminalView.vue';
 
 /** A session tab: a thin header (title, folder, cost) around the session's terminal. */
 const props = defineProps<{ session: OneOffSession }>();
@@ -51,6 +52,7 @@ const saveTitle = () => {
       <button v-else type="button" class="title" title="Rename" @click="startRename">{{ session.title }}</button>
       <small class="meta"><span class="folder" :title="session.folder">{{ session.folder }}</span><span class="cost">{{ cost }}</span></small>
     </header>
+    <TerminalView :session="session" />
   </section>
 </template>
 

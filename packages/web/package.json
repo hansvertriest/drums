@@ -14,6 +14,8 @@
     "@drums/artifact-kit": "*",
     "@drums/protocol": "*",
     "@ricky0123/vad-web": "^0.0.31",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "pinia": "^4.1.0",
     "vue": "^3.5.44"
   }

@@ -15,7 +15,7 @@ const PACKAGES = {
   'artifact-kit': { internal: [], external: [] },
   core: { internal: ['protocol'], external: ['zod'] },
   server: { internal: ['protocol', 'core'], external: 'any' },
-  web: { internal: ['protocol', 'artifact-kit'], external: ['vue', 'pinia', '@vue/test-utils', '@ricky0123/vad-web'] },
+  web: { internal: ['protocol', 'artifact-kit'], external: ['vue', 'pinia', '@vue/test-utils', '@ricky0123/vad-web', '@xterm/xterm', '@xterm/addon-fit'] },
   cli: { internal: ['server'], external: 'any' },
 };
 
@@ -23,6 +23,8 @@ const PACKAGES = {
 const CONFINED = [
   { pattern: /^dyffle(\/|$)/, folder: 'packages/server/src/adapters/dyffle' },
   { pattern: /^@anthropic-ai\/(claude-agent-sdk|sdk)(\/|$)/, folder: 'packages/server/src/adapters/claude' },
+  // Rule r10: only `terminal-view` creates a terminal.
+  { pattern: /^@xterm\//, folder: 'packages/web/src/terminal' },
 ];
 
 /**

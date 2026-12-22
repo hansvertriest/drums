@@ -41,6 +41,6 @@ const vadAssets = (): Plugin => ({
 
 export default defineConfig({
   plugins: [vue(), vadAssets()],
-  // `DRUMS_API` points dev at another server, e.g. the one `scripts/check-steps/voice-server.mjs` starts.
-  server: { proxy: { '/api': process.env.DRUMS_API ?? 'http://127.0.0.1:4180' } },
+  // `ws`: a session's terminal is a WebSocket under `/api`. `DRUMS_API` points dev at another server, e.g. the one `scripts/check-steps/voice-server.mjs` starts.
+  server: { proxy: { '/api': { target: process.env.DRUMS_API ?? 'http://127.0.0.1:4180', ws: true } } },
 });
