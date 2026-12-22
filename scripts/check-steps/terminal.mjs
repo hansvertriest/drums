@@ -16,6 +16,39 @@ const screen = (page) =>
     .evaluate((el) => el.terminalText?.() ?? el.querySelector('.xterm-rows')?.innerText ?? '')
     .catch(() => '');
 
+/**
+ * The share of the terminal's drawn pixels that differ from its background (its top-left pixel), from a screenshot: the
+ * buffer can hold text while the renderer draws nothing (a WebGL canvas with too small a backing store), so the text
+ * alone does not show the screen is readable. The PNG is decoded in the page, which needs no image library here.
+ */
+async function inked(page) {
+  const png = await page.locator('.terminal-view .xterm-screen').screenshot();
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const { data } = g.getImageData(0, 0, c.width, c.height);
+    const [r, gr, b] = data;
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - gr) + Math.abs(data[i + 2] - b) > 48) ink++;
+    }
+    return ink / (data.length / 4);
+  }, `data:image/png;base64,${png.toString('base64')}`);
+}
+
+/** Throws when the terminal shows nothing but its background. */
+async function expectDrawn(page, device, when) {
+  const share = await inked(page);
+  log(device, `drawn pixels ${when} (share)`, Number(share.toFixed(4)));
+  if (share < 0.001) throw new Error(`the terminal is blank ${when}: its buffer has text but nothing is drawn`);
+}
+
 async function waitForText(page, text, what, ms = 8000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
@@ -31,8 +64,12 @@ export default async function steps(page, { path, device, shot }) {
 
   await waitForText(page, 'FAKE CLAUDE', 'first render');
   // The WebGL renderer draws into a canvas; the DOM renderer keeps its rows in `.xterm-rows`.
+  // Give the WebGL guard a render to fall back to the DOM renderer where the canvas cannot draw.
+  await page.waitForTimeout(300);
   const renderer = await page.evaluate(() => (document.querySelector('.terminal-view .xterm-screen canvas') ? 'webgl' : 'dom'));
   log(device, 'renderer', renderer);
+  log(device, 'pixel ratio', await page.evaluate(() => devicePixelRatio));
+  await expectDrawn(page, device, 'on first render');
   const fit = await page.evaluate(() => {
     const box = (sel) => document.querySelector(`.terminal-view ${sel}`)?.getBoundingClientRect();
     const host = box('[data-terminal]');
@@ -83,6 +120,7 @@ export default async function steps(page, { path, device, shot }) {
   else await page.evaluate((hash) => (window.location.hash = hash), sessionHash);
   await waitForText(page, 'you said: hello drums', 'replay after coming back');
   log(device, 'replay redrew the screen', true);
+  await expectDrawn(page, device, 'after the replay');
   await shot('replayed');
 
   // Exit: the fake quits on /exit, and the Restart bar appears.
@@ -109,5 +147,6 @@ export default async function steps(page, { path, device, shot }) {
   }));
   log(device, 'dark colours', colours);
   if (colours.viewport !== colours.terminal) throw new Error(`the viewport (${colours.viewport}) shows around the terminal (${colours.terminal})`);
+  await expectDrawn(page, device, 'in dark mode');
   await shot('dark');
 }
