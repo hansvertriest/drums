@@ -41,6 +41,8 @@ export const OneOffSession = z.object({
   open: z.boolean(),
   /** Tokens as Claude Code's transcript has them. Dollars are the last total it wrote down, so at least that much. */
   cost: UsageTotals,
+  /** What the conversations it started fresh from cost: `cost` counts it, and adds the current conversation's transcript to it. */
+  pastCost: UsageTotals.optional(),
   createdAt: z.iso.datetime(),
   lastActiveAt: z.iso.datetime(),
 });

@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError, UntrustedFolderError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
-import type { ClaudeCodeCli } from '../ports/claude-code-cli.js';
+import type { ClaudeCodeCli, TranscriptFacts, TranscriptWatch } from '../ports/claude-code-cli.js';
 import type { Clock } from '../ports/clock.js';
 import type { Folders } from '../ports/folders.js';
 import type { Ids } from '../ports/ids.js';
@@ -44,6 +44,32 @@ export function titleFrom(text: string): string {
   const line = text.trim().split('\n')[0]?.trim() ?? '';
   if (!line) return UNTITLED_SESSION;
   return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : line;
+}
+
+/**
+ * The session as its transcript tells it, while it runs. Cost is what earlier conversations of it cost plus what
+ * this one says, never less than it was. The first prompt titles a session only while it has no title (so never
+ * after a rename), and activity is only kept while a terminal runs.
+ */
+export function withTranscript(session: OneOffSession, facts: TranscriptFacts): OneOffSession {
+  const past = session.pastCost ?? emptyUsage();
+  const grown = (key: keyof OneOffSession['cost'], now: number) => Math.max(session.cost[key], past[key] + now);
+  const next: OneOffSession = {
+    ...session,
+    cost: {
+      costUsd: grown('costUsd', facts.costUsd ?? 0),
+      inputTokens: grown('inputTokens', facts.tokens.inputTokens),
+      outputTokens: grown('outputTokens', facts.tokens.outputTokens),
+      cacheReadTokens: grown('cacheReadTokens', facts.tokens.cacheReadTokens),
+      cacheCreationTokens: grown('cacheCreationTokens', facts.tokens.cacheCreationTokens),
+      turns: grown('turns', facts.turns),
+    },
+  };
+  if (session.title === UNTITLED_SESSION && facts.firstPrompt) next.title = titleFrom(facts.firstPrompt);
+  if (facts.lastActiveAt && facts.lastActiveAt > session.lastActiveAt) next.lastActiveAt = facts.lastActiveAt;
+  if (session.status === 'running' && facts.activity) next.activity = facts.activity;
+  else delete next.activity;
+  return next;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -84,6 +110,10 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
   const inTurn = createTurns();
   /** Sessions whose terminal drums ended on purpose: their exit is no error. */
   const stopping = new Set<OneOffSessionId>();
+  /** Told when the exit of a terminal drums ended has been recorded. */
+  const ended = new Map<OneOffSessionId, () => void>();
+  /** The transcript of each running terminal's conversation, being followed. */
+  const watches = new Map<OneOffSessionId, TranscriptWatch>();
   /** Shutting down: exits mean nothing any more, and `recover` sorts out the records. */
   let closing = false;
   const now = () => clock.now().toISOString();
@@ -107,8 +137,34 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
       return next;
     });
 
+  /** What the transcript says, into the record: only for the conversation it is of, and only told when something changed. */
+  const learned = async (id: OneOffSessionId, claudeSessionId: string, facts: TranscriptFacts) => {
+    let changed = false;
+    const next = await store.updateSession(id, (s) => {
+      if (s.claudeSessionId !== claudeSessionId) return s;
+      const after = withTranscript(s, facts);
+      changed = JSON.stringify(after) !== JSON.stringify(s);
+      return after;
+    });
+    if (changed) events.emit({ type: 'session.updated', session: next });
+  };
+
+  const follow = (session: OneOffSession) => {
+    void watches.get(session.id)?.stop();
+    const { id, claudeSessionId } = session;
+    watches.set(id, cli.watch(claudeSessionId, session.folder, (facts) => void learned(id, claudeSessionId, facts).catch(() => undefined)));
+  };
+
+  /** Stops following, after one last look. */
+  const unfollow = async (id: OneOffSessionId) => {
+    const watch = watches.get(id);
+    watches.delete(id);
+    await watch?.stop().catch(() => undefined);
+  };
+
   const exited = async (id: OneOffSessionId, startedAt: number, exit: TerminalExit) => {
     if (closing) return;
+    await unfollow(id);
     const meant = stopping.delete(id);
     const quick = clock.now().getTime() - startedAt < QUICK_EXIT_MS;
     if ('error' in exit) await failed(id, exit.error);
@@ -131,7 +187,15 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
       const spec = cli.spawnSpec({ claudeSessionId: session.claudeSessionId, folder: session.folder, resume, ...(first !== undefined ? { first } : {}) });
       const startedAt = clock.now().getTime();
       stopping.delete(session.id);
-      terminals.ensure(session.id, spec, (exit) => void exited(session.id, startedAt, exit).catch(() => undefined));
+      terminals.ensure(session.id, spec, (exit) => {
+        void exited(session.id, startedAt, exit)
+          .catch(() => undefined)
+          .finally(() => {
+            ended.get(session.id)?.();
+            ended.delete(session.id);
+          });
+      });
+      follow(session);
     } catch (error) {
       return failed(session.id, error instanceof FolderGoneError ? error.message : `Could not start Claude Code: ${message(error)}`);
     }
@@ -142,18 +206,20 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
     });
   };
 
-  /** Ends its terminal, if one runs. The exit that follows counts as meant. */
-  const stop = (id: OneOffSessionId) => {
-    if (!terminals.running(id)) return;
+  /** Ends its terminal, if one runs, and settles once its exit is in the record. The exit counts as meant. */
+  const stop = (id: OneOffSessionId): Promise<void> => {
+    if (!terminals.running(id)) return Promise.resolve();
     stopping.add(id);
+    const done = new Promise<void>((resolve) => ended.set(id, resolve));
     terminals.kill(id);
+    return done;
   };
 
   const setOpen = (id: OneOffSessionId, open: boolean) =>
     inTurn(id, async () => {
       await required(id);
-      // Closing ends the terminal; the next attach after a reopen resumes it.
-      if (!open) stop(id);
+      // Closing ends the terminal, and waits for its exit, so the answer says `exited`; the next attach after a reopen resumes it.
+      if (!open) await stop(id);
       return update(id, (s) => ({ ...s, open }));
     });
 
@@ -227,7 +293,8 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
         await required(id);
         if (terminals.running(id)) throw new ConflictError('Claude Code is still running in this session: exit it first.');
         return update(id, (s) => {
-          const next: OneOffSession = { ...s, claudeSessionId: ids.next(), status: 'exited' };
+          // What the old conversation cost stays counted.
+          const next: OneOffSession = { ...s, claudeSessionId: ids.next(), status: 'exited', pastCost: s.cost };
           delete next.error;
           delete next.activity;
           return next;
@@ -263,6 +330,7 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
     async closeAll(): Promise<void> {
       closing = true;
       terminals.killAll();
+      await Promise.all([...watches.keys()].map(unfollow));
     },
   };
 }

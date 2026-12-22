@@ -4,7 +4,11 @@ import { createEventBus } from '../events/event-bus.js';
 import { createHarness } from '../testing/harness.js';
 import { createFakeClaudeCli, createFakeTerminals, recordingClient } from '../testing/fake-terminals.js';
 import { createMemoryFolders, createMemorySessionStore } from '../testing/memory-sessions.js';
+import type { TranscriptFacts } from '../ports/claude-code-cli.js';
 import { createOneOffSessions, QUICK_EXIT_MS, StoredOneOffSession, titleFrom, UNTITLED_SESSION } from './one-off-sessions.js';
+
+/** Lets what an exit set off finish. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The service on fakes, with a clock a test moves by hand. */
 function setup() {
@@ -66,7 +70,7 @@ describe('one-off sessions', () => {
     cli.transcripts.add(session.claudeSessionId);
     pass(QUICK_EXIT_MS * 10);
     terminals.exit(session.id, { code: 0 });
-    await Promise.resolve();
+    await settled();
     expect(await status(session.id)).toBe('exited');
     await sessions.attach(session.id, recordingClient());
     expect(terminals.started.map((s) => s.spec.args)).toEqual([
@@ -85,13 +89,13 @@ describe('one-off sessions', () => {
     await sessions.attach(session.id, recordingClient());
     pass(500);
     terminals.exit(session.id, { code: 1 });
-    await Promise.resolve();
+    await settled();
     expect(await sessions.get(session.id)).toMatchObject({ status: 'error', error: expect.stringMatching(/exited right away \(code 1\)/) });
     // A long run that fails is no failed start.
     await sessions.attach(session.id, recordingClient());
     pass(QUICK_EXIT_MS * 10);
     terminals.exit(session.id, { code: 1 });
-    await Promise.resolve();
+    await settled();
     const after = await sessions.get(session.id);
     expect(after.status).toBe('exited');
     expect(after.error).toBeUndefined();
@@ -104,7 +108,7 @@ describe('one-off sessions', () => {
     await expect(sessions.startFresh(session.id)).rejects.toThrow(/still running/);
     pass(100);
     terminals.exit(session.id, { code: 1 });
-    await Promise.resolve();
+    await settled();
     const fresh = await sessions.startFresh(session.id);
     expect(fresh).toMatchObject({ status: 'exited', claudeSessionId: 'id3', folder: '/code/app' });
     expect(fresh.error).toBeUndefined();
@@ -140,14 +144,90 @@ describe('one-off sessions', () => {
     const session = await sessions.create('/code/app');
     expect((await sessions.update(session.id, { title: '  Build fix ' })).title).toBe('Build fix');
     await expect(sessions.rename(session.id, ' ')).rejects.toThrow(/empty/);
-    expect((await sessions.close(session.id)).open).toBe(false);
+    // The answer to a close already tells the terminal has exited.
+    expect(await sessions.close(session.id)).toMatchObject({ open: false, status: 'exited' });
     expect(terminals.killed).toEqual([session.id]);
-    terminals.exit(session.id, { code: 129 });
-    await Promise.resolve();
     expect(await status(session.id)).toBe('exited');
     await expect(sessions.attach(session.id, recordingClient())).rejects.toThrow(/closed/);
     expect((await sessions.reopen(session.id)).open).toBe(true);
     expect(terminals.started).toHaveLength(1);
+  });
+
+  describe('what the transcript tells', () => {
+    const facts = (change: Partial<TranscriptFacts> = {}): TranscriptFacts => ({
+      tokens: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 100, cacheCreationTokens: 1 },
+      turns: 1,
+      ...change,
+    });
+
+    it('follows the running conversation into cost, title, last-active and activity, telling the hub only of changes', async () => {
+      const { sessions, cli, seen } = setup();
+      const session = await sessions.create('/code/app');
+      expect(cli.watches).toMatchObject([{ claudeSessionId: session.claudeSessionId, folder: '/code/app' }]);
+      const watch = cli.watches[0]!;
+      const before = seen.length;
+
+      watch.tell(facts({ costUsd: 0.2, firstPrompt: 'Fix the build\nnow', lastActiveAt: '2026-01-01T00:05:00.000Z', activity: 'working' }));
+      await settled();
+      expect(await sessions.get(session.id)).toMatchObject({
+        title: 'Fix the build',
+        cost: { costUsd: 0.2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 100, cacheCreationTokens: 1, turns: 1 },
+        lastActiveAt: '2026-01-01T00:05:00.000Z',
+        activity: 'working',
+      });
+      expect(seen.slice(before)).toMatchObject([{ type: 'session.updated', session: { activity: 'working' } }]);
+
+      watch.tell(facts({ costUsd: 0.2, firstPrompt: 'Fix the build\nnow', lastActiveAt: '2026-01-01T00:05:00.000Z', activity: 'working' }));
+      await settled();
+      expect(seen.length).toBe(before + 1);
+
+      // No cost-state yet in a later look: the dollars known stay.
+      watch.tell(facts({ firstPrompt: 'Fix the build\nnow', activity: 'idle' }));
+      await settled();
+      expect(await sessions.get(session.id)).toMatchObject({ cost: { costUsd: 0.2 }, activity: 'idle' });
+    });
+
+    it('never retitles a session the user renamed or titled with its first message', async () => {
+      const { sessions, cli } = setup();
+      const renamed = await sessions.create('/code/a');
+      await sessions.rename(renamed.id, 'Mine');
+      const titled = await sessions.create('/code/b', { first: 'Given title' });
+      cli.watches[0]!.tell(facts({ firstPrompt: 'Something else' }));
+      cli.watches[1]!.tell(facts({ firstPrompt: 'Something else' }));
+      await settled();
+      expect((await sessions.get(renamed.id)).title).toBe('Mine');
+      expect((await sessions.get(titled.id)).title).toBe('Given title');
+    });
+
+    it('stops following on exit, after a last look, and keeps no activity then', async () => {
+      const { sessions, cli, terminals } = setup();
+      const session = await sessions.create('/code/app');
+      cli.watches[0]!.tell(facts({ activity: 'working' }));
+      terminals.exit(session.id, { code: 0 });
+      await settled();
+      expect(cli.watches[0]!.stopped).toBe(true);
+      const after = await sessions.get(session.id);
+      expect(after).toMatchObject({ status: 'exited', cost: { inputTokens: 10 } });
+      expect(after.activity).toBeUndefined();
+    });
+
+    it('a fresh conversation adds to what the old one cost', async () => {
+      const { sessions, cli, terminals } = setup();
+      const session = await sessions.create('/code/app');
+      cli.watches[0]!.tell(facts({ costUsd: 1 }));
+      await settled();
+      await sessions.close(session.id);
+      await sessions.reopen(session.id);
+      const fresh = await sessions.startFresh(session.id);
+      expect(fresh.pastCost).toMatchObject({ costUsd: 1, inputTokens: 10 });
+      await sessions.attach(session.id, recordingClient());
+      expect(terminals.running(session.id)).toBe(true);
+      const watch = cli.watches.at(-1)!;
+      expect(watch.claudeSessionId).toBe(fresh.claudeSessionId);
+      watch.tell(facts({ costUsd: 0.5, turns: 2 }));
+      await settled();
+      expect((await sessions.get(session.id)).cost).toEqual({ costUsd: 1.5, inputTokens: 20, outputTokens: 10, cacheReadTokens: 200, cacheCreationTokens: 2, turns: 3 });
+    });
   });
 
   it('after a restart, marks what was running exited', async () => {
@@ -168,7 +248,7 @@ describe('one-off sessions', () => {
     await sessions.closeAll();
     expect(terminals.killed).toEqual([session.id]);
     terminals.exit(session.id, { code: 129 });
-    await Promise.resolve();
+    await settled();
     expect(await status(session.id)).toBe('running');
   });
 
@@ -190,7 +270,7 @@ describe('one-off sessions', () => {
     expect((await sessions.list()).map((s) => s.id)).toEqual([b.id, a.id]);
     pass(QUICK_EXIT_MS * 10);
     terminals.exit(a.id, { code: 0 });
-    await Promise.resolve();
+    await settled();
     expect((await sessions.list()).map((s) => s.id)).toEqual([a.id, b.id]);
     await expect(sessions.get('nope')).rejects.toThrow(/No session/);
   });

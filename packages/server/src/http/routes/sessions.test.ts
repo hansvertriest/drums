@@ -92,7 +92,7 @@ function boot() {
         return pty;
       },
     }),
-    cli: createClaudeCodeCli({ binary: '/opt/claude', env: { PATH: '/bin' }, configDir }),
+    cli: createClaudeCodeCli({ binary: '/opt/claude', env: { PATH: '/bin' }, configDir, pollMs: 5 }),
   });
   const deps = { services: { sessions } as unknown as Services } as HttpDeps;
   const app = sessionRoutes.create(deps);
@@ -100,10 +100,10 @@ function boot() {
   const json = (method: string, path: string, body?: unknown) =>
     app.request(path, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   /** Claude Code wrote a transcript for this conversation, as it does after the first message. */
-  const transcript = (session: OneOffSession) => {
+  const transcript = (session: OneOffSession, lines = '{}\n') => {
     const dir = join(configDir, 'projects', session.folder.replace(/[^A-Za-z0-9]/g, '-'));
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${session.claudeSessionId}.jsonl`), '{}\n');
+    writeFileSync(join(dir, `${session.claudeSessionId}.jsonl`), lines);
   };
   const later = (ms: number) => void (at += ms);
   return { sessions, ptys, hub, json, transcript, later, events, deps };
@@ -123,9 +123,10 @@ describe('one-off session routes', () => {
     expect(readdirSync(join(root, 'sessions', session.id))).toEqual(['session.json']);
 
     const patched = OneOffSession.parse(await (await run.json('PATCH', `/${session.id}`, { title: 'Renamed', open: false })).json());
-    expect(patched).toMatchObject({ title: 'Renamed', open: false });
+    // Closing ends the terminal before it answers: the answer, the record and the last hub event all say so.
+    expect(patched).toMatchObject({ title: 'Renamed', open: false, status: 'exited' });
     expect(run.ptys[0]?.killed).toBe(true);
-    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).status).toBe('exited'));
+    expect((await run.sessions.get(session.id)).status).toBe('exited');
 
     expect(run.hub.map((e) => e.type)).toContain('session.added');
     expect(run.hub.at(-1)).toMatchObject({ type: 'session.updated', session: { status: 'exited', open: false } });
