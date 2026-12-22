@@ -1,8 +1,8 @@
 /**
  * @mechanic terminal-host
  * @responsibility Run long-lived pseudo-terminal processes on the server, keyed by session, and share each with any number of attached clients.
- * @hides A server adapter behind a core port, and with `node-pty.ts` the only code that touches node-pty. Hides spawning a given file with given arguments directly (never through a shell), the bounded scrollback ring of about 1 MB replayed to every new client, fanning output out to several clients, resizing to whichever client was active last, the idle release (kill after 15 minutes with no input, no output and no client attached), and turning process exit into an exit code. It knows nothing about Claude Code.
- * @interface Port `TerminalHost`: `ensure(key, spec, exited)` starts a process unless one runs; `attach(key, client)` replays the scrollback, then streams output and takes the client's input and size; `kill(key)`, `running(key)`, `pid(key)`, `killAll()`. It tells the owner when a process it started has exited (code or error).
+ * @hides A server adapter behind a core port, and with `node-pty.ts` the only code that touches node-pty. Hides spawning a given file with given arguments directly (never through a shell), the bounded scrollback ring of about 1 MB replayed to every new client, fanning output out to several clients, resizing to whichever client was active last, the idle release (kill after 15 minutes with no input, no output and no client attached), signalling the process's whole group (a hang-up, then SIGKILL after a grace period; at shutdown all of them at once, then SIGKILL to every group once all have exited or 2 s have passed, so nothing they started outlives drums), and turning process exit into an exit code. It knows nothing about Claude Code.
+ * @interface Port `TerminalHost`: `ensure(key, spec, exited)` starts a process unless one runs; `attach(key, client)` replays the scrollback, then streams output and takes the client's input and size; `kill(key)`, `running(key)`, `pid(key)`, and `killAll()` for shutdown, which settles once every process has exited or been SIGKILLed. It tells the owner when a process it started has exited (code or error).
  * @dependsOn terminal, terminal-frame
  * @rejected Running each session inside tmux or screen: an extra system dependency and a second terminal layer. One pty per browser connection: a reload or a sleeping phone would kill the session.
  */
@@ -14,6 +14,8 @@ export const SCROLLBACK_LIMIT = 1_000_000;
 export const TERMINAL_IDLE_MS = 15 * 60_000;
 /** How long a killed process gets to exit on SIGHUP before it gets SIGKILL. */
 const KILL_GRACE_MS = 5_000;
+/** At shutdown, how long every process gets to exit on SIGHUP, to flush its transcript, before they all get SIGKILL. */
+export const SHUTDOWN_GRACE_MS = 2_000;
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 
@@ -24,7 +26,7 @@ export interface Pty {
   onExit(listener: (exit: { exitCode: number; signal?: number }) => void): void;
   write(data: string): void;
   resize(cols: number, rows: number): void;
-  /** SIGHUP unless another signal is named. */
+  /** Signals the process and its group: SIGHUP unless another signal is named. */
   kill(signal?: string): void;
 }
 
@@ -63,6 +65,8 @@ export interface TerminalHostDeps {
 
 export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_LIMIT, idleMs = TERMINAL_IDLE_MS }: TerminalHostDeps): TerminalHost {
   const terminals = new Map<string, Terminal>();
+  /** Told after every exit: what `killAll` waits with. */
+  const afterExit = new Set<() => void>();
   const now = () => clock.now().getTime();
 
   const remember = (terminal: Terminal, data: string) => {
@@ -139,6 +143,7 @@ export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_
         fanOut(terminal, (client) => client.send({ type: 'exit', code: exitCode }));
         terminal.clients.clear();
         exited(signal ? { code: exitCode, signal } : { code: exitCode });
+        for (const listener of [...afterExit]) listener();
       });
       idleLater(terminal);
       return true;
@@ -184,8 +189,31 @@ export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_
 
     pid: (key) => terminals.get(key)?.pty.pid,
 
-    killAll() {
-      for (const terminal of terminals.values()) terminal.pty.kill('SIGKILL');
+    killAll(graceMs = SHUTDOWN_GRACE_MS) {
+      const all = [...terminals.values()];
+      if (all.length === 0) return Promise.resolve();
+      const alive = () => all.filter((terminal) => terminals.get(terminal.key) === terminal);
+      return new Promise<void>((resolve) => {
+        let cancel: (() => void) | undefined;
+        /** Kills what is left of every group: what Claude Code left behind (`nohup`, detached) goes with drums. */
+        const done = () => {
+          afterExit.delete(check);
+          cancel?.();
+          for (const terminal of all) terminal.pty.kill('SIGKILL');
+          resolve();
+        };
+        function check() {
+          if (alive().length === 0) done();
+        }
+        afterExit.add(check);
+        // A hang-up first, so Claude Code can write its last transcript lines; what is still there after the grace gets SIGKILL.
+        for (const terminal of all) terminal.pty.kill();
+        cancel = clock.after(graceMs, () => {
+          cancel = undefined;
+          done();
+        });
+        check();
+      });
     },
   };
 }

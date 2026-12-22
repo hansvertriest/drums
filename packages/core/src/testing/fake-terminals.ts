@@ -63,7 +63,7 @@ export function createFakeTerminals(): TerminalHost & {
     },
     running: (key: string) => terminals.has(key),
     pid: (key: string) => (terminals.has(key) ? fake.started.findIndex((s) => s.key === key) + 1000 : undefined),
-    killAll() {
+    async killAll() {
       for (const key of terminals.keys()) fake.killed.push(key);
     },
   };

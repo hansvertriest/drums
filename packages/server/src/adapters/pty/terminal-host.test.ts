@@ -76,7 +76,7 @@ function setup(options: { scrollbackLimit?: number } = {}) {
   });
   const exits: TerminalExit[] = [];
   const spec: TerminalSpec = { file: '/bin/claude', args: ['--session-id', 'u1'], cwd: '/code/app', env: { TERM: 'xterm-256color' } };
-  return { host, ptys, exits, spec, pass, start: () => host.ensure('s1', spec, (exit) => exits.push(exit)) };
+  return { host, ptys, exits, spec, pass, start: (key = 's1') => host.ensure(key, spec, (exit) => exits.push(exit)) };
 }
 
 const client = () => {
@@ -184,7 +184,62 @@ describe('terminal host', () => {
   });
 });
 
+describe('terminal host at shutdown', () => {
+  it('hangs up on every process, waits for them, then kills what is left of each group', async () => {
+    const { host, ptys, pass, start } = setup();
+    start('s1');
+    start('s2');
+    let settled = false;
+    const all = host.killAll(2_000).then(() => void (settled = true));
+    expect(ptys.map((p) => p.kills)).toEqual([[undefined], [undefined]]);
+    ptys[0]?.end(0);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    pass(2_000);
+    await all;
+    expect(ptys.map((p) => p.kills)).toEqual([
+      [undefined, 'SIGKILL'],
+      [undefined, 'SIGKILL'],
+    ]);
+  });
+
+  it('settles at once when every process exits on the hang-up', async () => {
+    const { host, ptys, start } = setup();
+    start('s1');
+    const all = host.killAll(60_000);
+    ptys[0]?.end(0);
+    await all;
+    expect(ptys[0]?.kills).toEqual([undefined, 'SIGKILL']);
+    await expect(createTerminalHost({ spawn: () => ptys[0]!, clock: createSystemClock() }).killAll()).resolves.toBeUndefined();
+  });
+});
+
 describe('terminal host on node-pty', () => {
+  it('ends what the process started too, even what ignores the hang-up', async () => {
+    const host = createTerminalHost({ clock: createSystemClock(), spawn: spawnNodePty });
+    host.ensure('group', { file: '/bin/sh', args: ['-c', 'nohup sleep 30 >/dev/null 2>&1 & echo "PID=$!"; wait'], cwd: '/', env: { PATH: '/usr/bin:/bin' } }, () => undefined);
+    const a = client();
+    host.attach('group', a);
+    let sleeper: number | undefined;
+    for (let i = 0; i < 100 && sleeper === undefined; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const match = /PID=(\d+)/.exec(a.frames.flatMap((f) => (f.type === 'output' ? [f.data] : [])).join(''));
+      if (match) sleeper = Number(match[1]);
+    }
+    expect(sleeper).toBeDefined();
+    await host.killAll(500);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const alive = () => {
+      try {
+        process.kill(sleeper!, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive()).toBe(false);
+  });
+
   it('runs a real program in a pty, without a shell', async () => {
     const host = createTerminalHost({ clock: createSystemClock(), spawn: spawnNodePty });
     const exited = new Promise<TerminalExit>((resolve) => {

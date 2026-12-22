@@ -352,7 +352,7 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
     /** Ends every terminal, for shutdown. Records stay as they are, for `recover`. */
     async closeAll(): Promise<void> {
       closing = true;
-      terminals.killAll();
+      await terminals.killAll();
       await Promise.all([...watches.keys()].map(unfollow));
     },
   };

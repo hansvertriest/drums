@@ -44,6 +44,9 @@ export interface TerminalHost {
   running(key: string): boolean;
   /** The process id of what runs under `key`, if anything does. */
   pid(key: string): number | undefined;
-  /** Ends every process, for shutdown. */
-  killAll(): void;
+  /**
+   * Ends every process, for shutdown: a hang-up first, so each can flush, then a kill for what is still there after
+   * `graceMs`. Settles once all have exited, or been killed.
+   */
+  killAll(graceMs?: number): Promise<void>;
 }
