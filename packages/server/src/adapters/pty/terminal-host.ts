@@ -1,0 +1,188 @@
+/**
+ * @mechanic terminal-host
+ * @responsibility Run long-lived pseudo-terminal processes on the server, keyed by session, and share each with any number of attached clients.
+ * @hides A server adapter behind a core port, and with `node-pty.ts` the only code that touches node-pty. Hides spawning a given file with given arguments directly (never through a shell), the bounded scrollback ring of about 1 MB replayed to every new client, fanning output out to several clients, resizing to whichever client was active last, the idle release (kill after 15 minutes with no input, no output and no client attached), and turning process exit into an exit code. It knows nothing about Claude Code.
+ * @interface Port `TerminalHost`: `ensure(key, spec, exited)` starts a process unless one runs; `attach(key, client)` replays the scrollback, then streams output and takes the client's input and size; `kill(key)`, `running(key)`, `killAll()`. It tells the owner when a process it started has exited (code or error).
+ * @dependsOn terminal, terminal-frame
+ * @rejected Running each session inside tmux or screen: an extra system dependency and a second terminal layer. One pty per browser connection: a reload or a sleeping phone would kill the session.
+ */
+import type { Clock, TerminalAttachment, TerminalClient, TerminalHost, TerminalSpec } from '@drums/core';
+
+/** About 1 MB of output (counted in UTF-16 units), replayed to each client that attaches. */
+export const SCROLLBACK_LIMIT = 1_000_000;
+/** How long a terminal with no client attached may sit without input or output before it is killed. */
+export const TERMINAL_IDLE_MS = 15 * 60_000;
+/** How long a killed process gets to exit on SIGHUP before it gets SIGKILL. */
+const KILL_GRACE_MS = 5_000;
+const DEFAULT_COLS = 80;
+const DEFAULT_ROWS = 24;
+
+/** The part of a pty this host uses: what node-pty gives, and what tests fake. */
+export interface Pty {
+  onData(listener: (data: string) => void): void;
+  onExit(listener: (exit: { exitCode: number; signal?: number }) => void): void;
+  write(data: string): void;
+  resize(cols: number, rows: number): void;
+  /** SIGHUP unless another signal is named. */
+  kill(signal?: string): void;
+}
+
+export type SpawnPty = (spec: TerminalSpec, size: { cols: number; rows: number }) => Pty;
+
+interface Attached {
+  client: TerminalClient;
+  size?: { cols: number; rows: number };
+}
+
+/**
+ * @entity terminal
+ * @holds The server's live state of one session's pseudo-terminal: the session key, the process, its size, the scrollback ring (about 1 MB, oldest bytes dropped first), the attached clients and which was active last, and the time of the last input or output. Never stored: gone when the process exits or the server stops.
+ * @invariant At most one terminal per session key.
+ * @invariant The scrollback never exceeds its bound.
+ * @invariant It runs exactly the spawn spec it was given, never a shell.
+ */
+interface Terminal {
+  key: string;
+  pty: Pty;
+  size: { cols: number; rows: number };
+  scrollback: string[];
+  scrollbackLength: number;
+  clients: Set<Attached>;
+  active?: Attached;
+  lastIoAt: number;
+  cancelIdle?: () => void;
+}
+
+export interface TerminalHostDeps {
+  spawn: SpawnPty;
+  clock: Clock;
+  scrollbackLimit?: number;
+  idleMs?: number;
+}
+
+export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_LIMIT, idleMs = TERMINAL_IDLE_MS }: TerminalHostDeps): TerminalHost {
+  const terminals = new Map<string, Terminal>();
+  const now = () => clock.now().getTime();
+
+  const remember = (terminal: Terminal, data: string) => {
+    const chunk = data.length > scrollbackLimit ? data.slice(data.length - scrollbackLimit) : data;
+    terminal.scrollback.push(chunk);
+    terminal.scrollbackLength += chunk.length;
+    while (terminal.scrollbackLength > scrollbackLimit) {
+      const first = terminal.scrollback[0] ?? '';
+      const over = terminal.scrollbackLength - scrollbackLimit;
+      if (first.length <= over) {
+        terminal.scrollback.shift();
+        terminal.scrollbackLength -= first.length;
+      } else {
+        terminal.scrollback[0] = first.slice(over);
+        terminal.scrollbackLength -= over;
+      }
+    }
+  };
+
+  const fanOut = (terminal: Terminal, send: (client: TerminalClient) => void) => {
+    for (const { client } of terminal.clients) {
+      try {
+        send(client);
+      } catch {
+        // A client that can't take a frame any more is about to detach.
+      }
+    }
+  };
+
+  /** With nobody attached, a terminal that stays quiet long enough is killed. */
+  const idleLater = (terminal: Terminal, wait = idleMs) => {
+    terminal.cancelIdle?.();
+    terminal.cancelIdle = clock.after(wait, () => {
+      terminal.cancelIdle = undefined;
+      if (terminals.get(terminal.key) !== terminal || terminal.clients.size > 0) return;
+      const quiet = now() - terminal.lastIoAt;
+      if (quiet >= idleMs) end(terminal);
+      else idleLater(terminal, idleMs - quiet);
+    });
+  };
+
+  /** Hangs up, and kills it outright if it is still there after a grace period. */
+  const end = (terminal: Terminal) => {
+    terminal.pty.kill();
+    clock.after(KILL_GRACE_MS, () => {
+      if (terminals.get(terminal.key) === terminal) terminal.pty.kill('SIGKILL');
+    });
+  };
+
+  const activate = (terminal: Terminal, attached: Attached) => {
+    terminal.active = attached;
+    const size = attached.size;
+    if (!size || (size.cols === terminal.size.cols && size.rows === terminal.size.rows)) return;
+    terminal.size = size;
+    terminal.pty.resize(size.cols, size.rows);
+  };
+
+  return {
+    ensure(key, spec, exited) {
+      if (terminals.has(key)) return false;
+      const size = { cols: DEFAULT_COLS, rows: DEFAULT_ROWS };
+      const pty = spawn(spec, size);
+      const terminal: Terminal = { key, pty, size, scrollback: [], scrollbackLength: 0, clients: new Set(), lastIoAt: now() };
+      terminals.set(key, terminal);
+      pty.onData((data) => {
+        terminal.lastIoAt = now();
+        remember(terminal, data);
+        fanOut(terminal, (client) => client.send({ type: 'output', data }));
+      });
+      pty.onExit(({ exitCode, signal }) => {
+        if (terminals.get(key) !== terminal) return;
+        terminals.delete(key);
+        terminal.cancelIdle?.();
+        fanOut(terminal, (client) => client.send({ type: 'exit', code: exitCode }));
+        terminal.clients.clear();
+        exited(signal ? { code: exitCode, signal } : { code: exitCode });
+      });
+      idleLater(terminal);
+      return true;
+    },
+
+    attach(key, client): TerminalAttachment {
+      const terminal = terminals.get(key);
+      if (!terminal) throw new Error(`No terminal runs for ${key}.`);
+      const attached: Attached = { client };
+      client.send({ type: 'output', data: terminal.scrollback.join(''), replay: true });
+      client.send({ type: 'ready' });
+      terminal.clients.add(attached);
+      terminal.cancelIdle?.();
+      terminal.cancelIdle = undefined;
+      terminal.active = attached;
+      const live = () => terminals.get(key) === terminal && terminal.clients.has(attached);
+      return {
+        input(data) {
+          if (!live()) return;
+          terminal.lastIoAt = now();
+          activate(terminal, attached);
+          terminal.pty.write(data);
+        },
+        resize(cols, rows) {
+          if (!live()) return;
+          attached.size = { cols, rows };
+          activate(terminal, attached);
+        },
+        detach() {
+          if (!terminal.clients.delete(attached)) return;
+          if (terminal.active === attached) terminal.active = undefined;
+          if (terminal.clients.size === 0 && terminals.get(key) === terminal) idleLater(terminal);
+        },
+      };
+    },
+
+    kill(key) {
+      const terminal = terminals.get(key);
+      if (terminal) end(terminal);
+    },
+
+    running: (key) => terminals.has(key),
+
+    killAll() {
+      for (const terminal of terminals.values()) terminal.pty.kill('SIGKILL');
+    },
+  };
+}
