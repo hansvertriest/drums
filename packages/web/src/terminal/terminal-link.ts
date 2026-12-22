@@ -3,7 +3,7 @@ import { TerminalServerFrame, terminalPath, type TerminalClientFrame } from '@dr
 /**
  * @mechanic terminal-view
  * @responsibility Show one session's terminal in the browser and connect it to the server: one web component all session tabs use.
- * @hides xterm.js and its fit addon, the WebSocket to the server and its frames, reconnecting with backoff and clearing the screen before the replay, reporting the size when the element resizes or the tab becomes active, focus, and the touch key bar (Esc, Tab, arrows, Ctrl-C, Enter) shown only on coarse-pointer devices.
+ * @hides xterm.js and its fit addon, the WebSocket to the server and its frames, reconnecting with backoff (giving up with the reason once the server says the session is gone or the host is refused, which it asks over HTTP because a browser hides why an upgrade failed) and clearing the screen before the replay, reporting the size when the element resizes or the tab becomes active, focus, and the touch key bar (Esc, Tab, arrows, Ctrl-C, Enter) shown only on coarse-pointer devices.
  * @interface Component: a session id in; a live terminal out, plus `connected`, `exited` (with code) and a `restart` request when the process has exited, for the tab to show.
  * @dependsOn terminal-frame, one-off-session
  * @rejected Putting xterm.js and the socket straight into SessionView: the reconnect, resize and key-bar logic would sit next to tab chrome and could not be reused or tested alone. Also rejected: a hosted terminal web app such as ttyd or gotty in an iframe, which brings its own server, its own auth and no drums styling.
@@ -32,8 +32,14 @@ export interface SocketLike {
 }
 
 export type TerminalExit = { code?: number; error?: string };
-/** `connecting` until the replay is done, `live` after it, `offline` while waiting to reconnect, `exited` once the process ended. */
-export type LinkState = { phase: 'connecting' | 'live' | 'offline' } | { phase: 'exited'; exit: TerminalExit };
+/**
+ * `connecting` until the replay is done, `live` after it, `offline` while waiting to reconnect, `exited` once the process ended,
+ * `refused` when the server turned the connection down for good (the session is gone, or this host isn't allowed).
+ */
+export type LinkState = { phase: 'connecting' | 'live' | 'offline' } | { phase: 'exited'; exit: TerminalExit } | { phase: 'refused'; reason: string };
+
+/** What the server says about the session over plain HTTP: the status, and its error text if it sent one. */
+export type Probe = (session: string) => Promise<{ status: number; error?: string }>;
 
 export interface TerminalLinkOptions {
   session: string;
@@ -45,10 +51,29 @@ export interface TerminalLinkOptions {
   location?: { protocol: string; host: string };
   /** Backoff before reconnect number `attempt` (from 0): 0.5 s doubling, at most 10 s. */
   backoff?: (attempt: number) => number;
+  /**
+   * Asked after a socket closes without ever opening, since a browser hides why an upgrade failed.
+   * By default a GET of the session: a 404 or 403 there means a retry can't succeed.
+   */
+  probe?: Probe;
 }
 
 const OPEN = 1;
 const defaultBackoff = (attempt: number) => Math.min(500 * 2 ** attempt, 10_000);
+const defaultProbe: Probe = async (session) => {
+  const response = await fetch(sessionPath(session));
+  const body: unknown = await response.json().catch(() => undefined);
+  const error = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : undefined;
+  return { status: response.status, ...(error ? { error } : {}) };
+};
+const sessionPath = (session: string) => `/api/sessions/${encodeURIComponent(session)}`;
+
+/** Why the server refused the session for good, or nothing when a retry may still work. */
+export function refusal({ status, error }: { status: number; error?: string }): string | undefined {
+  if (status === 404) return 'This session no longer exists on the server.';
+  if (status === 403) return `The server refused this connection: ${error ?? 'this host or origin is not allowed'}`;
+  return undefined;
+}
 
 export const terminalUrl = (session: string, location: { protocol: string; host: string }) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${terminalPath(session)}`;
@@ -58,6 +83,7 @@ export function openTerminalLink(options: TerminalLinkOptions) {
   const { session, screen, onState } = options;
   const makeSocket = options.socket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike);
   const backoff = options.backoff ?? defaultBackoff;
+  const probe = options.probe ?? defaultProbe;
   const url = terminalUrl(session, options.location ?? window.location);
 
   let socket: SocketLike | undefined;
@@ -113,7 +139,9 @@ export function openTerminalLink(options: TerminalLinkOptions) {
     const current = makeSocket(url);
     socket = current;
     if (state.phase !== 'exited') set({ phase: 'connecting' });
+    let opened = false;
     current.onopen = () => {
+      opened = true;
       if (pending) send(pending);
       pending = undefined;
     };
@@ -125,7 +153,19 @@ export function openTerminalLink(options: TerminalLinkOptions) {
       // The process ended: reconnecting would start it again, which is the user's call.
       if (state.phase === 'exited') return;
       set({ phase: 'offline' });
-      retry = setTimeout(connect, backoff(attempt++));
+      const wait = backoff(attempt++);
+      if (opened) {
+        retry = setTimeout(connect, wait);
+        return;
+      }
+      // Never opened: maybe refused. Ask why, and give up only when a retry can't help.
+      void probe(session)
+        .then(refusal, () => undefined)
+        .then((reason) => {
+          if (disposed || socket) return;
+          if (reason) set({ phase: 'refused', reason });
+          else retry = setTimeout(connect, wait);
+        });
     };
   };
 

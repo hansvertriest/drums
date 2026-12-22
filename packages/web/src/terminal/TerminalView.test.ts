@@ -113,6 +113,17 @@ describe('a terminal view', () => {
     expect(socket.sent.at(-1)).toEqual({ type: 'restart', fresh: true });
   });
 
+  it('shows why the server refused the session instead of reconnecting forever', async () => {
+    const wrapper = mount(TerminalView, {
+      props: { session: session(), socket: (url: string) => new FakeSocket(url), probe: () => Promise.resolve({ status: 404 }) },
+    });
+    FakeSocket.all.at(-1)!.drop();
+    await flushPromises();
+    expect(wrapper.get('.refused').text()).toBe('This session no longer exists on the server.');
+    expect(wrapper.text()).not.toContain('Reconnecting');
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
   it('disposes the terminal and closes the socket when the tab goes', async () => {
     const { wrapper, socket, term } = await view();
     wrapper.unmount();

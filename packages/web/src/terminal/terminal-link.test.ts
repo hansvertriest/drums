@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSocket } from './fake-socket.test-support';
-import { KEYS, keySequence, openTerminalLink, terminalUrl, type LinkState } from './terminal-link';
+import { KEYS, keySequence, openTerminalLink, terminalUrl, type LinkState, type Probe } from './terminal-link';
 
 const screen = () => {
   const calls: string[] = [];
@@ -12,7 +12,7 @@ const screen = () => {
   };
 };
 
-const start = () => {
+const start = (probe: Probe = () => Promise.resolve({ status: 200 })) => {
   const s = screen();
   const states: LinkState[] = [];
   const link = openTerminalLink({
@@ -21,6 +21,7 @@ const start = () => {
     onState: (state) => states.push(state),
     socket: (url) => new FakeSocket(url),
     location: { protocol: 'http:', host: '127.0.0.1:4180' },
+    probe,
   });
   const socket = FakeSocket.all.at(-1)!;
   socket.open();
@@ -66,7 +67,7 @@ describe('the terminal link', () => {
     expect(socket.sent).toEqual([{ type: 'input', data: 'ls\r' }]);
   });
 
-  it('reconnects with backoff when the socket drops', () => {
+  it('reconnects with backoff when the socket drops', async () => {
     const { socket, states } = start();
     socket.drop();
     expect(states.at(-1)).toEqual({ phase: 'offline' });
@@ -75,10 +76,47 @@ describe('the terminal link', () => {
     vi.advanceTimersByTime(1);
     expect(FakeSocket.all).toHaveLength(2);
     FakeSocket.all[1]!.drop();
-    vi.advanceTimersByTime(999);
+    await vi.advanceTimersByTimeAsync(999);
     expect(FakeSocket.all).toHaveLength(2);
     vi.advanceTimersByTime(1);
     expect(FakeSocket.all).toHaveLength(3);
+  });
+
+  it('stops reconnecting and says why when the server no longer has the session', async () => {
+    const probed: string[] = [];
+    const { socket, states } = start((session) => {
+      probed.push(session);
+      return Promise.resolve({ status: 404, error: 'Not found' });
+    });
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(500);
+    // The first drop came after an open: no probe, just a reconnect, which the server refuses.
+    expect(probed).toEqual([]);
+    FakeSocket.all[1]!.drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(probed).toEqual(['s1']);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(states.at(-1)).toEqual({ phase: 'refused', reason: 'This session no longer exists on the server.' });
+  });
+
+  it('stops reconnecting on a 403, with the server\'s reason', async () => {
+    const { socket, states } = start(() => Promise.resolve({ status: 403, error: 'This server only answers its own page.' }));
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(500);
+    FakeSocket.all[1]!.drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(states.at(-1)).toEqual({ phase: 'refused', reason: 'The server refused this connection: This server only answers its own page.' });
+  });
+
+  it('keeps reconnecting when the server is just unreachable', async () => {
+    const { socket, states } = start(() => Promise.reject(new TypeError('Failed to fetch')));
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(500);
+    FakeSocket.all[1]!.drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeSocket.all).toHaveLength(3);
+    expect(states.at(-1)).toEqual({ phase: 'connecting' });
   });
 
   it('does not reconnect after an exit frame', () => {

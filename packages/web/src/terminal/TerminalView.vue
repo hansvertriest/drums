@@ -5,7 +5,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { KEYS, keySequence, openTerminalLink, type Key, type LinkState, type SocketLike, type TerminalLink } from './terminal-link';
+import { KEYS, keySequence, openTerminalLink, type Key, type LinkState, type Probe, type SocketLike, type TerminalLink } from './terminal-link';
 import { onThemeChange, terminalFont, terminalTheme } from './terminal-theme';
 
 /**
@@ -17,6 +17,8 @@ const props = defineProps<{
   session: OneOffSession;
   /** Tests pass a fake socket. */
   socket?: (url: string) => SocketLike;
+  /** Tests pass a fake answer to why a socket never opened. */
+  probe?: Probe;
 }>();
 
 const host = ref<HTMLElement>();
@@ -52,6 +54,7 @@ onMounted(() => {
   link = openTerminalLink({
     session: props.session.id,
     socket: props.socket,
+    probe: props.probe,
     screen: {
       reset: (data) => {
         t.reset();
@@ -105,6 +108,7 @@ defineExpose({ state });
       <button type="button" class="restart" @click="restart()">Restart</button>
       <button v-if="failure" type="button" class="fresh" @click="restart(true)">Start fresh</button>
     </div>
+    <p v-else-if="state.phase === 'refused'" class="offline refused" role="status">{{ state.reason }}</p>
     <p v-else-if="state.phase === 'offline'" class="offline" role="status">Reconnecting…</p>
     <!-- Only on touch screens (see the style): keys a phone keyboard lacks. Pointer down keeps the terminal's focus. -->
     <div class="keys" aria-label="Terminal keys">
@@ -147,7 +151,8 @@ defineExpose({ state });
   color: var(--muted);
   font: 12.5px var(--sans);
 }
-.exit.failed {
+.exit.failed,
+.refused {
   background: var(--del-bg);
   color: var(--del);
 }
