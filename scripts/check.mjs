@@ -8,7 +8,8 @@
 //
 //   --base      attach to this URL; without it the script starts drums itself on a
 //               throwaway DRUMS_HOME (a temp dir, seeded with a demo workspace and a
-//               one-off session) so your real ~/.drums is never touched; each device
+//               one-off session running the fake `claude` in
+//               scripts/check-fake-claude.mjs) so your real ~/.drums and the API are never touched; each device
 //               gets a fresh one, so one pass never sees what another changed
 //   --no-build  when starting: skip `npm run build` (use the dist that is there)
 //   --keep      when starting: leave the last device's server running and print its URL
@@ -25,7 +26,7 @@
 // Playwright is a devDependency; if its browser is missing run `npx playwright install chromium`.
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -34,6 +35,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEMO_WORKSPACE = 'check-demo';
 const DEMO_SESSION = 'check-session';
+const DEMO_CLAUDE_SESSION = '00000000-0000-4000-8000-00000000c1a0';
+/** The fake `claude` the seeded server's one-off sessions run. */
+const FAKE_CLAUDE = join(dirname(fileURLToPath(import.meta.url)), 'check-fake-claude.mjs');
 /** What a started server is checked on: Mission Control, a workspace, an artifact in it, Settings and a one-off session tab. */
 const ROUTES = ['/#/', `/#/w/${DEMO_WORKSPACE}`, `/#/w/${DEMO_WORKSPACE}/a/a1`, '/#/settings/roles', `/#/s/${DEMO_SESSION}`];
 
@@ -65,7 +69,7 @@ const json = (file, value) => {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 };
 
-/** Files in the store's layout (spec §8): one finished workspace with an artifact and a thread, and one idle one-off session. No agent ever runs. */
+/** Files in the store's layout (spec §8): one finished workspace with an artifact and a thread, and one exited one-off session, whose tab starts the fake `claude`. No agent ever runs. */
 function seed(home) {
   const now = Date.now();
   const at = (minutesAgo) => new Date(now - minutesAgo * 60_000).toISOString();
@@ -102,24 +106,35 @@ function seed(home) {
   ];
   posts.forEach((post, i) => json(join(data, 'posts', `${String(i + 1).padStart(4, '0')}.json`), { ...post, seq: i + 1 }));
 
+  // The session runs the fake `claude` (scripts/check-fake-claude.mjs) in a folder under the temp home,
+  // trusted there, and resumes a seeded transcript so the header has tokens and dollars to show.
+  mkdirSync(join(home, 'project'), { recursive: true });
+  const folder = realpathSync(join(home, 'project'));
+  json(join(home, 'trusted-folders.json'), [folder]);
   const session = join(home, 'sessions', DEMO_SESSION);
   json(join(session, 'session.json'), {
     id: DEMO_SESSION,
-    folder: ROOT,
+    folder,
+    claudeSessionId: DEMO_CLAUDE_SESSION,
     title: 'Seeded session',
-    status: 'idle',
+    status: 'exited',
     open: true,
-    cost: { costUsd: 0.12, inputTokens: 1200, outputTokens: 340, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 1 },
+    cost: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 },
     createdAt: at(30),
     lastActiveAt: at(25),
   });
-  const log = [
-    { kind: 'user', text: 'What is in this folder?' },
-    { kind: 'tool', tool: 'Bash', summary: 'ls' },
-    { kind: 'assistant', text: 'The drums repo: `packages/`, `docs/` and `scripts/`.' },
-    { kind: 'turn-ended', outcome: 'success' },
+  const transcript = [
+    { type: 'user', message: { role: 'user', content: 'What is in this folder?' }, timestamp: at(29) },
+    {
+      type: 'assistant',
+      message: { id: 'msg_1', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Nothing yet.' }], usage: { input_tokens: 1200, output_tokens: 340, cache_read_input_tokens: 5000, cache_creation_input_tokens: 0 } },
+      timestamp: at(28),
+    },
+    { type: 'cost-state', totalCostUSD: 0.12 },
   ];
-  log.forEach((entry, i) => json(join(session, 'log', `${String(i + 1).padStart(4, '0')}.json`), { ...entry, seq: i + 1, at: at(29 - i) }));
+  const projectDir = join(home, '.claude', 'projects', folder.replace(/[^A-Za-z0-9]/g, '-'));
+  mkdirSync(projectDir, { recursive: true });
+  writeFileSync(join(projectDir, `${DEMO_CLAUDE_SESSION}.jsonl`), `${transcript.map((line) => JSON.stringify(line)).join('\n')}\n`);
 }
 
 const freePort = () =>
@@ -154,7 +169,13 @@ async function startDrums() {
   const home = mkdtempSync(join(tmpdir(), 'drums-check-'));
   seed(home);
   const port = await freePort();
-  const env = { ...process.env, DRUMS_HOME: home, DRUMS_WORKSPACES_ROOT: join(home, 'workspaces') };
+  const env = {
+    ...process.env,
+    DRUMS_HOME: home,
+    DRUMS_WORKSPACES_ROOT: join(home, 'workspaces'),
+    DRUMS_CLAUDE_PATH: FAKE_CLAUDE,
+    CLAUDE_CONFIG_DIR: join(home, '.claude'),
+  };
   const child = spawn(process.execPath, [join(ROOT, 'packages/cli/dist/main.js'), '--port', String(port), '--no-open'], {
     cwd: ROOT,
     env,
