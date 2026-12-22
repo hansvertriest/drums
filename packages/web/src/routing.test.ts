@@ -26,7 +26,7 @@ const list: WorkspaceSummary[] = [
   { id: 'w2', goal: 'Two', status: 'idle' },
 ];
 const cost = { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 };
-const s1: OneOffSession = { id: 's1', folder: '/code/s1', title: 'Session', status: 'idle', open: true, cost, createdAt: at, lastActiveAt: at };
+const s1: OneOffSession = { id: 's1', folder: '/code/s1', claudeSessionId: 'c1', title: 'Session', status: 'running', open: true, cost, createdAt: at, lastActiveAt: at };
 
 class FakeEventSource {
   onmessage?: (message: { data: string }) => void;

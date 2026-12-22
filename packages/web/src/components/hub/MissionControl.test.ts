@@ -25,8 +25,9 @@ const entry = (workspace: string, artifact: string, version: number, note = 'Rea
 const closed: OneOffSession = {
   id: 's1',
   folder: '/code/drums',
+  claudeSessionId: 'c1',
   title: 'Fix the flaky test',
-  status: 'idle',
+  status: 'exited',
   open: false,
   cost: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 },
   createdAt: at,

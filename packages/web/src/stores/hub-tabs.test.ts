@@ -1,16 +1,17 @@
-import type { OneOffSession, SessionLogEntry } from '@drums/protocol';
+import type { OneOffSession } from '@drums/protocol';
 import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mergeLog, parseHash, sessionHash, useHubTabs, workspaceHash } from './hub-tabs';
+import { parseHash, sessionDot, sessionHash, useHubTabs, workspaceHash } from './hub-tabs';
 
 const at = (minute: number) => `2026-01-01T10:${String(minute).padStart(2, '0')}:00.000Z`;
 const cost = { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 };
 const session = (id: string, minute: number, rest: Partial<OneOffSession> = {}): OneOffSession => ({
   id,
   folder: `/code/${id}`,
+  claudeSessionId: `claude-${id}`,
   title: `Session ${id}`,
-  status: 'idle',
+  status: 'running',
   open: true,
   cost,
   createdAt: at(minute),
@@ -38,10 +39,15 @@ describe('the hash', () => {
   });
 });
 
-describe('a session log', () => {
-  const entry = (seq: number): SessionLogEntry => ({ seq, at: at(seq), kind: 'assistant', text: `#${seq}` });
-  it('keeps each entry once, in order, whether it came by reload or live', () => {
-    expect(mergeLog([entry(1), entry(2)], [entry(3), entry(2)]).map((e) => e.seq)).toEqual([1, 2, 3]);
+describe('a session dot', () => {
+  it.each([
+    [{ status: 'running', activity: 'working' }, 'running'],
+    [{ status: 'running', activity: 'idle' }, 'idle'],
+    [{ status: 'running' }, 'idle'],
+    [{ status: 'exited' }, 'idle'],
+    [{ status: 'error', error: 'No claude.' }, 'failed'],
+  ] as const)('shows %j as %s', (rest, dot) => {
+    expect(sessionDot(session('a', 1, rest))).toBe(dot);
   });
 });
 
@@ -143,26 +149,11 @@ describe('the tabs', () => {
     expect(hub.active).toBe('a');
   });
 
-  it('take session changes and log entries from the hub stream', async () => {
+  it('take session changes from the hub stream', async () => {
     const hub = await started();
-    await hub.loadLog('a');
-    hub.onEvent({ type: 'session.updated', session: session('a', 1, { status: 'working', title: 'Renamed' }) });
-    hub.onEvent({ type: 'session.event', session: 'a', entry: { seq: 1, at: at(1), kind: 'user', text: 'hi' } });
-    hub.onEvent({ type: 'session.event', session: 'a', entry: { seq: 1, at: at(1), kind: 'user', text: 'hi' } });
+    hub.onEvent({ type: 'session.updated', session: session('a', 1, { status: 'exited', title: 'Renamed' }) });
     hub.onEvent({ type: 'session.added', session: session('z', 20) });
-    expect(hub.tabs.find((tab) => tab.id === 'a')).toMatchObject({ session: { status: 'working', title: 'Renamed' } });
-    expect(hub.logs.a).toHaveLength(1);
+    expect(hub.tabs.find((tab) => tab.id === 'a')).toMatchObject({ session: { status: 'exited', title: 'Renamed' } });
     expect(hub.tabs.at(-1)?.id).toBe('z');
-  });
-
-  it('keep an entry that arrives while the log is loading, though the GET was read before it', async () => {
-    const hub = await started();
-    let answer: (response: Response) => void = () => undefined;
-    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
-    const loading = hub.loadLog('a');
-    hub.onEvent({ type: 'session.event', session: 'a', entry: { seq: 2, at: at(2), kind: 'assistant', text: 'live' } });
-    answer(json({ session: session('a', 1), log: [{ seq: 1, at: at(1), kind: 'user', text: 'hi' }] }));
-    await loading;
-    expect(hub.logs.a?.map((e) => e.seq)).toEqual([1, 2]);
   });
 });

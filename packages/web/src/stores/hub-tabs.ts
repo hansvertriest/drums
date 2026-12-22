@@ -1,4 +1,4 @@
-import type { HubEvent, OneOffSession, PermissionDecision, SessionLogEntry } from '@drums/protocol';
+import type { HubEvent, OneOffSession } from '@drums/protocol';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api } from '../api/client';
@@ -40,22 +40,17 @@ export const isMissionHash = (hash: string) => parseHash(hash).kind !== 'session
  */
 export type HubTab = { kind: 'mission-control'; id: 'mission-control'; route: string } | { kind: 'session'; id: string; session: OneOffSession; route: string };
 
-/** The status dot of a session, in `StatusDot`'s words: working pulses, waiting needs you, error failed, idle plain. */
-export const sessionDot = (session: OneOffSession) =>
-  ({ working: 'running', 'waiting-permission': 'input', error: 'failed', idle: 'idle' })[session.status];
-
-/** Log entries by seq, each once, oldest first: a reload and the live stream may both carry one. */
-export function mergeLog(a: readonly SessionLogEntry[], b: readonly SessionLogEntry[]): SessionLogEntry[] {
-  const bySeq = new Map<number, SessionLogEntry>();
-  for (const entry of [...a, ...b]) bySeq.set(entry.seq, entry);
-  return [...bySeq.values()].sort((x, y) => x.seq - y.seq);
-}
+/** The status dot of a session, in `StatusDot`'s words: a running terminal that works pulses, one waiting for the user and an exited one are plain, an error failed. */
+export const sessionDot = (session: OneOffSession): 'running' | 'idle' | 'failed' => {
+  if (session.status === 'error') return 'failed';
+  return session.status === 'running' && session.activity === 'working' ? 'running' : 'idle';
+};
 
 /**
  * @mechanic hub-tabs
  * @responsibility Own the browser's tab model: Mission Control pinned first, one tab per open one-off session, and which tab and route is active.
  * @hides The hash scheme (`#/` Mission Control, `#/w/<workspace>` and `#/w/<workspace>/a/<artifact>` the workspace view inside tab 1, `#/s/<session>` a session tab), that the tab set is restored from the server's open sessions rather than stored in the browser, the ordering, and the last folder used (the folder of the newest session) as the new tab's preselection.
- * @interface `tabs`, `active`, `recent`, `lastFolder`, `folders`; `openNew(folder)`, `switchTo(tab)`, `replaceRoute(hash)`, `close(id)`, `reopen(id)`, `rename(id, title)`, `openWorkspace(id, artifact?)`, and a session's `log`, `send`, `interrupt`, `answer`.
+ * @interface `tabs`, `active`, `recent`, `lastFolder`, `folders`; `openNew(folder)`, `switchTo(tab)`, `replaceRoute(hash)`, `close(id)`, `reopen(id)`, `rename(id, title)`, `openWorkspace(id, artifact?)`. The terminal itself is `terminal-view`'s.
  * @dependsOn hub-tab, one-off-sessions
  * @rejected Tabs kept in localStorage: they differ per device and drift from the server's sessions, which already know which are open.
  * @rejected Workspaces as tabs as well: two ways to reach a workspace, for little gain (rule r6).
@@ -65,8 +60,6 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   const hubStream = useHubStream();
   /** Every session the server knows, open or closed. */
   const sessions = ref<OneOffSession[]>([]);
-  /** Logs of the sessions shown so far, by session id. */
-  const logs = ref<Record<string, SessionLogEntry[]>>({});
   /** The quick picks the server offers: the configured repos. */
   const projectFolders = ref<string[]>([]);
   const hash = ref(window.location.hash);
@@ -108,7 +101,7 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     else follow();
   };
 
-  /** The hash changed: a session tab that isn't open is opened, an unknown one leads back to Mission Control. Its view loads the log. */
+  /** The hash changed: a session tab that isn't open is opened, an unknown one leads back to Mission Control. */
   const follow = () => {
     hash.value = window.location.hash;
     if (isMissionHash(hash.value)) missionRoute.value = hash.value || '#/';
@@ -121,20 +114,6 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     else if (!session.open) void reopen(session.id).catch(ui.report);
   };
 
-  /** Entries that arrived while a log's first load was on its way: the load may have been read before them. */
-  const arriving = new Map<string, SessionLogEntry[]>();
-  const loadLog = async (id: string) => {
-    // Already subscribed to the hub stream: catch what comes during the GET, then merge it in by seq.
-    if (!logs.value[id]) arriving.set(id, arriving.get(id) ?? []);
-    try {
-      const detail = await api.session(id);
-      upsert(detail.session);
-      logs.value = { ...logs.value, [id]: mergeLog(mergeLog(detail.log, arriving.get(id) ?? []), logs.value[id] ?? []) };
-    } finally {
-      arriving.delete(id);
-    }
-  };
-
   const reload = async () => {
     const [list, picks] = await Promise.all([api.sessions(), api.folders().catch(() => [])]);
     // A `session.updated` that came while the list was on its way may be newer than what the list says.
@@ -145,18 +124,11 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     });
     projectFolders.value = picks;
     loaded.value = true;
-    // Logs shown before a reconnect may have missed entries.
-    await Promise.all(Object.keys(logs.value).map((id) => loadLog(id)));
     follow();
   };
 
   const onEvent = (event: HubEvent) => {
-    if (event.type === 'session.event') {
-      const log = logs.value[event.session];
-      // A log not loaded yet comes whole when it is shown; one loading now keeps the entry for the merge.
-      if (log) logs.value = { ...logs.value, [event.session]: mergeLog(log, [event.entry]) };
-      else arriving.get(event.session)?.push(event.entry);
-    } else if (event.type === 'session.added' || event.type === 'session.updated') upsert(event.session);
+    if (event.type === 'session.added' || event.type === 'session.updated') upsert(event.session);
   };
 
   let unsubscribe: (() => void) | undefined;
@@ -187,7 +159,6 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   const openNew = async (folder: string, message?: string, trust = false) => {
     const session = await api.createSession(folder, message, trust);
     upsert(session);
-    logs.value = { ...logs.value, [session.id]: logs.value[session.id] ?? [] };
     go(sessionHash(session.id));
     return session;
   };
@@ -206,13 +177,9 @@ export const useHubTabs = defineStore('hub-tabs', () => {
   };
 
   const rename = async (id: string, title: string) => upsert(await api.updateSession(id, { title }));
-  const send = async (id: string, text: string) => upsert(await api.sendToSession(id, text));
-  const interrupt = (id: string) => api.interruptSession(id);
-  const answer = (id: string, request: string, decision: PermissionDecision) => api.answerSessionPermission(id, request, decision);
 
   return {
     sessions,
-    logs,
     tabs,
     route,
     pageRoute,
@@ -224,7 +191,6 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     start,
     stop,
     onEvent,
-    loadLog,
     switchTo,
     replaceRoute,
     openWorkspace,
@@ -232,8 +198,5 @@ export const useHubTabs = defineStore('hub-tabs', () => {
     close,
     reopen,
     rename,
-    send,
-    interrupt,
-    answer,
   };
 });

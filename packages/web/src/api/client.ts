@@ -26,7 +26,6 @@ import {
   WorkspaceList,
   FolderList,
   OneOffSession,
-  SessionDetail,
   SessionList,
   WorkspaceMetrics,
   WorkspaceState,
@@ -143,15 +142,10 @@ export const api = {
   strategyVersion: (id: string, version: number) => request(`${strategyPath(id)}/versions/${version}`, StrategyVersion),
   /** One-off sessions: plain Claude Code sessions that belong to no workspace. */
   sessions: () => request('/api/sessions', SessionList),
-  session: (id: string) => request(sessionPath(id), SessionDetail),
   /** `trust`: the user confirmed the folder. Without it an untrusted folder is refused with code `untrusted-folder`. */
   createSession: (folder: string, message?: string, trust = false) =>
     request('/api/sessions', OneOffSession, withBody('POST', { folder, ...(message ? { message } : {}), ...(trust ? { trust: true } : {}) })),
   updateSession: (id: string, change: UpdateSessionRequest) => request(sessionPath(id), OneOffSession, withBody('PATCH', change)),
-  sendToSession: (id: string, text: string) => request(`${sessionPath(id)}/messages`, OneOffSession, withBody('POST', { text })),
-  interruptSession: (id: string) => request<void>(`${sessionPath(id)}/interrupt`, undefined, { method: 'POST' }),
-  answerSessionPermission: (id: string, requestId: string, decision: PermissionDecision) =>
-    request<void>(`${sessionPath(id)}/permissions/${encodeURIComponent(requestId)}`, undefined, withBody('POST', { decision })),
   /** What waits for the user's eyes across all workspaces, newest first. */
   reviewShelf: () => request('/api/review-shelf', ReviewShelf),
   markSeen: (ws: string, artifact: string, version: VersionNumber) =>

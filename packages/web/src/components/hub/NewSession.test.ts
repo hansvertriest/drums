@@ -16,7 +16,7 @@ beforeEach(() => {
     if (path !== '/api/sessions' || init?.method !== 'POST') return json({ error: 'no' }, 404);
     const body = JSON.parse(init.body as string);
     if (!body.trust) return json({ error: 'Trust it?', code: 'untrusted-folder' }, 409);
-    return json({ id: 'n', folder: body.folder, title: 'New session', status: 'idle', open: true, cost, createdAt: at, lastActiveAt: at }, 201);
+    return json({ id: 'n', folder: body.folder, claudeSessionId: 'c-n', title: 'New session', status: 'running', open: true, cost, createdAt: at, lastActiveAt: at }, 201);
   });
   vi.stubGlobal('fetch', fetchMock);
 });
