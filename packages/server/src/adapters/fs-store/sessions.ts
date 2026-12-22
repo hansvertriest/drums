@@ -1,22 +1,20 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createTurns, type OneOffSessionStore } from '@drums/core';
-import { OneOffSession, OneOffSessionId, SessionLogEntry } from '@drums/protocol';
+import { createTurns, StoredOneOffSession, type OneOffSessionStore } from '@drums/core';
+import { OneOffSession, OneOffSessionId } from '@drums/protocol';
 import { readJson, toJson, writeAtomic, writeNew } from './files.js';
-import { createSequence } from './sequence.js';
 
 /**
- * One-off sessions on files, apart from the workspaces: `<root>/<id>/session.json`, and the log as
- * one numbered file per entry in `<root>/<id>/log/`, so appending never rewrites what is there.
+ * One-off sessions on files, apart from the workspaces: `<root>/<id>/session.json`. One written by the old
+ * SDK path is read as a terminal session, and written that way on its next change. Its `log/` is no longer read.
  */
 export function createFsSessionStore(root: string): OneOffSessionStore {
   const folder = (id: string) => join(root, OneOffSessionId.parse(id));
   const file = (id: string) => join(folder(id), 'session.json');
-  const log = (id: string) => createSequence(() => join(folder(id), 'log'), SessionLogEntry);
   /** One at a time per session, so concurrent read-change-writes don't lose each other's changes. */
   const inTurn = createTurns();
 
-  const getSession: OneOffSessionStore['getSession'] = async (id) => readJson(file(id), OneOffSession);
+  const getSession: OneOffSessionStore['getSession'] = async (id) => readJson(file(id), StoredOneOffSession);
 
   return {
     async listSessions() {
@@ -40,7 +38,5 @@ export function createFsSessionStore(root: string): OneOffSessionStore {
         await writeAtomic(file(id), toJson(next));
         return next;
       }),
-    appendSessionEntry: (id, draft) => log(id).append(draft),
-    listSessionEntries: (id) => log(id).list(),
   };
 }

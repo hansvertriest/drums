@@ -1,8 +1,9 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createServices, roles as builtInRoles, createToolRegistry, createTurnCheckRegistry, type AgentBackend, type CodeReview, type Git, type RolePicker } from '@drums/core';
+import { createArtifactKindRegistry, createEventBus, createRoleRegistry, createServices, roles as builtInRoles, createToolRegistry, createTurnCheckRegistry, type AgentBackend, type ClaudeCodeCli, type CodeReview, type Git, type RolePicker, type TerminalHost } from '@drums/core';
 import { createClaudeBackend } from './adapters/claude/backend.js';
 import { createClaudeRolePicker } from './adapters/claude/role-picker.js';
+import { createClaudeCodeCli, resolveClaudeBinary } from './adapters/claude-code/cli.js';
 import { createDyffleCodeReview } from './adapters/dyffle/code-review.js';
 import { createFsCustomRoles, loadCustomRoles, loadRoleOverrides } from './adapters/fs-roles/custom-roles.js';
 import { createFsRolePrompts } from './adapters/fs-roles/role-prompts.js';
@@ -11,6 +12,8 @@ import { createFsStore } from './adapters/fs-store/store.js';
 import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
 import { createLockfileDependencies } from './adapters/dependencies/lockfile.js';
 import { createExecaGit } from './adapters/git/git.js';
+import { spawnNodePty } from './adapters/pty/node-pty.js';
+import { createTerminalHost } from './adapters/pty/terminal-host.js';
 import { createSystemClock } from './adapters/system/clock.js';
 import { createConfigProjects } from './adapters/system/config-projects.js';
 import { createFsDesignFiles } from './adapters/system/design-files.js';
@@ -36,6 +39,9 @@ export interface DrumsOptions extends ConfigOverrides {
   /** Replace the adapters on git and dyffle. */
   git?: Git;
   codeReview?: CodeReview;
+  /** Replace what one-off sessions run; tests use them so they never start Claude Code. */
+  terminals?: TerminalHost;
+  claudeCli?: ClaudeCodeCli;
 }
 
 export interface RunningDrums {
@@ -56,8 +62,11 @@ const FIRST_ROLE = 'scoper';
 
 /** The composition root: the one place that builds adapters, registries and services. */
 export async function main(options: DrumsOptions): Promise<RunningDrums> {
-  const { port, host = DEFAULT_HOST, webRoot, agentBackend, rolePicker, git, codeReview, ...overrides } = options;
+  const { port, host = DEFAULT_HOST, webRoot, agentBackend, rolePicker, git, codeReview, terminals, claudeCli, ...overrides } = options;
   const config = loadConfig(overrides);
+  // Resolved once. Without it drums still runs; one-off sessions show why they can't start.
+  const claudeBinary = claudeCli ? undefined : await resolveClaudeBinary(config.claudePath);
+  if (!claudeCli && !claudeBinary) console.warn(`drums: Claude Code not found${config.claudePath ? ` at ${config.claudePath}` : ' on PATH'}; one-off sessions can't start.`);
   const clock = createSystemClock();
   const ids = createUuidIds();
   const events = createEventBus();
@@ -101,6 +110,8 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     sessionStore: createFsSessionStore(join(config.home, 'sessions')),
     // Sessions work inside the user's home, in folders they trusted once; the configured repos are trusted already.
     folders: createFsFolders({ home: homedir(), trustFile: join(config.home, 'trusted-folders.json'), trusted: config.projects }),
+    terminals: terminals ?? createTerminalHost({ spawn: spawnNodePty, clock }),
+    claudeCli: claudeCli ?? createClaudeCodeCli({ binary: claudeBinary }),
     maxParallel: config.orchestration.maxParallel,
     ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),
     ...(config.orchestration.ceilings ? { ceilings: config.orchestration.ceilings } : {}),

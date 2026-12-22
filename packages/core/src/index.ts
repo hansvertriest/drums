@@ -42,5 +42,5 @@ export type { TrackingService } from './tracking/index.js';
 export { createBuiltInStrategyRegistry, createStrategyService, type StrategyService } from './strategies/index.js';
 export { workspaceStatus } from './workspaces/status.js';
 export { createServices, type ServiceDeps, type Services } from './services.js';
-export { createOneOffSessions, IDLE_RELEASE_MS, RESUME_LOST, titleFrom, UNTITLED_SESSION, type OneOffSessions, type OneOffSessionsDeps } from './sessions/one-off-sessions.js';
+export { createOneOffSessions, QUICK_EXIT_MS, StoredOneOffSession, titleFrom, UNTITLED_SESSION, type OneOffSessions, type OneOffSessionsDeps } from './sessions/one-off-sessions.js';
 export { createReviewShelf, type ReviewShelfDeps, type ReviewShelfService } from './review/review-shelf.js';

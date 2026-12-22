@@ -1,43 +1,52 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createEventBus, createOneOffSessions, type AgentBackend, type AgentEvent, type AgentSessionOptions, type Services } from '@drums/core';
-import { OneOffSession, SessionDetail, SessionList, type HubEvent } from '@drums/protocol';
+import { createEventBus, createOneOffSessions, type Services, type TerminalSpec } from '@drums/core';
+import { createNodeWebSocket } from '@hono/node-ws';
+import { OneOffSession, SessionList, TerminalServerFrame, type HubEvent, type TerminalClientFrame } from '@drums/protocol';
+import { Hono } from 'hono';
+import { WebSocket } from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClaudeCodeCli } from '../../adapters/claude-code/cli.js';
 import { createFsSessionStore } from '../../adapters/fs-store/sessions.js';
+import { createTerminalHost, type Pty } from '../../adapters/pty/terminal-host.js';
 import { createFsFolders } from '../../adapters/system/folders.js';
 import { onError } from '../errors.js';
+import { sameOriginOnly } from '../guard.js';
+import { listen, type Listening } from '../listen.js';
 import { toHubEvent } from '../hub-stream.js';
 import type { HttpDeps } from '../route-group.js';
 import { folderRoutes } from './folders.js';
 import { sessionRoutes } from './sessions.js';
+import { terminalRoutes } from './terminal.js';
 
-/** A backend the test drives: it records what each session got and lets the test emit its events. */
-function fakeBackend() {
-  const sessions: Array<{ options: AgentSessionOptions; resumedFrom?: string; received: string[]; emit(e: AgentEvent): void; answers: string[] }> = [];
-  const open = (options: AgentSessionOptions, resumedFrom?: string) => {
-    const queue: AgentEvent[] = [];
-    let wake = () => {};
-    let ended = false;
-    const record = { options, ...(resumedFrom ? { resumedFrom } : {}), received: [] as string[], answers: [] as string[], emit: (e: AgentEvent) => (queue.push(e), wake()) };
-    sessions.push(record);
-    return {
-      events: (async function* () {
-        for (;;) {
-          const next = queue.shift();
-          if (next) yield next;
-          else if (ended) return;
-          else await new Promise<void>((resolve) => (wake = resolve));
-        }
-      })(),
-      send: async (text: string) => void record.received.push(text),
-      interrupt: async () => undefined,
-      respondPermission: async (id: string) => (record.answers.push(id), true),
-      close: () => ((ended = true), wake()),
-    };
-  };
-  const backend: AgentBackend = { start: async (o) => open(o), resume: async (id, o) => open(o, id) };
-  return { backend, sessions };
+/** A pty that only records: the test plays Claude Code. */
+class FakePty implements Pty {
+  written: string[] = [];
+  killed = false;
+  private data?: (data: string) => void;
+  private exit?: (exit: { exitCode: number }) => void;
+  constructor(readonly spec: TerminalSpec) {}
+  onData(listener: (data: string) => void) {
+    this.data = listener;
+  }
+  onExit(listener: (exit: { exitCode: number }) => void) {
+    this.exit = listener;
+  }
+  write(data: string) {
+    this.written.push(data);
+  }
+  resize() {}
+  kill() {
+    this.killed = true;
+    this.exit?.({ exitCode: 129 });
+  }
+  emit(data: string) {
+    this.data?.(data);
+  }
+  end(exitCode: number) {
+    this.exit?.({ exitCode });
+  }
 }
 
 let root: string;
@@ -56,9 +65,9 @@ afterEach(() => {
 });
 
 let booted = 0;
-/** One server run: the same files under `root`, a fresh backend and bus. */
+/** One server run: the same files under `root`, a fresh terminal host and bus, at a time the test moves. */
 function boot() {
-  const { backend, sessions: backendSessions } = fakeBackend();
+  const ptys: FakePty[] = [];
   const events = createEventBus();
   const hub: HubEvent[] = [];
   events.onAny((event) => {
@@ -66,60 +75,62 @@ function boot() {
     if (out) hub.push(out);
   });
   let n = 0;
+  let at = Date.UTC(2026, 0, 1);
+  const clock = { now: () => new Date(at), after: () => () => {} };
+  const configDir = join(root, 'claude');
   const sessions = createOneOffSessions({
-    store: createFsSessionStore(root),
-    backend,
+    store: createFsSessionStore(join(root, 'sessions')),
     events,
-    clock: { now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, n)), after: () => () => {} },
+    clock,
     ids: { next: () => `s${++booted}x${++n}` },
     folders: createFsFolders({ home, trustFile: join(root, 'trusted-folders.json'), trusted: [folder] }),
+    terminals: createTerminalHost({
+      clock,
+      spawn: (spec) => {
+        const pty = new FakePty(spec);
+        ptys.push(pty);
+        return pty;
+      },
+    }),
+    cli: createClaudeCodeCli({ binary: '/opt/claude', env: { PATH: '/bin' }, configDir }),
   });
-  const app = sessionRoutes.create({ services: { sessions } as unknown as Services } as HttpDeps);
+  const deps = { services: { sessions } as unknown as Services } as HttpDeps;
+  const app = sessionRoutes.create(deps);
   app.onError(onError);
   const json = (method: string, path: string, body?: unknown) =>
     app.request(path, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  /** Waits until the session's log on disk holds `count` entries: the service writes them as it follows the backend. */
-  const logged = (id: string, count: number) => vi.waitFor(async () => expect((await sessions.get(id)).log).toHaveLength(count));
-  return { sessions, backendSessions, hub, json, logged };
+  /** Claude Code wrote a transcript for this conversation, as it does after the first message. */
+  const transcript = (session: OneOffSession) => {
+    const dir = join(configDir, 'projects', session.folder.replace(/[^A-Za-z0-9]/g, '-'));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${session.claudeSessionId}.jsonl`), '{}\n');
+  };
+  const later = (ms: number) => void (at += ms);
+  return { sessions, ptys, hub, json, transcript, later, events, deps };
 }
 
 describe('one-off session routes', () => {
-  it('create, list, get, send, rename, close, with the hub events and the log on disk', async () => {
+  it('create, list, get, rename, close, with the hub events and the record on disk', async () => {
     const run = boot();
     const created = await run.json('POST', '/', { folder, message: 'Hello there' });
     expect(created.status).toBe(201);
     const session = OneOffSession.parse(await created.json());
-    expect(session).toMatchObject({ folder, title: 'Hello there', status: 'working', open: true });
-    expect(run.backendSessions[0]!.options).toMatchObject({ cwd: folder, plain: true });
-
-    run.backendSessions[0]!.emit({ type: 'session', sessionId: 'b1' });
-    run.backendSessions[0]!.emit({ type: 'text', text: 'Hi.' });
-    run.backendSessions[0]!.emit({ type: 'turn.ended', outcome: 'success' });
-    await run.logged(session.id, 3);
-    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).session.status).toBe('idle'));
+    expect(session).toMatchObject({ folder, title: 'Hello there', status: 'running', open: true });
+    expect(run.ptys[0]?.spec).toMatchObject({ file: '/opt/claude', args: ['--session-id', session.claudeSessionId, 'Hello there'], cwd: folder });
 
     expect(SessionList.parse(await (await run.json('GET', '/')).json()).map((s) => s.id)).toEqual([session.id]);
-    const detail = SessionDetail.parse(await (await run.json('GET', `/${session.id}`)).json());
-    expect(detail.session).toMatchObject({ status: 'idle', backendSessionId: 'b1' });
-    expect(detail.log.map((e) => e.kind)).toEqual(['user', 'assistant', 'turn-ended']);
-    expect(readdirSync(join(root, session.id, 'log'))).toHaveLength(3);
-
-    expect((await run.json('POST', `/${session.id}/messages`, { text: 'Again' })).status).toBe(200);
-    expect(run.backendSessions[0]!.received).toEqual(['Hello there', 'Again']);
-    expect((await run.json('POST', `/${session.id}/messages`, { text: 'Too soon' })).status).toBe(409);
-
-    run.backendSessions[0]!.emit({ type: 'permission.requested', id: 'p1', tool: 'Bash', title: 'Run', detail: 'ls' });
-    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).session.status).toBe('waiting-permission'));
-    expect((await run.json('POST', `/${session.id}/permissions/p1`, { decision: 'allow' })).status).toBe(204);
-    expect((await run.json('POST', `/${session.id}/permissions/p1`, { decision: 'allow' })).status).toBe(404);
-    expect((await run.json('POST', `/${session.id}/interrupt`)).status).toBe(204);
+    expect(OneOffSession.parse(await (await run.json('GET', `/${session.id}`)).json())).toEqual(session);
+    expect(readdirSync(join(root, 'sessions', session.id))).toEqual(['session.json']);
 
     const patched = OneOffSession.parse(await (await run.json('PATCH', `/${session.id}`, { title: 'Renamed', open: false })).json());
     expect(patched).toMatchObject({ title: 'Renamed', open: false });
+    expect(run.ptys[0]?.killed).toBe(true);
+    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).status).toBe('exited'));
 
     expect(run.hub.map((e) => e.type)).toContain('session.added');
-    expect(run.hub.filter((e) => e.type === 'session.event')).not.toHaveLength(0);
-    expect(run.hub.at(-1)).toMatchObject({ type: 'session.updated', session: { open: false } });
+    expect(run.hub.at(-1)).toMatchObject({ type: 'session.updated', session: { status: 'exited', open: false } });
+    // Gone with the SDK path.
+    expect((await run.json('POST', `/${session.id}/messages`, { text: 'Hi' })).status).toBe(404);
   });
 
   it('refuses what is not valid', async () => {
@@ -131,29 +142,21 @@ describe('one-off session routes', () => {
     expect((await run.json('GET', '/nope')).status).toBe(404);
     expect((await run.json('GET', '/..%2Fx')).status).toBe(400);
     const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
-    expect(session.status).toBe('idle');
+    expect(session.status).toBe('running');
     expect((await run.json('PATCH', `/${session.id}`, {})).status).toBe(400);
   });
 
-  it('after a restart, shows the lost turn as an error and resumes the backend session on the next message', async () => {
+  it('after a restart, shows a running session as exited and resumes it on the next attach', async () => {
     const first = boot();
     const session = OneOffSession.parse(await (await first.json('POST', '/', { folder, message: 'Start' })).json());
-    first.backendSessions[0]!.emit({ type: 'session', sessionId: 'b1' });
-    first.backendSessions[0]!.emit({ type: 'permission.requested', id: 'p1', tool: 'Bash', title: 'Run rm', detail: 'rm -rf dist' });
-    await first.logged(session.id, 2);
-    await vi.waitFor(async () => expect((await first.sessions.get(session.id)).session.backendSessionId).toBe('b1'));
+    first.transcript(session);
     await first.sessions.closeAll();
 
     const second = boot();
     await second.sessions.recover();
-    const detail = SessionDetail.parse(await (await second.json('GET', `/${session.id}`)).json());
-    expect(detail.session).toMatchObject({ status: 'error', backendSessionId: 'b1', title: 'Start' });
-    // The request nobody can answer any more is settled, so the tab shows no live Allow or Deny.
-    expect(detail.log.filter((e) => e.kind === 'permission-settled')).toHaveLength(1);
-    expect(detail.log.at(-1)).toMatchObject({ kind: 'error' });
-
-    expect((await second.json('POST', `/${session.id}/messages`, { text: 'Go on' })).status).toBe(200);
-    expect(second.backendSessions[0]).toMatchObject({ resumedFrom: 'b1', received: ['Go on'] });
+    expect(OneOffSession.parse(await (await second.json('GET', `/${session.id}`)).json())).toMatchObject({ status: 'exited', title: 'Start', claudeSessionId: session.claudeSessionId });
+    await second.sessions.attach(session.id, { send: () => undefined });
+    expect(second.ptys[0]?.spec.args).toEqual(['--resume', session.claudeSessionId]);
   });
 
   it('asks to trust a new folder once, and remembers the answer across restarts', async () => {
@@ -166,13 +169,89 @@ describe('one-off session routes', () => {
     expect((await run.json('POST', '/', { folder: other, trust: true })).status).toBe(201);
     expect((await boot().json('POST', '/', { folder: `${other}/` })).status).toBe(201);
   });
+});
 
-  it('refuses a message to a closed session', async () => {
+describe('the terminal WebSocket', () => {
+  /** The session routes and the terminal route behind the API's guard, on a real server. */
+  async function serveTerminal(run: ReturnType<typeof boot>) {
+    const app = new Hono();
+    const websockets = createNodeWebSocket({ app });
+    app.onError(onError);
+    app.use('/api/*', sameOriginOnly('127.0.0.1', []));
+    for (const group of [sessionRoutes, terminalRoutes]) {
+      const routes = group.create({ ...run.deps, upgradeWebSocket: websockets.upgradeWebSocket });
+      routes.onError(onError);
+      app.route(group.path, routes);
+    }
+    const listening = await listen({ app, websockets }, 0, '127.0.0.1');
+    servers.push(listening);
+    return `127.0.0.1:${listening.port}`;
+  }
+  const servers: Listening[] = [];
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map((s) => s.close()));
+  });
+
+  /** A socket and the frames it got. `next(type)` waits for the next frame of that type. */
+  function connect(url: string, origin?: string) {
+    const socket = new WebSocket(url, origin ? { origin } : {});
+    const frames: TerminalServerFrame[] = [];
+    socket.on('message', (data: Buffer) => frames.push(TerminalServerFrame.parse(JSON.parse(data.toString()))));
+    const opened = new Promise<number>((resolve) => {
+      socket.once('open', () => resolve(101));
+      socket.once('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      socket.once('error', () => resolve(0));
+    });
+    const send = (frame: TerminalClientFrame) => socket.send(JSON.stringify(frame));
+    const seen = (count: number) => vi.waitFor(() => expect(frames.length).toBeGreaterThanOrEqual(count));
+    return { socket, frames, opened, send, seen };
+  }
+
+  it('refuses another origin or host before anything starts', async () => {
     const run = boot();
+    const host = await serveTerminal(run);
     const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
-    await run.json('PATCH', `/${session.id}`, { open: false });
-    expect((await run.json('POST', `/${session.id}/messages`, { text: 'Hi' })).status).toBe(409);
-    expect(run.backendSessions).toHaveLength(0);
+    run.ptys[0]?.end(0);
+    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).status).toBe('exited'));
+    expect(await connect(`ws://${host}/api/sessions/${session.id}/terminal`, 'http://evil.example').opened).toBe(403);
+    const port = host.split(':')[1];
+    expect(await connect(`ws://localhost.evil.example:${port}/api/sessions/${session.id}/terminal`).opened).toBe(0);
+    expect(await connect(`ws://${host}/api/sessions/nope/terminal`, `http://${host}`).opened).toBe(404);
+    expect(run.ptys).toHaveLength(1);
+  });
+
+  it('replays, streams both ways, and restarts fresh after an exit', async () => {
+    const run = boot();
+    const host = await serveTerminal(run);
+    const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
+    run.ptys[0]?.emit('welcome');
+    const client = connect(`ws://${host}/api/sessions/${session.id}/terminal`, `http://${host}`);
+    expect(await client.opened).toBe(101);
+    await client.seen(2);
+    expect(client.frames).toEqual([{ type: 'output', data: 'welcome', replay: true }, { type: 'ready' }]);
+
+    client.send({ type: 'input', data: 'hi\r' });
+    client.send({ type: 'resize', cols: 100, rows: 30 });
+    await vi.waitFor(() => expect(run.ptys[0]?.written).toEqual(['hi\r']));
+    run.ptys[0]?.emit('there');
+    await client.seen(3);
+    expect(client.frames[2]).toEqual({ type: 'output', data: 'there' });
+
+    run.ptys[0]?.end(1);
+    await client.seen(4);
+    expect(client.frames[3]).toEqual({ type: 'exit', code: 1 });
+    await vi.waitFor(async () => expect((await run.sessions.get(session.id)).status).toBe('error'));
+
+    client.send({ type: 'restart', fresh: true });
+    await client.seen(6);
+    expect(client.frames.slice(4)).toEqual([{ type: 'output', data: '', replay: true }, { type: 'ready' }]);
+    const fresh = await run.sessions.get(session.id);
+    expect(fresh).toMatchObject({ status: 'running' });
+    expect(fresh.claudeSessionId).not.toBe(session.claudeSessionId);
+    expect(run.ptys[1]?.spec.args).toEqual(['--session-id', fresh.claudeSessionId]);
+    // Junk is ignored, not fatal.
+    client.socket.send('not json');
+    client.socket.close();
   });
 });
 

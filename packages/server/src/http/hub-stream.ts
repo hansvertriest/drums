@@ -16,7 +16,6 @@ const changed = (event: { workspace: string }): HubEvent => ({ type: WORKSPACES_
 const TO_HUB: Projection = {
   'session.added': (event) => event,
   'session.updated': (event) => event,
-  'session.event': (event) => event,
   'artifact.version': ({ workspace, artifact, version }) => {
     const found = artifact.versions.find((v) => v.version === version);
     return found && { type: 'artifact.version', workspace, artifact: artifact.id, title: artifact.title, version, by: found.by, note: found.note, at: found.at };

@@ -1,76 +1,55 @@
 import { z } from 'zod';
 import { UsageTotals } from './metrics.js';
-import { TurnUsage } from './usage.js';
 
 /** Ends up in file paths and URLs, like the other ids. */
 export const OneOffSessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export type OneOffSessionId = z.infer<typeof OneOffSessionId>;
 
-/** `waiting-permission`: a call waits on the user. `error`: the last turn or the backend failed, or its folder is gone; the next message tries again. */
-export const OneOffSessionStatus = z.enum(['idle', 'working', 'waiting-permission', 'error']);
+/**
+ * Whether a terminal runs. `exited`: none runs, and the next attach starts it, resuming the conversation.
+ * `error`: it couldn't start, or Claude Code exited right away (a failed resume); `error` on the session says why.
+ */
+export const OneOffSessionStatus = z.enum(['running', 'exited', 'error']);
 export type OneOffSessionStatus = z.infer<typeof OneOffSessionStatus>;
+
+/** Best effort, while it runs: is Claude Code working on a turn, or waiting for the user? */
+export const OneOffSessionActivity = z.enum(['working', 'idle']);
+export type OneOffSessionActivity = z.infer<typeof OneOffSessionActivity>;
 
 /**
  * @entity one-off-session
- * @holds One plain Claude Code session outside any workspace: id, folder, backend session id, title, status (idle, working, waiting for permission, error), open (shown as a tab) or closed, cost (usage and dollars), created and last-active times, and its append-only log of events (user messages, assistant text, tool calls and results, permission requests).
+ * @holds One plain Claude Code session outside any workspace: id, folder, the Claude session id (a uuid drums generates at creation), title, status (running, exited, error, with the reason for an error) and a best-effort activity (working or idle) while running, open (shown as a tab) or closed, cost (tokens, and dollars as a lower bound), created and last-active times. No event log and no permission state: the conversation lives in Claude Code's own transcript.
  * @invariant It has no workspace, no role, no tasks and no artifacts.
  * @invariant The folder is fixed at creation, and was inside the user's home and trusted then.
- * @invariant The backend session id is set after the first turn, and changes only when the old one can't be resumed: then the log says a fresh one started.
- * @invariant The log is append-only and cost only grows.
- * @invariant No budget ever blocks it.
+ * @invariant The Claude session id is set at creation, and changes only when the user starts fresh; a reopen or a restart resumes that same id.
+ * @invariant Status says whether a terminal runs, not what the user sees: exited and error mean the next attach starts it again.
+ * @invariant Cost only grows; no budget ever blocks it.
  */
 export const OneOffSession = z.object({
   id: OneOffSessionId,
   /** Absolute. */
   folder: z.string().min(1),
-  /** Absent until the backend reports one; then what a restart resumes. */
-  backendSessionId: z.string().min(1).optional(),
+  /** The conversation's id in Claude Code: `--session-id` starts it, `--resume` carries it on. */
+  claudeSessionId: z.string().min(1).max(128),
   title: z.string().min(1).max(200),
   status: OneOffSessionStatus,
+  /** Why it is in `error`. */
+  error: z.string().optional(),
+  /** Only while it runs, and only once the transcript tells. */
+  activity: OneOffSessionActivity.optional(),
   /** Shown as a tab. A closed session is kept, so it can be reopened. */
   open: z.boolean(),
-  /** Summed from each turn's usage. A lower bound: a resumed session's first turn may report none, and a turn cut off by closing the tab reports none. */
+  /** Tokens as Claude Code's transcript has them. Dollars are the last total it wrote down, so at least that much. */
   cost: UsageTotals,
   createdAt: z.iso.datetime(),
   lastActiveAt: z.iso.datetime(),
 });
 export type OneOffSession = z.infer<typeof OneOffSession>;
 
-/** How a permission request ended: answered by the user, or `expired` when the turn it belonged to ended. */
-export const SessionPermissionOutcome = z.enum(['allowed', 'denied', 'expired']);
-export type SessionPermissionOutcome = z.infer<typeof SessionPermissionOutcome>;
-
-/** One thing that happened in a session, as the chat replays it. */
-export const SessionLogEntryBody = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('user'), text: z.string() }),
-  z.object({ kind: z.literal('assistant'), text: z.string() }),
-  /** A tool call, summarised: the backend reports the call, not its result. */
-  z.object({ kind: z.literal('tool'), tool: z.string(), summary: z.string() }),
-  z.object({ kind: z.literal('permission-requested'), id: z.string().min(1), tool: z.string(), title: z.string(), detail: z.string() }),
-  z.object({ kind: z.literal('permission-settled'), id: z.string().min(1), outcome: SessionPermissionOutcome }),
-  /** `stopped`: the user interrupted it. */
-  z.object({
-    kind: z.literal('turn-ended'),
-    outcome: z.enum(['success', 'error', 'stopped', 'limited', 'ceiling']),
-    error: z.string().optional(),
-    until: z.string().optional(),
-    usage: TurnUsage.optional(),
-  }),
-  /** The backend session died or could not start. */
-  z.object({ kind: z.literal('error'), message: z.string() }),
-  /** Something the user should know that is no failure, such as a fresh backend session in place of one that couldn't be resumed. */
-  z.object({ kind: z.literal('notice'), text: z.string() }),
-]);
-export type SessionLogEntryBody = z.infer<typeof SessionLogEntryBody>;
-
-export const SessionLogEntry = z.intersection(z.object({ seq: z.number().int().positive(), at: z.iso.datetime() }), SessionLogEntryBody);
-export type SessionLogEntry = z.infer<typeof SessionLogEntry>;
-export type SessionLogDraft = SessionLogEntryBody & { at: string };
-
 // API
 
 /**
- * `message`: the first thing to say, sent right away. Without it the session waits for one.
+ * `message`: the first thing to say, given to Claude Code as it starts. Without it Claude Code waits for the user.
  * `trust`: the user confirmed the folder, so it is remembered as trusted. An untrusted folder is refused with 409 and code `untrusted-folder`.
  */
 export const CreateSessionRequest = z.object({
@@ -83,13 +62,6 @@ export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
 /** Open ones and closed ones, most recently active first. */
 export const SessionList = z.array(OneOffSession);
 export type SessionList = z.infer<typeof SessionList>;
-
-/** One session with its whole log, oldest entry first, for replay. */
-export const SessionDetail = z.object({ session: OneOffSession, log: z.array(SessionLogEntry) });
-export type SessionDetail = z.infer<typeof SessionDetail>;
-
-export const SendSessionMessageRequest = z.object({ text: z.string().trim().min(1).max(100_000) });
-export type SendSessionMessageRequest = z.infer<typeof SendSessionMessageRequest>;
 
 /** Rename, close (`open: false`) or reopen (`open: true`). */
 export const UpdateSessionRequest = z

@@ -8,7 +8,7 @@ import { Decision } from './decision.js';
 import { HeldMessage } from './held.js';
 import { Task } from './task.js';
 import { TurnRecord } from './usage.js';
-import { OneOffSession, OneOffSessionId, SessionLogEntry } from './one-off-session.js';
+import { OneOffSession } from './one-off-session.js';
 import { ShelfEntry } from './review-shelf.js';
 
 export const AgentAddedEvent = z.object({
@@ -177,20 +177,12 @@ export const SessionAddedEvent = z.object({
 });
 export type SessionAddedEvent = z.infer<typeof SessionAddedEvent>;
 
-/** A one-off session's status, cost, last-active time, title or open flag changed. Carries the whole session. */
+/** A one-off session's status, activity, cost, last-active time, title or open flag changed. Carries the whole session. */
 export const SessionUpdatedEvent = z.object({
   type: z.literal('session.updated'),
   session: OneOffSession,
 });
 export type SessionUpdatedEvent = z.infer<typeof SessionUpdatedEvent>;
-
-/** One entry appended to a one-off session's log. */
-export const SessionLogEvent = z.object({
-  type: z.literal('session.event'),
-  session: OneOffSessionId,
-  entry: SessionLogEntry,
-});
-export type SessionLogEvent = z.infer<typeof SessionLogEvent>;
 
 /** Everything `core` announces. Add a member here to add an event. */
 export const DomainEvent = z.discriminatedUnion('type', [
@@ -215,7 +207,6 @@ export const DomainEvent = z.discriminatedUnion('type', [
   WorkspaceChangedEvent,
   SessionAddedEvent,
   SessionUpdatedEvent,
-  SessionLogEvent,
 ]);
 export type DomainEvent = z.infer<typeof DomainEvent>;
 
@@ -256,7 +247,6 @@ export type HubWorkspacesChangedEvent = z.infer<typeof HubWorkspacesChangedEvent
 export const HubEvent = z.discriminatedUnion('type', [
   SessionAddedEvent,
   SessionUpdatedEvent,
-  SessionLogEvent,
   HubArtifactVersionEvent,
   ArtifactSeenEvent,
   HubWorkspacesChangedEvent,

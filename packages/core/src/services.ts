@@ -19,7 +19,9 @@ import type { DesignFiles } from './ports/design-files.js';
 import type { Git } from './ports/git.js';
 import type { Folders } from './ports/folders.js';
 import type { Ids } from './ports/ids.js';
+import type { ClaudeCodeCli } from './ports/claude-code-cli.js';
 import type { OneOffSessionStore } from './ports/one-off-session-store.js';
+import type { TerminalHost } from './ports/terminal-host.js';
 import { createOneOffSessions, type OneOffSessions } from './sessions/one-off-sessions.js';
 import { createReviewShelf, type ReviewShelfService } from './review/review-shelf.js';
 import type { Projects } from './ports/projects.js';
@@ -86,10 +88,14 @@ export interface ServiceDeps {
   maxRetries?: number;
   /** The model calls a task's turn may make at each size. S 20, M 40, L 70 if not given. */
   ceilings?: Ceilings;
-  /** Where one-off sessions and their logs are kept: apart from the workspaces. */
+  /** Where one-off sessions are kept: apart from the workspaces. */
   sessionStore: OneOffSessionStore;
   /** Checks a one-off session's folder. */
   folders: Folders;
+  /** Runs one-off sessions' terminals. */
+  terminals: TerminalHost;
+  /** What a one-off session's terminal runs: the Claude Code CLI. */
+  claudeCli: ClaudeCodeCli;
   /** How long a workspace's code sessions outlast the last reason to keep them, so a reload doesn't churn them. */
   sessionGraceMs: number;
 }
@@ -224,8 +230,8 @@ export function createServices(deps: ServiceDeps): Services {
     costOf: async (workspace) => (await store.listTurns(workspace)).reduce((sum, turn) => sum + (turn.usage?.costUsd ?? 0), 0),
     ...{ store, clock, ids, events, tasks, agents, artifacts, posts, feedback, code, roles, rolePicker, firstRole },
   });
-  // Its own service: it shares only the backend, the bus, the clock and the ids with the workspace services (r1).
-  const oneOffSessions = createOneOffSessions({ store: deps.sessionStore, backend, events, clock, ids, folders: deps.folders });
+  // Its own service: it shares only the bus, the clock and the ids with the workspace services (r1).
+  const oneOffSessions = createOneOffSessions({ store: deps.sessionStore, events, clock, ids, folders: deps.folders, terminals: deps.terminals, cli: deps.claudeCli });
   const reviewShelf = createReviewShelf({ store, artifacts, posts, kinds: artifactKinds, events, clock });
   return {
     posts,

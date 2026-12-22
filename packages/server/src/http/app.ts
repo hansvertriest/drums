@@ -1,4 +1,5 @@
 import { serveStatic } from '@hono/node-server/serve-static';
+import { createNodeWebSocket, type NodeWebSocket } from '@hono/node-ws';
 import { Hono } from 'hono';
 import { onError } from './errors.js';
 import { browserOrigin, isOurHost, sameOriginOnly } from './guard.js';
@@ -21,6 +22,7 @@ import { reviewShelfRoutes } from './routes/review-shelf.js';
 import { retrospectiveRoutes } from './routes/retrospective.js';
 import { roleRoutes } from './routes/roles.js';
 import { sessionRoutes } from './routes/sessions.js';
+import { terminalRoutes } from './routes/terminal.js';
 import { folderRoutes } from './routes/folders.js';
 import { speechRoutes } from './routes/speech.js';
 import { strategyRoutes } from './routes/strategies.js';
@@ -54,6 +56,7 @@ const routeGroups: readonly RouteGroup[] = [
   retrospectiveRoutes,
   speechRoutes,
   sessionRoutes,
+  terminalRoutes,
   folderRoutes,
   reviewShelfRoutes,
   hubStreamRoutes,
@@ -77,12 +80,19 @@ export interface AppOptions {
 const appCsp = (host: string | undefined, forwardedProto: string | undefined, boundHost: string, allowedHosts: readonly string[]) =>
   `frame-src ${isOurHost(host, boundHost, allowedHosts) ? `${browserOrigin(host, forwardedProto, allowedHosts)}/map/` : "'none'"}`;
 
-export function createApp(deps: HttpDeps, { webRoot, host, allowedHosts }: AppOptions): Hono {
+export interface App {
+  app: Hono;
+  /** Hands the server's upgrade requests to the app's WebSocket routes, through the same guard as every API request. */
+  websockets: Pick<NodeWebSocket, 'injectWebSocket' | 'wss'>;
+}
+
+export function createApp(deps: HttpDeps, { webRoot, host, allowedHosts }: AppOptions): App {
   const app = new Hono();
+  const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
   app.onError(onError);
   app.use('/api/*', sameOriginOnly(host, allowedHosts));
   for (const group of routeGroups) {
-    const routes = group.create(deps);
+    const routes = group.create({ ...deps, upgradeWebSocket });
     routes.onError(onError);
     app.route(group.path, routes);
   }
@@ -93,5 +103,5 @@ export function createApp(deps: HttpDeps, { webRoot, host, allowedHosts }: AppOp
   });
   app.use('*', serveStatic({ root: webRoot }));
   app.get('*', serveStatic({ root: webRoot, path: 'index.html' }));
-  return app;
+  return { app, websockets: { injectWebSocket, wss } };
 }

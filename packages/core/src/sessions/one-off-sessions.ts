@@ -1,58 +1,40 @@
 /**
  * @mechanic one-off-sessions
- * @responsibility Run plain Claude Code sessions that belong to no workspace: start one in a folder, send, interrupt, answer permissions, close, and resume it later.
- * @hides A core service next to AgentService, not inside it. Hides the backend session lifecycle (start on the first message, resume by backend session id after a restart or a reopen, end it after 15 idle minutes and resume on the next message, start fresh with a notice when a resumed one dies before it reports in), the folder policy (inside home, trusted once), the plain session options (Claude Code's own tools and prompt, no drums tools), the append-only event log and its storage, the title taken from the first message, and the cost summed from the backend's usage with the same usage arithmetic tracking uses.
- * @interface Service: `create` with a folder (and `trust` once the user confirmed it) gives a session; `list` (open and recent) and `get` (with its log); `send` text, `interrupt`, `respondPermission`, `rename`, `close` and `reopen`. It emits `session.added`, `session.updated` (status, cost, last-active, title, open) and `session.event` (one appended log entry) on the event bus.
- * @dependsOn agent-backend, event-bus, one-off-session, tracking, trusted-folder
- * @rejected A hidden one-agent workspace per session with a 'plain' role: it reuses everything, but drags in the orchestrator, tasks, turn-checks and budget guards, and fills the workspace list. Also rejected: making AgentService's workspace optional, which puts a branch on every path that today assumes a workspace.
+ * @responsibility Keep the records of plain Claude Code sessions that belong to no workspace, and give each one a running terminal on demand: create one in a trusted folder, attach to it, rename, close and reopen it.
+ * @hides A core service next to AgentService, not inside it. Hides the folder policy (inside home, trusted once), when to start a terminal and how (a fresh Claude Code session with the id drums chose, or a resume of it when Claude Code already has its transcript), handing the optional first message to the start, keeping the record in step with the terminal's life (running, exited, error: an exit with a failure code right after the start is an error), starting fresh under a new id when the user asks, and the one-time migration of sessions made by the old SDK path. It never knows how a pty, a binary or a transcript works.
+ * @interface Service: `create(folder, { trust?, first? })` gives a session and starts its terminal; `list` (open and recent) and `get`; `attach(id, client)` starts or resumes the terminal if none runs, then gives the client the scrollback and the live stream; `startFresh(id)` gives it a new conversation; `rename`, `close` (kills its terminal) and `reopen`; `recover` and `closeAll` around a restart. It emits `session.added` and `session.updated` on the event bus. No send, interrupt or permission calls: the user types into the terminal.
+ * @dependsOn event-bus, one-off-session, trusted-folder, terminal-host, claude-code-cli
+ * @rejected Keeping the SDK-driven session with drums' own log, composer and permission UI: it can never match the real CLI. Also rejected: spawning the pty and parsing the transcript inside this service, which puts node-pty and Claude Code's undocumented file format into core.
  * @invariant It never touches workspace services: no posts, tasks, artifacts, orchestrator, turn-checks or budget guards (r1).
  * @invariant Cost is recorded and no budget check ever blocks a session (r2).
  */
-import type { OneOffSession, OneOffSessionId, PermissionDecision, SessionLogEntry, SessionLogEntryBody } from '@drums/protocol';
+import { OneOffSession, UsageTotals, type OneOffSessionId } from '@drums/protocol';
+import { z } from 'zod';
 import { createTurns } from '../concurrency/turns.js';
 import { ConflictError, InvalidError, NotFoundError, UntrustedFolderError } from '../errors.js';
 import type { EventBus } from '../events/event-bus.js';
-import type { AgentBackend, AgentEvent, AgentSession, AgentSessionOptions } from '../ports/agent-backend.js';
+import type { ClaudeCodeCli } from '../ports/claude-code-cli.js';
 import type { Clock } from '../ports/clock.js';
 import type { Folders } from '../ports/folders.js';
 import type { Ids } from '../ports/ids.js';
 import type { OneOffSessionStore } from '../ports/one-off-session-store.js';
-import { addUsage, emptyUsage } from '../tracking/metrics.js';
+import type { TerminalAttachment, TerminalClient, TerminalExit, TerminalHost } from '../ports/terminal-host.js';
+import { emptyUsage } from '../tracking/metrics.js';
 
 /** The title until the first message gives it one. */
 export const UNTITLED_SESSION = 'New session';
 const TITLE_LENGTH = 60;
-/** How long an open session may sit idle before its Claude Code process ends. The next message resumes it. */
-export const IDLE_RELEASE_MS = 15 * 60_000;
-/** What the log says when a resume failed and a fresh backend session took over. */
-export const RESUME_LOST = "Couldn't resume the previous Claude session; started a fresh one. Earlier context isn't available to Claude.";
+/** An exit with a failure code this soon after the start means it never really ran, such as a resume that failed. */
+export const QUICK_EXIT_MS = 5_000;
 
 export interface OneOffSessionsDeps {
   store: OneOffSessionStore;
-  backend: AgentBackend;
   events: EventBus;
   clock: Clock;
   ids: Ids;
   folders: Folders;
-}
-
-/** What only exists while the server runs. */
-interface Live {
-  session: AgentSession;
-  /** Permission requests waiting on the user. */
-  pending: Set<string>;
-  /** Interrupt was pressed: the turn that ends next ended by it. */
-  stopping: boolean;
-  /** Closed or shutting down: whatever it still reports means nothing. */
-  abandoned: boolean;
-  /** Resumed by a stored backend session id, rather than started. */
-  resumed: boolean;
-  /** The backend reported its session id: it runs, so a resume worked. */
-  heard: boolean;
-  /** The last message sent, to send again if a fresh session takes over. */
-  lastText?: string;
-  /** Cancels the idle release that is due. */
-  cancelIdle?: () => void;
+  terminals: TerminalHost;
+  cli: ClaudeCodeCli;
 }
 
 export type OneOffSessions = ReturnType<typeof createOneOffSessions>;
@@ -64,11 +46,7 @@ export function titleFrom(text: string): string {
   return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : line;
 }
 
-const busy = (session: OneOffSession) => session.status === 'working' || session.status === 'waiting-permission';
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** Claude Code as if run in the folder: no drums prompt, tools or access rules. */
-const plainOptions = (folder: string): AgentSessionOptions => ({ cwd: folder, prompt: '', tools: [], access: 'shell-and-files', plain: true });
 
 /** A session whose folder is gone can't start or resume. */
 class FolderGoneError extends Error {
@@ -77,16 +55,37 @@ class FolderGoneError extends Error {
   }
 }
 
-/** Permission requests in a log that were never settled. */
-const unsettled = (log: SessionLogEntry[]) => {
-  const settled = new Set(log.flatMap((entry) => (entry.kind === 'permission-settled' ? [entry.id] : [])));
-  return log.flatMap((entry) => (entry.kind === 'permission-requested' && !settled.has(entry.id) ? [entry.id] : []));
-};
+/** What the SDK path stored: a backend session id once the first turn ran, a turn-based status and a log beside it. */
+const LegacyOneOffSession = z.object({
+  id: z.string(),
+  folder: z.string(),
+  backendSessionId: z.string().min(1).optional(),
+  title: z.string(),
+  status: z.enum(['idle', 'working', 'waiting-permission', 'error']),
+  open: z.boolean(),
+  cost: UsageTotals,
+  createdAt: z.string(),
+  lastActiveAt: z.string(),
+});
 
-export function createOneOffSessions({ store, backend, events, clock, ids, folders }: OneOffSessionsDeps) {
-  const live = new Map<OneOffSessionId, Live>();
-  /** Sends, closes and the like, one at a time per session, so two messages can't both start a turn. */
+/**
+ * @mechanic one-off-sessions
+ * A stored session as the store reads it: one the SDK path made becomes a terminal session. Its backend session id
+ * is the Claude session id it resumes (the SDK wrote a normal transcript); one that never ran takes its own id,
+ * a uuid too. No terminal runs after a restart, so it is `exited`. Its old log is no longer read.
+ */
+export const StoredOneOffSession = z.union([
+  OneOffSession,
+  LegacyOneOffSession.omit({ status: true }).transform(({ backendSessionId, ...rest }): OneOffSession => ({ ...rest, claudeSessionId: backendSessionId ?? rest.id, status: 'exited' })).pipe(OneOffSession),
+]);
+
+export function createOneOffSessions({ store, events, clock, ids, folders, terminals, cli }: OneOffSessionsDeps) {
+  /** Starts, closes and the like, one at a time per session, so two attaches can't both start a terminal. */
   const inTurn = createTurns();
+  /** Sessions whose terminal drums ended on purpose: their exit is no error. */
+  const stopping = new Set<OneOffSessionId>();
+  /** Shutting down: exits mean nothing any more, and `recover` sorts out the records. */
+  let closing = false;
   const now = () => clock.now().toISOString();
 
   const required = async (id: OneOffSessionId) => {
@@ -101,192 +100,60 @@ export function createOneOffSessions({ store, backend, events, clock, ids, folde
     return next;
   };
 
-  const append = async (id: OneOffSessionId, body: SessionLogEntryBody): Promise<SessionLogEntry> => {
-    const entry = await store.appendSessionEntry(id, { ...body, at: now() });
-    events.emit({ type: 'session.event', session: id, entry });
-    return entry;
-  };
-
-  /** Every request still waiting is answered by nobody now. */
-  const expirePending = async (id: OneOffSessionId, state: Live) => {
-    for (const request of [...state.pending]) await append(id, { kind: 'permission-settled', id: request, outcome: 'expired' });
-    state.pending.clear();
-  };
-
-  const backToWork = (id: OneOffSessionId, state: Live) =>
-    state.pending.size === 0 ? update(id, (s) => (s.status === 'waiting-permission' ? { ...s, status: 'working' } : s)) : undefined;
-
-  const handle = async (id: OneOffSessionId, state: Live, event: AgentEvent): Promise<void> => {
-    switch (event.type) {
-      case 'tool-input-delta':
-        return;
-      case 'session':
-        state.heard = true;
-        // Set once: a resumed session goes on under the id it started with.
-        await update(id, (s) => (s.backendSessionId ? s : { ...s, backendSessionId: event.sessionId }));
-        return;
-      case 'text':
-        await append(id, { kind: 'assistant', text: event.text });
-        return;
-      case 'step':
-        await append(id, { kind: 'tool', tool: event.tool, summary: event.summary });
-        return;
-      case 'permission.requested':
-        state.pending.add(event.id);
-        await append(id, { kind: 'permission-requested', id: event.id, tool: event.tool, title: event.title, detail: event.detail });
-        await update(id, (s) => ({ ...s, status: 'waiting-permission' }));
-        return;
-      case 'permission.cancelled':
-        if (!state.pending.delete(event.id)) return;
-        await append(id, { kind: 'permission-settled', id: event.id, outcome: 'expired' });
-        await backToWork(id, state);
-        return;
-      case 'turn.ended': {
-        const outcome = state.stopping ? 'stopped' : event.outcome;
-        state.stopping = false;
-        await expirePending(id, state);
-        const { error, until, usage } = event;
-        await append(id, { kind: 'turn-ended', outcome, ...(error !== undefined && outcome === 'error' ? { error } : {}), ...(until ? { until } : {}), ...(usage ? { usage } : {}) });
-        // Recorded, never checked against a budget (r2).
-        await update(id, (s) => ({ ...s, status: outcome === 'error' ? 'error' : 'idle', cost: addUsage(s.cost, { usage }), lastActiveAt: now() }));
-        idleLater(id, state);
-        return;
-      }
-    }
-  };
-
-  /** After a quiet spell the Claude Code process ends; the session stays open, and the next message resumes it. */
-  const idleLater = (id: OneOffSessionId, state: Live) => {
-    state.cancelIdle?.();
-    state.cancelIdle = clock.after(IDLE_RELEASE_MS, () => {
-      state.cancelIdle = undefined;
-      void inTurn(id, async () => {
-        const current = await store.getSession(id);
-        if (live.get(id) === state && current && !busy(current) && state.pending.size === 0) await shutDown(id);
-      }).catch(() => undefined);
-    });
-  };
-
-  /** Ends a backend session for good: nothing it reports counts any more. */
-  const drop = (id: OneOffSessionId, state: Live) => {
-    state.abandoned = true;
-    state.cancelIdle?.();
-    if (live.get(id) === state) live.delete(id);
-    state.session.close();
-  };
-
-  /**
-   * A resumed backend session died before it reported in: its transcript is gone (Claude Code deletes old ones)
-   * or can't be read. A fresh one in the same folder takes over, and the log says the earlier context is lost.
-   */
-  const startFresh = (id: OneOffSessionId, state: Live) =>
-    inTurn(id, async () => {
-      const current = await store.getSession(id);
-      if (!current?.open || !busy(current) || live.has(id)) return;
-      await expirePending(id, state);
-      try {
-        if (!(await folders.isFolder(current.folder))) throw new FolderGoneError(current.folder);
-        await append(id, { kind: 'notice', text: RESUME_LOST });
-        // Cleared, so the fresh session's id is the one kept.
-        const cleared = await update(id, (s) => {
-          const next: OneOffSession = { ...s, status: 'working' };
-          delete next.backendSessionId;
-          return next;
-        });
-        const fresh = await opened(cleared);
-        if (state.lastText !== undefined) {
-          fresh.lastText = state.lastText;
-          await fresh.session.send(state.lastText);
-        }
-      } catch (error) {
-        await append(id, { kind: 'error', message: error instanceof FolderGoneError ? error.message : `Could not start a fresh session: ${message(error)}` });
-        await update(id, (s) => ({ ...s, status: 'error', lastActiveAt: now() }));
-      }
+  const failed = (id: OneOffSessionId, reason: string) =>
+    update(id, (s) => {
+      const next: OneOffSession = { ...s, status: 'error', error: reason };
+      delete next.activity;
+      return next;
     });
 
-  /** Runs for the life of a backend session. If it dies, the session shows an error and the next message resumes it. */
-  const consume = async (id: OneOffSessionId, state: Live) => {
-    let failure: string | undefined;
-    let resumeFailed = false;
+  const exited = async (id: OneOffSessionId, startedAt: number, exit: TerminalExit) => {
+    if (closing) return;
+    const meant = stopping.delete(id);
+    const quick = clock.now().getTime() - startedAt < QUICK_EXIT_MS;
+    if ('error' in exit) await failed(id, exit.error);
+    else if (!meant && quick && exit.code !== 0) await failed(id, `Claude Code exited right away (code ${exit.code}). Its message is in the terminal.`);
+    else
+      await update(id, (s) => {
+        const next: OneOffSession = { ...s, status: 'exited', lastActiveAt: now() };
+        delete next.error;
+        delete next.activity;
+        return next;
+      });
+  };
+
+  /** Runs its terminal unless one runs: resumed when Claude Code has the conversation, else begun, with `first` if given. */
+  const start = async (session: OneOffSession, first?: string): Promise<OneOffSession> => {
+    if (terminals.running(session.id)) return session;
     try {
-      for await (const event of state.session.events) {
-        if (state.abandoned) return;
-        // A resumed session that ends its turn before it reports in never ran.
-        if (state.resumed && !state.heard && event.type === 'turn.ended') {
-          resumeFailed = true;
-          break;
-        }
-        await handle(id, state, event);
-      }
+      if (!(await folders.isFolder(session.folder))) throw new FolderGoneError(session.folder);
+      const resume = await cli.hasTranscript(session.claudeSessionId, session.folder);
+      const spec = cli.spawnSpec({ claudeSessionId: session.claudeSessionId, folder: session.folder, resume, ...(first !== undefined ? { first } : {}) });
+      const startedAt = clock.now().getTime();
+      stopping.delete(session.id);
+      terminals.ensure(session.id, spec, (exit) => void exited(session.id, startedAt, exit).catch(() => undefined));
     } catch (error) {
-      failure = message(error);
+      return failed(session.id, error instanceof FolderGoneError ? error.message : `Could not start Claude Code: ${message(error)}`);
     }
-    if (state.abandoned) return;
-    drop(id, state);
-    if (resumeFailed || (state.resumed && !state.heard)) {
-      await startFresh(id, state);
-      return;
-    }
-    const current = await store.getSession(id);
-    if (!current || (!busy(current) && failure === undefined)) return;
-    await expirePending(id, state);
-    await append(id, { kind: 'error', message: failure ?? 'The session ended unexpectedly.' });
-    await update(id, (s) => ({ ...s, status: 'error', lastActiveAt: now() }));
-  };
-
-  /** The running backend session, started or resumed by its backend session id. */
-  const opened = async (session: OneOffSession): Promise<Live> => {
-    const running = live.get(session.id);
-    if (running) return running;
-    if (!(await folders.isFolder(session.folder))) throw new FolderGoneError(session.folder);
-    const options = plainOptions(session.folder);
-    const resumed = session.backendSessionId !== undefined;
-    const started = session.backendSessionId ? await backend.resume(session.backendSessionId, options) : await backend.start(options);
-    const state: Live = { session: started, pending: new Set(), stopping: false, abandoned: false, resumed, heard: false };
-    live.set(session.id, state);
-    void consume(session.id, state).catch(() => undefined);
-    return state;
-  };
-
-  /** Stops following the backend session and ends it. A turn in progress ends as stopped. */
-  const shutDown = async (id: OneOffSessionId) => {
-    const state = live.get(id);
-    if (!state) return;
-    drop(id, state);
-    const current = await store.getSession(id);
-    if (!current || !busy(current)) return;
-    await expirePending(id, state);
-    await append(id, { kind: 'turn-ended', outcome: 'stopped' });
-    await update(id, (s) => ({ ...s, status: 'idle' }));
-  };
-
-  const send = (id: OneOffSessionId, text: string): Promise<OneOffSession> =>
-    inTurn(id, async () => {
-      const session = await required(id);
-      if (!session.open) throw new ConflictError('The session is closed: reopen it first.');
-      if (busy(session)) throw new ConflictError('The session is still working: wait for it, or interrupt it first.');
-      const first = session.title === UNTITLED_SESSION && session.cost.turns === 0 && !session.backendSessionId;
-      await append(id, { kind: 'user', text });
-      const working = await update(id, (s) => ({ ...s, status: 'working', lastActiveAt: now(), ...(first ? { title: titleFrom(text) } : {}) }));
-      try {
-        const state = await opened(working);
-        state.cancelIdle?.();
-        // A Stop that came as the last turn ended must not mark this one stopped.
-        state.stopping = false;
-        state.lastText = text;
-        await state.session.send(text);
-        return working;
-      } catch (error) {
-        await append(id, { kind: 'error', message: error instanceof FolderGoneError ? error.message : `Could not start the session: ${message(error)}` });
-        return update(id, (s) => ({ ...s, status: 'error' }));
-      }
+    return update(session.id, (s) => {
+      const next: OneOffSession = { ...s, status: 'running', lastActiveAt: now() };
+      delete next.error;
+      return next;
     });
+  };
+
+  /** Ends its terminal, if one runs. The exit that follows counts as meant. */
+  const stop = (id: OneOffSessionId) => {
+    if (!terminals.running(id)) return;
+    stopping.add(id);
+    terminals.kill(id);
+  };
 
   const setOpen = (id: OneOffSessionId, open: boolean) =>
     inTurn(id, async () => {
       await required(id);
-      // Closing frees the backend session; reopening resumes it with the next message.
-      if (!open) await shutDown(id);
+      // Closing ends the terminal; the next attach after a reopen resumes it.
+      if (!open) stop(id);
       return update(id, (s) => ({ ...s, open }));
     });
 
@@ -297,12 +164,15 @@ export function createOneOffSessions({ store, backend, events, clock, ids, folde
     return update(id, (s) => ({ ...s, title: trimmed }));
   };
 
+  /** Shown to a client when there is no terminal to attach it to. */
+  const detached: TerminalAttachment = { input: () => undefined, resize: () => undefined, detach: () => undefined };
+
   return {
     /**
-     * A new session in `folder`, open as a tab. With `firstMessage`, its first turn starts right away.
-     * The folder must lie inside the user's home, and be trusted: `trust` records that the user confirmed it.
+     * A new session in `path`, open as a tab, with its terminal started: with `first`, Claude Code takes that
+     * as the first message. The folder must lie inside the user's home, and be trusted: `trust` records that the user confirmed it.
      */
-    async create(path: string, firstMessage?: string, { trust = false }: { trust?: boolean } = {}): Promise<OneOffSession> {
+    async create(path: string, { trust = false, first }: { trust?: boolean; first?: string } = {}): Promise<OneOffSession> {
       const folder = await folders.realPath(path);
       if (!folder) throw new InvalidError(`${path} is not a folder.`);
       if (!(await folders.inHome(folder))) throw new InvalidError(`${folder} is outside your home folder: sessions only work inside it.`);
@@ -311,10 +181,20 @@ export function createOneOffSessions({ store, backend, events, clock, ids, folde
         await folders.trust(folder);
       }
       const at = now();
-      const session: OneOffSession = { id: ids.next(), folder, title: UNTITLED_SESSION, status: 'idle', open: true, cost: emptyUsage(), createdAt: at, lastActiveAt: at };
+      const session: OneOffSession = {
+        id: ids.next(),
+        folder,
+        claudeSessionId: ids.next(),
+        title: first ? titleFrom(first) : UNTITLED_SESSION,
+        status: 'exited',
+        open: true,
+        cost: emptyUsage(),
+        createdAt: at,
+        lastActiveAt: at,
+      };
       await store.createSession(session);
       events.emit({ type: 'session.added', session });
-      return firstMessage ? send(session.id, firstMessage) : session;
+      return inTurn(session.id, () => start(session, first));
     },
 
     /** Open and closed ones, most recently active first. */
@@ -322,36 +202,40 @@ export function createOneOffSessions({ store, backend, events, clock, ids, folde
       return (await store.listSessions()).sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
     },
 
-    /** The session with its whole log, for replay. */
-    async get(id: OneOffSessionId): Promise<{ session: OneOffSession; log: SessionLogEntry[] }> {
-      const session = await required(id);
-      return { session, log: await store.listSessionEntries(id) };
-    },
+    get: required,
 
-    send,
+    /**
+     * Attaches `client` to the session's terminal, starting it first (a resume if Claude Code has the conversation)
+     * unless one runs. The client gets the scrollback, `ready` and then the live output. If nothing could start,
+     * it gets an `exit` with the reason, and the attachment does nothing.
+     */
+    attach: (id: OneOffSessionId, client: TerminalClient): Promise<TerminalAttachment> =>
+      inTurn(id, async () => {
+        let session = await required(id);
+        if (!session.open) throw new ConflictError('The session is closed: reopen it first.');
+        session = await start(session);
+        if (!terminals.running(id)) {
+          client.send({ type: 'exit', error: session.error ?? 'Claude Code is not running.' });
+          return detached;
+        }
+        return terminals.attach(id, client);
+      }),
 
-    /** Stops the turn in progress. Nothing to stop is no error. */
-    async interrupt(id: OneOffSessionId): Promise<void> {
-      const session = await required(id);
-      const state = live.get(id);
-      if (!state || !busy(session)) return;
-      state.stopping = true;
-      await state.session.interrupt();
-    },
-
-    async respondPermission(id: OneOffSessionId, request: string, decision: PermissionDecision): Promise<void> {
-      await required(id);
-      const state = live.get(id);
-      if (!state?.pending.has(request) || !(await state.session.respondPermission(request, decision))) {
-        throw new NotFoundError(`Nothing in session ${id} waits on ${request}.`);
-      }
-      state.pending.delete(request);
-      await append(id, { kind: 'permission-settled', id: request, outcome: decision === 'allow' ? 'allowed' : 'denied' });
-      await backToWork(id, state);
-    },
+    /** A new conversation in the same folder, under a new Claude session id: for when the old one can't be resumed. Its terminal starts on the next attach. */
+    startFresh: (id: OneOffSessionId): Promise<OneOffSession> =>
+      inTurn(id, async () => {
+        await required(id);
+        if (terminals.running(id)) throw new ConflictError('Claude Code is still running in this session: exit it first.');
+        return update(id, (s) => {
+          const next: OneOffSession = { ...s, claudeSessionId: ids.next(), status: 'exited' };
+          delete next.error;
+          delete next.activity;
+          return next;
+        });
+      }),
 
     rename,
-    /** Kept, so it can be reopened: only `open` changes, and its backend session ends. */
+    /** Kept, so it can be reopened: `open` changes, and its terminal ends. */
     close: (id: OneOffSessionId) => setOpen(id, false),
     reopen: (id: OneOffSessionId) => setOpen(id, true),
 
@@ -363,26 +247,22 @@ export function createOneOffSessions({ store, backend, events, clock, ids, folde
       return session;
     },
 
-    /**
-     * After a restart no backend session runs: a turn that was in progress is lost. Its session shows an error,
-     * and the next message resumes it by its backend session id. Nobody can answer its permission requests any more.
-     */
+    /** After a restart no terminal runs: a session that was running has exited, and the next attach resumes it. */
     async recover(): Promise<void> {
       for (const session of await store.listSessions()) {
-        for (const request of unsettled(await store.listSessionEntries(session.id))) {
-          await append(session.id, { kind: 'permission-settled', id: request, outcome: 'expired' });
-        }
-        if (!busy(session)) continue;
-        await append(session.id, { kind: 'error', message: 'drums restarted during this turn. Send a message to carry on.' });
-        await update(session.id, (s) => ({ ...s, status: 'error' }));
+        if (session.status !== 'running' && session.activity === undefined) continue;
+        await update(session.id, (s) => {
+          const next: OneOffSession = { ...s, status: s.status === 'running' ? 'exited' : s.status };
+          delete next.activity;
+          return next;
+        });
       }
     },
 
-    /** Ends every running backend session, for shutdown, and expires what waited on the user. Their status stays as it is, for `recover`. */
+    /** Ends every terminal, for shutdown. Records stay as they are, for `recover`. */
     async closeAll(): Promise<void> {
-      const running = [...live.entries()];
-      for (const [id, state] of running) drop(id, state);
-      for (const [id, state] of running) await expirePending(id, state).catch(() => undefined);
+      closing = true;
+      terminals.killAll();
     },
   };
 }

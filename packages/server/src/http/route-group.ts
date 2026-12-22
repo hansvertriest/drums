@@ -1,4 +1,5 @@
 import type { ArtifactKindRegistry, Clock, EventBus, Ids, RoleRegistry, Services, ToolRegistry } from '@drums/core';
+import type { NodeWebSocket } from '@hono/node-ws';
 import type { Hono } from 'hono';
 import type { Speech, Synthesis } from './speech.js';
 
@@ -23,6 +24,8 @@ export interface HttpDeps {
   synthesis?: Synthesis;
   /** The configured repos' folders: quick picks for a one-off session. */
   projectFolders?: readonly string[];
+  /** Turns a route into a WebSocket endpoint. `createApp` provides it. */
+  upgradeWebSocket?: NodeWebSocket['upgradeWebSocket'];
 }
 
 export interface RouteGroup {

@@ -9,6 +9,7 @@ import { createServices } from '../services.js';
 import { createToolRegistry } from '../tools/registry.js';
 import { createFakeBackend } from './fake-backend.js';
 import { createFakeCode } from './fake-code.js';
+import { createFakeClaudeCli, createFakeTerminals } from './fake-terminals.js';
 import { createFakeTimers } from './fake-timers.js';
 import { createMemoryRolePrompts } from './memory-role-prompts.js';
 import { createMemoryStore } from './memory-store.js';
@@ -68,6 +69,8 @@ export function createHarness() {
   const wallClock = createFakeTimers();
   const sessionStore = createMemorySessionStore();
   const folders = createMemoryFolders();
+  const terminals = createFakeTerminals();
+  const claudeCli = createFakeClaudeCli();
   const services = createServices({
     store,
     backend,
@@ -93,8 +96,10 @@ export function createHarness() {
     sessionGraceMs: 60_000,
     sessionStore,
     folders,
+    terminals,
+    claudeCli,
   });
-  return { store, sessionStore, folders, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
+  return { store, sessionStore, folders, terminals, claudeCli, backend, events, seen, services, picker, code, timers, rolePrompts, customRoles, wallClock };
 }
 
 /** Lets the agent service's event loop catch up with what a test emitted. */

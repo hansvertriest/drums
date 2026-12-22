@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OneOffSession } from '@drums/protocol';
@@ -15,8 +15,9 @@ const at = '2026-01-01T00:00:00.000Z';
 const session: OneOffSession = {
   id: 's1',
   folder: '/home/me/app',
+  claudeSessionId: 'c1',
   title: 'New session',
-  status: 'idle',
+  status: 'exited',
   open: true,
   cost: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 },
   createdAt: at,
@@ -24,18 +25,27 @@ const session: OneOffSession = {
 };
 
 describe('fs session store', () => {
-  it('gives racing appends unique, gapless seqs', async () => {
+  it('keeps sessions, and changes them one at a time', async () => {
     const store = createFsSessionStore(root);
     await store.createSession(session);
-    const entries = await Promise.all(Array.from({ length: 25 }, (_, i) => store.appendSessionEntry('s1', { kind: 'assistant', text: `${i}`, at })));
-    expect(new Set(entries.map((e) => e.seq)).size).toBe(25);
-    expect((await store.listSessionEntries('s1')).map((e) => e.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+    await expect(store.createSession(session)).rejects.toThrow(/already exists/);
+    await Promise.all(Array.from({ length: 10 }, () => store.updateSession('s1', (s) => ({ ...s, cost: { ...s.cost, turns: s.cost.turns + 1 } }))));
+    expect(await store.listSessions()).toEqual([{ ...session, cost: { ...session.cost, turns: 10 } }]);
+  });
+
+  it('reads a session the SDK path wrote as a terminal session, and writes it so on its next change', async () => {
+    const store = createFsSessionStore(root);
+    mkdirSync(join(root, 'old'));
+    writeFileSync(join(root, 'old', 'session.json'), JSON.stringify({ ...session, claudeSessionId: undefined, id: 'old', status: 'idle', backendSessionId: 'b1' }));
+    expect(await store.getSession('old')).toEqual({ ...session, id: 'old', claudeSessionId: 'b1' });
+    await store.updateSession('old', (s) => ({ ...s, title: 'Renamed' }));
+    expect(JSON.parse(readFileSync(join(root, 'old', 'session.json'), 'utf8'))).toMatchObject({ claudeSessionId: 'b1', status: 'exited', title: 'Renamed' });
   });
 
   it('refuses a crafted id before it builds a path', async () => {
     const store = createFsSessionStore(root);
     await expect(store.getSession('../escape')).rejects.toThrow();
     await expect(store.createSession({ ...session, id: '../escape' })).rejects.toThrow();
-    await expect(store.appendSessionEntry('a/b', { kind: 'user', text: 'x', at })).rejects.toThrow();
+    await expect(store.updateSession('a/b', (s) => s)).rejects.toThrow();
   });
 });

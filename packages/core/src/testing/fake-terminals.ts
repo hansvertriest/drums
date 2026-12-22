@@ -1,0 +1,87 @@
+import type { TerminalServerFrame } from '@drums/protocol';
+import type { ClaudeCodeCli, ClaudeStart } from '../ports/claude-code-cli.js';
+import type { TerminalClient, TerminalExit, TerminalHost, TerminalSpec } from '../ports/terminal-host.js';
+
+interface FakeTerminal {
+  spec: TerminalSpec;
+  exited: (exit: TerminalExit) => void;
+  clients: TerminalClient[];
+  input: string[];
+}
+
+/** A `TerminalHost` without processes: a test ends one with `exit(key, …)`. `failNext` makes the next start throw. */
+export function createFakeTerminals(): TerminalHost & {
+  started: Array<{ key: string; spec: TerminalSpec }>;
+  killed: string[];
+  failNext?: string;
+  terminal(key: string): FakeTerminal | undefined;
+  exit(key: string, exit: TerminalExit): void;
+} {
+  const terminals = new Map<string, FakeTerminal>();
+  const fake = {
+    started: [] as Array<{ key: string; spec: TerminalSpec }>,
+    killed: [] as string[],
+    failNext: undefined as string | undefined,
+    terminal: (key: string) => terminals.get(key),
+    exit(key: string, exit: TerminalExit) {
+      const terminal = terminals.get(key);
+      if (!terminal) return;
+      terminals.delete(key);
+      for (const client of terminal.clients) client.send({ type: 'exit', ...('code' in exit ? { code: exit.code } : { error: exit.error }) });
+      terminal.exited(exit);
+    },
+    ensure(key: string, spec: TerminalSpec, exited: (exit: TerminalExit) => void) {
+      if (terminals.has(key)) return false;
+      if (fake.failNext) {
+        const reason = fake.failNext;
+        fake.failNext = undefined;
+        throw new Error(reason);
+      }
+      terminals.set(key, { spec, exited, clients: [], input: [] });
+      fake.started.push({ key, spec });
+      return true;
+    },
+    attach(key: string, client: TerminalClient) {
+      const terminal = terminals.get(key);
+      if (!terminal) throw new Error(`No terminal runs for ${key}.`);
+      client.send({ type: 'output', data: '', replay: true });
+      client.send({ type: 'ready' });
+      terminal.clients.push(client);
+      return {
+        input: (data: string) => void terminal.input.push(data),
+        resize: () => undefined,
+        detach: () => void terminal.clients.splice(terminal.clients.indexOf(client), 1),
+      };
+    },
+    kill(key: string) {
+      if (!terminals.has(key)) return;
+      fake.killed.push(key);
+    },
+    running: (key: string) => terminals.has(key),
+    killAll() {
+      for (const key of terminals.keys()) fake.killed.push(key);
+    },
+  };
+  return fake;
+}
+
+/** A `ClaudeCodeCli` whose transcripts are the ids in `transcripts`. Its spec is `claude` with the arguments the real one would give. */
+export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string>; missing: boolean } {
+  const fake = {
+    transcripts: new Set<string>(),
+    missing: false,
+    spawnSpec({ claudeSessionId, folder, resume, first }: ClaudeStart): TerminalSpec {
+      if (fake.missing) throw new Error('Claude Code was not found.');
+      const args = resume ? ['--resume', claudeSessionId] : ['--session-id', claudeSessionId, ...(first !== undefined ? [first] : [])];
+      return { file: '/bin/claude', args, cwd: folder, env: {} };
+    },
+    hasTranscript: async (claudeSessionId: string) => fake.transcripts.has(claudeSessionId),
+  };
+  return fake;
+}
+
+/** A client that keeps what it is sent. */
+export const recordingClient = () => {
+  const frames: TerminalServerFrame[] = [];
+  return { frames, send: (frame: TerminalServerFrame) => void frames.push(frame) };
+};

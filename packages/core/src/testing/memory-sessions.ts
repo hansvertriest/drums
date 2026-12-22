@@ -1,4 +1,4 @@
-import type { OneOffSession, SessionLogEntry } from '@drums/protocol';
+import type { OneOffSession } from '@drums/protocol';
 import type { Folders } from '../ports/folders.js';
 import type { OneOffSessionStore } from '../ports/one-off-session-store.js';
 import { clone } from './memory-store/clone.js';
@@ -6,7 +6,6 @@ import { clone } from './memory-store/clone.js';
 /** `OneOffSessionStore` without files, for core's tests. */
 export function createMemorySessionStore(): OneOffSessionStore {
   const sessions = new Map<string, OneOffSession>();
-  const logs = new Map<string, SessionLogEntry[]>();
   return {
     listSessions: async () => clone([...sessions.values()]),
     getSession: async (id) => clone(sessions.get(id)),
@@ -21,13 +20,6 @@ export function createMemorySessionStore(): OneOffSessionStore {
       sessions.set(id, clone(next));
       return clone(next);
     },
-    async appendSessionEntry(id, draft) {
-      const list = logs.get(id) ?? [];
-      const entry = { ...draft, seq: list.length + 1 } as SessionLogEntry;
-      logs.set(id, [...list, entry]);
-      return clone(entry);
-    },
-    listSessionEntries: async (id) => clone(logs.get(id) ?? []),
   };
 }
 
