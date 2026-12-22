@@ -5,7 +5,10 @@ import { createSystemClock } from '../system/clock.js';
 import { spawnNodePty } from './node-pty.js';
 import { createTerminalHost, TERMINAL_IDLE_MS, type Pty } from './terminal-host.js';
 
+let nextPid = 4000;
+
 class FakePty implements Pty {
+  readonly pid = nextPid++;
   written: string[] = [];
   sizes: Array<[number, number]> = [];
   kills: Array<string | undefined> = [];

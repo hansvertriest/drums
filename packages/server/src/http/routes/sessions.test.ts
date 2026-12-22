@@ -22,6 +22,7 @@ import { terminalRoutes } from './terminal.js';
 
 /** A pty that only records: the test plays Claude Code. */
 class FakePty implements Pty {
+  readonly pid = 4242;
   written: string[] = [];
   killed = false;
   private data?: (data: string) => void;

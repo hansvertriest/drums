@@ -180,10 +180,11 @@ const CHUNK_BYTES = 1 << 20;
 
 /**
  * Follows a transcript by polling: `locate` finds the file (nothing while there is none yet), each look reads what
- * was appended since the last, and `changed` hears the facts when they differ from the last told. Polling, not
+ * was appended since the last, and `changed` hears the facts when they differ from the last told, again if it
+ * rejected. Polling, not
  * `fs.watch`: it works the same for a file that doesn't exist yet, and on every platform.
  */
-export function followTranscript(locate: () => Promise<string | undefined>, changed: (facts: TranscriptFacts) => void, { pollMs = TRANSCRIPT_POLL_MS } = {}): TranscriptWatch {
+export function followTranscript(locate: () => Promise<string | undefined>, changed: (facts: TranscriptFacts) => Promise<void> | void, { pollMs = TRANSCRIPT_POLL_MS } = {}): TranscriptWatch {
   const reader = createTranscriptReader();
   let path: string | undefined;
   let offset = 0;
@@ -226,7 +227,12 @@ export function followTranscript(locate: () => Promise<string | undefined>, chan
     const key = JSON.stringify(facts);
     if (key === told) return;
     told = key;
-    changed(facts);
+    try {
+      await changed(facts);
+    } catch {
+      // Not taken in: told again on the next look.
+      told = '';
+    }
   };
 
   let looking: Promise<void> = Promise.resolve();

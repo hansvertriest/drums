@@ -18,10 +18,10 @@ export type OneOffSessionActivity = z.infer<typeof OneOffSessionActivity>;
 
 /**
  * @entity one-off-session
- * @holds One plain Claude Code session outside any workspace: id, folder, the Claude session id (a uuid drums generates at creation), title, status (running, exited, error, with the reason for an error) and a best-effort activity (working or idle) while running, open (shown as a tab) or closed, cost (tokens, and dollars as a lower bound, counting every conversation it had), what earlier conversations cost (`pastCost`, set when the user starts fresh), created and last-active times. No event log and no permission state: the conversation lives in Claude Code's own transcript.
+ * @holds One plain Claude Code session outside any workspace: id, folder, the Claude session id (a uuid drums generates at creation), title, status (running, exited, error, with the reason for an error) and a best-effort activity (working or idle) while running, open (shown as a tab) or closed, cost (tokens, and dollars as a lower bound, counting every conversation it had), what earlier conversations cost (`pastCost`, set when the user starts fresh or Claude Code moves on), created and last-active times. No event log and no permission state: the conversation lives in Claude Code's own transcript.
  * @invariant It has no workspace, no role, no tasks and no artifacts.
  * @invariant The folder is fixed at creation, and was inside the user's home and trusted then.
- * @invariant The Claude session id is set at creation, and changes only when the user starts fresh; a reopen or a restart resumes that same id.
+ * @invariant The Claude session id is set at creation, and changes only when the user starts fresh or when Claude Code moves the running terminal to another conversation (`/clear`, an in-terminal `/resume`); a reopen or a restart resumes the id it has.
  * @invariant Status says whether a terminal runs, not what the user sees: exited and error mean the next attach starts it again.
  * @invariant Cost only grows; no budget ever blocks it.
  */
@@ -41,7 +41,7 @@ export const OneOffSession = z.object({
   open: z.boolean(),
   /** Tokens as Claude Code's transcript has them. Dollars are the last total it wrote down, so at least that much. */
   cost: UsageTotals,
-  /** What the conversations it started fresh from cost: `cost` counts it, and adds the current conversation's transcript to it. */
+  /** What the conversations it left cost (started fresh, or moved on from by `/clear` or `/resume`): `cost` counts it, and adds the current conversation's transcript to it. */
   pastCost: UsageTotals.optional(),
   createdAt: z.iso.datetime(),
   lastActiveAt: z.iso.datetime(),

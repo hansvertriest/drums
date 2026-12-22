@@ -167,7 +167,7 @@ describe('one-off sessions', () => {
       const watch = cli.watches[0]!;
       const before = seen.length;
 
-      watch.tell(facts({ costUsd: 0.2, firstPrompt: 'Fix the build\nnow', lastActiveAt: '2026-01-01T00:05:00.000Z', activity: 'working' }));
+      await watch.tell(facts({ costUsd: 0.2, firstPrompt: 'Fix the build\nnow', lastActiveAt: '2026-01-01T00:05:00.000Z', activity: 'working' }));
       await settled();
       expect(await sessions.get(session.id)).toMatchObject({
         title: 'Fix the build',
@@ -177,12 +177,12 @@ describe('one-off sessions', () => {
       });
       expect(seen.slice(before)).toMatchObject([{ type: 'session.updated', session: { activity: 'working' } }]);
 
-      watch.tell(facts({ costUsd: 0.2, firstPrompt: 'Fix the build\nnow', lastActiveAt: '2026-01-01T00:05:00.000Z', activity: 'working' }));
+      await watch.tell(facts({ costUsd: 0.2, firstPrompt: 'Fix the build\nnow', lastActiveAt: '2026-01-01T00:05:00.000Z', activity: 'working' }));
       await settled();
       expect(seen.length).toBe(before + 1);
 
       // No cost-state yet in a later look: the dollars known stay.
-      watch.tell(facts({ firstPrompt: 'Fix the build\nnow', activity: 'idle' }));
+      await watch.tell(facts({ firstPrompt: 'Fix the build\nnow', activity: 'idle' }));
       await settled();
       expect(await sessions.get(session.id)).toMatchObject({ cost: { costUsd: 0.2 }, activity: 'idle' });
     });
@@ -192,8 +192,8 @@ describe('one-off sessions', () => {
       const renamed = await sessions.create('/code/a');
       await sessions.rename(renamed.id, 'Mine');
       const titled = await sessions.create('/code/b', { first: 'Given title' });
-      cli.watches[0]!.tell(facts({ firstPrompt: 'Something else' }));
-      cli.watches[1]!.tell(facts({ firstPrompt: 'Something else' }));
+      await cli.watches[0]!.tell(facts({ firstPrompt: 'Something else' }));
+      await cli.watches[1]!.tell(facts({ firstPrompt: 'Something else' }));
       await settled();
       expect((await sessions.get(renamed.id)).title).toBe('Mine');
       expect((await sessions.get(titled.id)).title).toBe('Given title');
@@ -202,7 +202,7 @@ describe('one-off sessions', () => {
     it('stops following on exit, after a last look, and keeps no activity then', async () => {
       const { sessions, cli, terminals } = setup();
       const session = await sessions.create('/code/app');
-      cli.watches[0]!.tell(facts({ activity: 'working' }));
+      await cli.watches[0]!.tell(facts({ activity: 'working' }));
       terminals.exit(session.id, { code: 0 });
       await settled();
       expect(cli.watches[0]!.stopped).toBe(true);
@@ -226,7 +226,7 @@ describe('one-off sessions', () => {
     it('a fresh conversation adds to what the old one cost', async () => {
       const { sessions, cli, terminals } = setup();
       const session = await sessions.create('/code/app');
-      cli.watches[0]!.tell(facts({ costUsd: 1 }));
+      await cli.watches[0]!.tell(facts({ costUsd: 1 }));
       await settled();
       await sessions.close(session.id);
       await sessions.reopen(session.id);
@@ -236,9 +236,45 @@ describe('one-off sessions', () => {
       expect(terminals.running(session.id)).toBe(true);
       const watch = cli.watches.at(-1)!;
       expect(watch.claudeSessionId).toBe(fresh.claudeSessionId);
-      watch.tell(facts({ costUsd: 0.5, turns: 2 }));
+      await watch.tell(facts({ costUsd: 0.5, turns: 2 }));
       await settled();
       expect((await sessions.get(session.id)).cost).toEqual({ costUsd: 1.5, inputTokens: 20, outputTokens: 10, cacheReadTokens: 200, cacheCreationTokens: 2, turns: 3 });
+    });
+
+    it('follows Claude Code to the conversation /clear or /resume moved it to, keeping what the old one cost', async () => {
+      const { sessions, cli, terminals } = setup();
+      const session = await sessions.create('/code/app');
+      const watch = cli.watches[0]!;
+      expect(watch.pid).toBe(terminals.pid(session.id));
+      await watch.tell(facts({ costUsd: 1 }));
+      await watch.tell(facts({ costUsd: 0.25, turns: 1, firstPrompt: 'After the clear' }), 'cleared-id');
+      const moved = await sessions.get(session.id);
+      expect(moved).toMatchObject({ claudeSessionId: 'cleared-id', pastCost: { costUsd: 1, inputTokens: 10 }, cost: { costUsd: 1.25, inputTokens: 20, turns: 2 } });
+
+      // Its next start resumes the conversation it moved to.
+      cli.transcripts.add('cleared-id');
+      terminals.exit(session.id, { code: 0 });
+      await settled();
+      await sessions.attach(session.id, recordingClient());
+      expect(terminals.started.at(-1)?.spec.args).toEqual(['--resume', 'cleared-id']);
+    });
+
+    it('drops facts of a conversation the session no longer runs', async () => {
+      const { sessions, cli, terminals } = setup();
+      const listeners: Array<(facts: TranscriptFacts, of: string) => Promise<void> | void> = [];
+      const watch = cli.watch.bind(cli);
+      cli.watch = (id, folder, changed, pid) => {
+        listeners.push(changed);
+        return watch(id, folder, changed, pid);
+      };
+      const session = await sessions.create('/code/app');
+      terminals.exit(session.id, { code: 0 });
+      await settled();
+      const fresh = await sessions.startFresh(session.id);
+      // A late telling from the old watch, even one that says it moved, changes nothing.
+      await listeners[0]!(facts({ costUsd: 9 }), 'elsewhere');
+      await listeners[0]!(facts({ costUsd: 9 }), session.claudeSessionId);
+      expect(await sessions.get(session.id)).toMatchObject({ claudeSessionId: fresh.claudeSessionId, cost: { costUsd: 0 } });
     });
   });
 

@@ -62,6 +62,7 @@ export function createFakeTerminals(): TerminalHost & {
       queueMicrotask(() => fake.exit(key, { code: 0, signal: 1 }));
     },
     running: (key: string) => terminals.has(key),
+    pid: (key: string) => (terminals.has(key) ? fake.started.findIndex((s) => s.key === key) + 1000 : undefined),
     killAll() {
       for (const key of terminals.keys()) fake.killed.push(key);
     },
@@ -69,12 +70,13 @@ export function createFakeTerminals(): TerminalHost & {
   return fake;
 }
 
-/** A followed transcript: a test tells its facts with `tell`. */
+/** A followed transcript: a test tells its facts with `tell`, of another conversation to act out a `/clear`. */
 interface FakeWatch {
   claudeSessionId: string;
   folder: string;
+  pid: number | undefined;
   stopped: boolean;
-  tell(facts: TranscriptFacts): void;
+  tell(facts: TranscriptFacts, of?: string): Promise<void>;
 }
 
 /**
@@ -88,25 +90,26 @@ export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string
     watches: [] as FakeWatch[],
     /** Facts a transcript already holds: told at once when it is followed, as the real one does at its first look. */
     already: undefined as TranscriptFacts | undefined,
-    watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts) => void) {
-      let last: TranscriptFacts | undefined;
+    watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts, of: string) => Promise<void> | void, pid?: number) {
+      let last: { facts: TranscriptFacts; of: string } | undefined;
       const watch: FakeWatch = {
         claudeSessionId,
         folder,
+        pid,
         stopped: false,
-        tell(facts) {
+        async tell(facts, of = last?.of ?? claudeSessionId) {
           if (watch.stopped) return;
-          last = facts;
-          changed(facts);
+          last = { facts, of };
+          await changed(facts, of);
         },
       };
       fake.watches.push(watch);
-      if (fake.already) watch.tell(fake.already);
+      if (fake.already) void watch.tell(fake.already).catch(() => undefined);
       return {
         async stop() {
           if (watch.stopped) return;
           watch.stopped = true;
-          if (last) changed(last);
+          if (last) await Promise.resolve(changed(last.facts, last.of)).catch(() => undefined);
         },
       };
     },

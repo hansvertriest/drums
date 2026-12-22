@@ -49,7 +49,12 @@ export interface ClaudeCodeCli {
   hasTranscript(claudeSessionId: string, folder: string): Promise<boolean>;
   /**
    * Follows the conversation's transcript, which may not exist yet, and tells `changed` the facts each time they
-   * change: at most about once a second.
+   * change: at most about once a second, with the id of the conversation they are of. Facts whose `changed` rejects
+   * are told again on the next look.
+   *
+   * With the `pid` of the Claude Code process that runs it, it follows that process to whichever conversation it
+   * moves to: `/clear` and an in-terminal `/resume` carry on under another id, and facts told with that id mean the
+   * terminal now runs that conversation.
    */
-  watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts) => void): TranscriptWatch;
+  watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts, claudeSessionId: string) => Promise<void> | void, pid?: number): TranscriptWatch;
 }

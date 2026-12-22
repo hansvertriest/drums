@@ -122,6 +122,23 @@ describe('following a transcript', () => {
     expect(told.at(-1)?.costUsd).toBeUndefined();
   });
 
+  it('tells the same facts again when the last telling was not taken in', async () => {
+    const file = join(await temp(), 'u.jsonl');
+    await writeFile(file, await fixture('no-cost.jsonl'));
+    let calls = 0;
+    const watch = followTranscript(
+      async () => file,
+      async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('store write failed');
+      },
+      { pollMs: 5 },
+    );
+    await settle();
+    await watch.stop();
+    expect(calls).toBe(2); // the failed one, then once more; nothing after it was taken in
+  });
+
   it('stops looking after stop', async () => {
     const file = join(await temp(), 'u.jsonl');
     const { told, watch, appear } = follow(file);

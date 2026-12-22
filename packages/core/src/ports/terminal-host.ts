@@ -42,6 +42,8 @@ export interface TerminalHost {
   /** Ends the process, if one runs. Its `exited` is still told. */
   kill(key: string): void;
   running(key: string): boolean;
+  /** The process id of what runs under `key`, if anything does. */
+  pid(key: string): number | undefined;
   /** Ends every process, for shutdown. */
   killAll(): void;
 }

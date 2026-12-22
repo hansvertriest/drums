@@ -2,7 +2,7 @@
  * @mechanic terminal-host
  * @responsibility Run long-lived pseudo-terminal processes on the server, keyed by session, and share each with any number of attached clients.
  * @hides A server adapter behind a core port, and with `node-pty.ts` the only code that touches node-pty. Hides spawning a given file with given arguments directly (never through a shell), the bounded scrollback ring of about 1 MB replayed to every new client, fanning output out to several clients, resizing to whichever client was active last, the idle release (kill after 15 minutes with no input, no output and no client attached), and turning process exit into an exit code. It knows nothing about Claude Code.
- * @interface Port `TerminalHost`: `ensure(key, spec, exited)` starts a process unless one runs; `attach(key, client)` replays the scrollback, then streams output and takes the client's input and size; `kill(key)`, `running(key)`, `killAll()`. It tells the owner when a process it started has exited (code or error).
+ * @interface Port `TerminalHost`: `ensure(key, spec, exited)` starts a process unless one runs; `attach(key, client)` replays the scrollback, then streams output and takes the client's input and size; `kill(key)`, `running(key)`, `pid(key)`, `killAll()`. It tells the owner when a process it started has exited (code or error).
  * @dependsOn terminal, terminal-frame
  * @rejected Running each session inside tmux or screen: an extra system dependency and a second terminal layer. One pty per browser connection: a reload or a sleeping phone would kill the session.
  */
@@ -19,6 +19,7 @@ const DEFAULT_ROWS = 24;
 
 /** The part of a pty this host uses: what node-pty gives, and what tests fake. */
 export interface Pty {
+  readonly pid: number;
   onData(listener: (data: string) => void): void;
   onExit(listener: (exit: { exitCode: number; signal?: number }) => void): void;
   write(data: string): void;
@@ -180,6 +181,8 @@ export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_
     },
 
     running: (key) => terminals.has(key),
+
+    pid: (key) => terminals.get(key)?.pty.pid,
 
     killAll() {
       for (const terminal of terminals.values()) terminal.pty.kill('SIGKILL');

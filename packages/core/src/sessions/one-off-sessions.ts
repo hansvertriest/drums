@@ -1,7 +1,7 @@
 /**
  * @mechanic one-off-sessions
  * @responsibility Keep the records of plain Claude Code sessions that belong to no workspace, and give each one a running terminal on demand: create one in a trusted folder, attach to it, rename, close and reopen it.
- * @hides A core service next to AgentService, not inside it. Hides the folder policy (inside home, trusted once), when to start a terminal and how (a fresh Claude Code session with the id drums chose, or a resume of it when Claude Code already has its transcript), handing the optional first message to the start, keeping the record in step with the terminal's life (running, exited, error: an exit with a failure code right after the start is an error), starting fresh under a new id when the user asks, and the one-time migration of sessions made by the old SDK path. It never knows how a pty, a binary or a transcript works.
+ * @hides A core service next to AgentService, not inside it. Hides the folder policy (inside home, trusted once), when to start a terminal and how (a fresh Claude Code session with the id drums chose, or a resume of it when Claude Code already has its transcript), handing the optional first message to the start, keeping the record in step with the terminal's life (running, exited, error: an exit with a failure code right after the start is an error) and with the conversation it runs (when Claude Code moves to another one on `/clear` or `/resume`, the record takes that id and keeps what the old one cost as `pastCost`), starting fresh under a new id when the user asks, and the one-time migration of sessions made by the old SDK path. It never knows how a pty, a binary or a transcript works.
  * @interface Service: `create(folder, { trust?, first? })` gives a session and starts its terminal; `list` (open and recent) and `get`; `attach(id, client)` starts or resumes the terminal if none runs, then gives the client the scrollback and the live stream; `startFresh(id)` gives it a new conversation; `rename`, `close` (kills its terminal) and `reopen`; `recover` and `closeAll` around a restart. It emits `session.added` and `session.updated` on the event bus. No send, interrupt or permission calls: the user types into the terminal.
  * @dependsOn event-bus, one-off-session, trusted-folder, terminal-host, claude-code-cli
  * @rejected Keeping the SDK-driven session with drums' own log, composer and permission UI: it can never match the real CLI. Also rejected: spawning the pty and parsing the transcript inside this service, which puts node-pty and Claude Code's undocumented file format into core.
@@ -137,22 +137,37 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
       return next;
     });
 
-  /** What the transcript says, into the record: only for the conversation it is of, and only told when something changed. */
-  const learned = async (id: OneOffSessionId, claudeSessionId: string, facts: TranscriptFacts) => {
+  /**
+   * What the transcript of conversation `of` says, into the record. The terminal ran conversation `from` until now:
+   * if the record is still on `from` and `of` differs, Claude Code moved on (`/clear`, an in-terminal `/resume`), so
+   * the record moves to `of`, and what it cost so far stays counted. Facts of any other conversation are stale, and
+   * dropped. Only told when something changed; a failed write rejects, so the facts are told again.
+   */
+  const learned = async (id: OneOffSessionId, from: string, of: string, facts: TranscriptFacts) => {
     let changed = false;
     const next = await store.updateSession(id, (s) => {
-      if (s.claudeSessionId !== claudeSessionId) return s;
-      const after = withTranscript(s, facts);
+      let base = s;
+      if (s.claudeSessionId !== of) {
+        if (s.claudeSessionId !== from) return s;
+        base = { ...s, claudeSessionId: of, pastCost: s.cost };
+      }
+      const after = withTranscript(base, facts);
       changed = JSON.stringify(after) !== JSON.stringify(s);
       return after;
     });
     if (changed) events.emit({ type: 'session.updated', session: next });
   };
 
-  const follow = (session: OneOffSession) => {
+  /** Follows the transcript of the conversation the terminal runs, and with its `pid` whichever it moves to. */
+  const follow = (session: OneOffSession, pid: number | undefined) => {
     void watches.get(session.id)?.stop();
-    const { id, claudeSessionId } = session;
-    watches.set(id, cli.watch(claudeSessionId, session.folder, (facts) => void learned(id, claudeSessionId, facts).catch(() => undefined)));
+    const { id } = session;
+    let current = session.claudeSessionId;
+    const told = async (facts: TranscriptFacts, of: string) => {
+      await learned(id, current, of, facts);
+      current = of;
+    };
+    watches.set(id, cli.watch(current, session.folder, told, pid));
   };
 
   /** Stops following, after one last look. */
@@ -204,7 +219,7 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
       return next;
     });
     // Only once the record says running: what the first look tells (a resumed transcript) keeps its activity.
-    if (terminals.running(session.id)) follow(running);
+    if (terminals.running(session.id)) follow(running, terminals.pid(session.id));
     return running;
   };
 
