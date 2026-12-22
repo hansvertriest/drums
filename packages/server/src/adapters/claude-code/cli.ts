@@ -1,8 +1,8 @@
 /**
  * @mechanic claude-code-cli
  * @responsibility Own every convention of the installed Claude Code CLI that drums relies on: which binary runs, with which arguments, and what its transcript on disk says.
- * @hides A server adapter behind a core port. Hides resolving the binary once at startup (the configured `claudePath` if set, else the first `claude` on the server's PATH, made real with realpath and checked to be an executable file), the arguments (`--session-id <uuid>` for a new conversation, `--resume <uuid>` for an existing one, the first message as one argument), the environment the CLI gets, and where its transcript lies (`~/.claude/projects/<folder with every non-alphanumeric character turned into ->/<uuid>.jsonl`). Reading the transcript comes later.
- * @interface Port `ClaudeCodeCli`: `spawnSpec({ claudeSessionId, folder, resume, first? })` gives a spawn spec for terminal-host, or throws when no binary was found; `hasTranscript(claudeSessionId, folder)` tells a resume from a start. `resolveClaudeBinary` runs once at startup.
+ * @hides A server adapter behind a core port. Hides resolving the binary once at startup (the configured `claudePath` if set, else the first `claude` on the server's PATH, made real with realpath and checked to be an executable file), the arguments (`--session-id <uuid>` for a new conversation, `--resume <uuid>` for an existing one, the first message as one argument), the environment the CLI gets, and where its transcript lies (`~/.claude/projects/<folder with every non-alphanumeric character turned into ->/<uuid>.jsonl`, else found by uuid), and reading it (`transcript.ts`): polled once a second from the last offset, tokens summed once per model call from `assistant` lines' `message.usage`, dollars from the last `cost-state` line's `totalCostUSD`, the first prompt for the title, timestamps for last-active, and working or idle from the last message. Unknown or broken lines are skipped, never fatal.
+ * @interface Port `ClaudeCodeCli`: `spawnSpec({ claudeSessionId, folder, resume, first? })` gives a spawn spec for terminal-host, or throws when no binary was found; `hasTranscript(claudeSessionId, folder)` tells a resume from a start; `watch(claudeSessionId, folder, changed)` tells the transcript's facts as they change, at most about once a second, until `stop()`. `resolveClaudeBinary` runs once at startup.
  * @dependsOn claude-transcript
  * @rejected Splitting launching and transcript reading into two adapters: both encode the same external contract and break together. Also rejected: reading the CLI's output stream for status and cost, which means parsing escape sequences that change with every UI tweak.
  * @invariant The spec always names the resolved binary. No shell, and no command from the user, is ever run.
@@ -11,6 +11,7 @@ import { access, constants, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import type { ClaudeCodeCli } from '@drums/core';
+import { followTranscript, TRANSCRIPT_POLL_MS } from './transcript.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -49,9 +50,14 @@ export interface ClaudeCodeCliOptions {
   env?: Env;
   /** Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   configDir?: string;
+  /** How often a followed transcript is looked at. */
+  pollMs?: number;
 }
 
-export function createClaudeCodeCli({ binary, env = process.env, configDir }: ClaudeCodeCliOptions): ClaudeCodeCli {
+/** While the transcript isn't where its folder says, every this many looks search all project folders for it. */
+const SEARCH_EVERY = 5;
+
+export function createClaudeCodeCli({ binary, env = process.env, configDir, pollMs = TRANSCRIPT_POLL_MS }: ClaudeCodeCliOptions): ClaudeCodeCli {
   const projects = join(configDir ?? env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
   const childEnv = () => {
     const next: Record<string, string> = {};
@@ -63,6 +69,18 @@ export function createClaudeCodeCli({ binary, env = process.env, configDir }: Cl
     () => false,
   );
 
+  /** The transcript's path: where its folder says, else wherever a project folder has the uuid. */
+  const transcriptOf = async (claudeSessionId: string, folder: string, search = true) => {
+    const file = `${claudeSessionId}.jsonl`;
+    const direct = join(projects, projectDirName(folder), file);
+    if (await exists(direct)) return direct;
+    // Claude Code shortens long folder names in ways of its own: the uuid alone finds it then.
+    if (!search) return undefined;
+    const dirs = await readdir(projects).catch(() => [] as string[]);
+    for (const dir of dirs) if (await exists(join(projects, dir, file))) return join(projects, dir, file);
+    return undefined;
+  };
+
   return {
     spawnSpec({ claudeSessionId, folder, resume, first }) {
       if (!binary) throw new Error('Claude Code was not found. Install it, or set `claudePath` in config.json, and restart drums.');
@@ -72,13 +90,11 @@ export function createClaudeCodeCli({ binary, env = process.env, configDir }: Cl
       return { file: binary, args, cwd: folder, env: childEnv() };
     },
 
-    async hasTranscript(claudeSessionId, folder) {
-      const file = `${claudeSessionId}.jsonl`;
-      if (await exists(join(projects, projectDirName(folder), file))) return true;
-      // Claude Code shortens long folder names in ways of its own: the uuid alone finds it then.
-      const dirs = await readdir(projects).catch(() => [] as string[]);
-      for (const dir of dirs) if (await exists(join(projects, dir, file))) return true;
-      return false;
+    hasTranscript: async (claudeSessionId, folder) => (await transcriptOf(claudeSessionId, folder)) !== undefined,
+
+    watch(claudeSessionId, folder, changed) {
+      let looks = 0;
+      return followTranscript(() => transcriptOf(claudeSessionId, folder, looks++ % SEARCH_EVERY === 0), changed, { pollMs });
     },
   };
 }

@@ -1,0 +1,15 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-22T10:00:00.000Z"}
+{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"},"timestamp":"2026-12-22T10:00:00.500Z"}
+{"type":"user","message":{"role":"user","content":"Fix the flaky login test\nIt fails on CI about once a day."},"uuid":"u1","timestamp":"2026-12-22T10:00:01.000Z"}
+{"type":"assistant","message":{"id":"msg_1","role":"assistant","stop_reason":"tool_use","content":[{"type":"thinking","thinking":"…"}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50,"service_tier":"standard"}},"uuid":"a1","timestamp":"2026-12-22T10:00:02.000Z"}
+{"type":"assistant","message":{"id":"msg_1","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}],"usage":{"input_tokens":100,"output_tokens":40,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50}},"uuid":"a2","timestamp":"2026-12-22T10:00:03.000Z"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},"uuid":"u2","timestamp":"2026-12-22T10:00:04.000Z"}
+{"type":"attachment","attachment":{"type":"something-new"}}
+this line is not JSON {
+{"type":"assistant","isSidechain":true,"message":{"id":"msg_side","stop_reason":"end_turn","content":[],"usage":{"input_tokens":5,"output_tokens":5}},"timestamp":"2026-12-22T10:00:04.500Z"}
+{"type":"cost-state","totalCostUSD":0.12,"modelUsage":{}}
+{"type":"assistant","message":{"id":"msg_2","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Fixed."}],"usage":{"input_tokens":200,"output_tokens":10,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}},"uuid":"a3","timestamp":"2026-12-22T10:00:05.000Z"}
+{"type":"ai-title","aiTitle":"Fix flaky login test"}
+{"type":"cost-state","totalCostUSD":0.31,"modelUsage":{}}
+[1,2,3]
+null

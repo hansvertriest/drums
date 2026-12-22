@@ -1,3 +1,4 @@
+import type { OneOffSessionActivity } from '@drums/protocol';
 import type { TerminalSpec } from './terminal-host.js';
 
 /** What a session's terminal starts with. */
@@ -13,6 +14,31 @@ export interface ClaudeStart {
 }
 
 /**
+ * What a conversation's transcript says so far: everything a session shows that only Claude Code knows.
+ * Each field is absent while the transcript doesn't tell.
+ */
+export interface TranscriptFacts {
+  /** Summed over the model calls, each counted once. */
+  tokens: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number };
+  /** Prompts the user sent. */
+  turns: number;
+  /** The last total Claude Code wrote down: the conversation cost at least this much. */
+  costUsd?: number;
+  /** The user's first prompt, as typed. */
+  firstPrompt?: string;
+  /** The time of the latest message, either way. */
+  lastActiveAt?: string;
+  /** Best effort: is a turn under way, or is Claude Code waiting for the user? */
+  activity?: OneOffSessionActivity;
+}
+
+/** A transcript being followed. */
+export interface TranscriptWatch {
+  /** Reads what was added once more, tells it, and stops following. */
+  stop(): Promise<void>;
+}
+
+/**
  * @mechanic claude-code-cli
  * The installed Claude Code CLI as drums runs it.
  */
@@ -21,4 +47,9 @@ export interface ClaudeCodeCli {
   spawnSpec(start: ClaudeStart): TerminalSpec;
   /** True if Claude Code has a transcript of this conversation, so it can be resumed. */
   hasTranscript(claudeSessionId: string, folder: string): Promise<boolean>;
+  /**
+   * Follows the conversation's transcript, which may not exist yet, and tells `changed` the facts each time they
+   * change: at most about once a second.
+   */
+  watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts) => void): TranscriptWatch;
 }

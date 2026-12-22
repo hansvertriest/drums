@@ -1,5 +1,5 @@
 import type { TerminalServerFrame } from '@drums/protocol';
-import type { ClaudeCodeCli, ClaudeStart } from '../ports/claude-code-cli.js';
+import type { ClaudeCodeCli, ClaudeStart, TranscriptFacts } from '../ports/claude-code-cli.js';
 import type { TerminalClient, TerminalExit, TerminalHost, TerminalSpec } from '../ports/terminal-host.js';
 
 interface FakeTerminal {
@@ -9,7 +9,10 @@ interface FakeTerminal {
   input: string[];
 }
 
-/** A `TerminalHost` without processes: a test ends one with `exit(key, …)`. `failNext` makes the next start throw. */
+/**
+ * A `TerminalHost` without processes: a test ends one with `exit(key, …)`, and `kill` ends it as a hang-up does,
+ * a moment later. `failNext` makes the next start throw.
+ */
 export function createFakeTerminals(): TerminalHost & {
   started: Array<{ key: string; spec: TerminalSpec }>;
   killed: string[];
@@ -56,6 +59,7 @@ export function createFakeTerminals(): TerminalHost & {
     kill(key: string) {
       if (!terminals.has(key)) return;
       fake.killed.push(key);
+      queueMicrotask(() => fake.exit(key, { code: 0, signal: 1 }));
     },
     running: (key: string) => terminals.has(key),
     killAll() {
@@ -65,11 +69,44 @@ export function createFakeTerminals(): TerminalHost & {
   return fake;
 }
 
-/** A `ClaudeCodeCli` whose transcripts are the ids in `transcripts`. Its spec is `claude` with the arguments the real one would give. */
-export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string>; missing: boolean } {
+/** A followed transcript: a test tells its facts with `tell`. */
+interface FakeWatch {
+  claudeSessionId: string;
+  folder: string;
+  stopped: boolean;
+  tell(facts: TranscriptFacts): void;
+}
+
+/**
+ * A `ClaudeCodeCli` whose transcripts are the ids in `transcripts`. Its spec is `claude` with the arguments the real
+ * one would give. `watches` has every transcript it was asked to follow; the last facts are told once more on stop, as the real one does.
+ */
+export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string>; missing: boolean; watches: FakeWatch[] } {
   const fake = {
     transcripts: new Set<string>(),
     missing: false,
+    watches: [] as FakeWatch[],
+    watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts) => void) {
+      let last: TranscriptFacts | undefined;
+      const watch: FakeWatch = {
+        claudeSessionId,
+        folder,
+        stopped: false,
+        tell(facts) {
+          if (watch.stopped) return;
+          last = facts;
+          changed(facts);
+        },
+      };
+      fake.watches.push(watch);
+      return {
+        async stop() {
+          if (watch.stopped) return;
+          watch.stopped = true;
+          if (last) changed(last);
+        },
+      };
+    },
     spawnSpec({ claudeSessionId, folder, resume, first }: ClaudeStart): TerminalSpec {
       if (fake.missing) throw new Error('Claude Code was not found.');
       const args = resume ? ['--resume', claudeSessionId] : ['--session-id', claudeSessionId, ...(first !== undefined ? [first] : [])];
