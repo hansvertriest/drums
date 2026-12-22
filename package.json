@@ -19,7 +19,8 @@
     "typecheck": "tsc -b tsconfig.build.json && vue-tsc --noEmit -p packages/web/tsconfig.json && vue-tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "drums": "node packages/cli/dist/main.js"
+    "drums": "node packages/cli/dist/main.js",
+    "postinstall": "node scripts/node-pty-helper.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
