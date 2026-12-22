@@ -10,6 +10,11 @@ const ConfigFile = z.object({
   workspacesRoot: z.string().min(1).optional(),
   /** The Claude Code binary one-off sessions run. Without it, the first `claude` on PATH. */
   claudePath: z.string().min(1).optional(),
+  /**
+   * Hand drums' `ANTHROPIC_API_KEY` on to the Claude Code that one-off sessions run, so they bill the API. Off: the
+   * CLI uses the user's own Claude login.
+   */
+  sessionsUseApiKey: z.boolean().optional(),
   models: z.object({ agent: z.string().min(1).optional(), rolePicker: z.string().min(1).optional() }).optional(),
   /** How long a workspace's code sessions outlast the last reason to keep them. */
   sessionGraceMs: z.number().int().nonnegative().optional(),
@@ -59,6 +64,8 @@ export interface DrumsConfig {
   speech?: SpeechSettings;
   /** The Claude Code binary one-off sessions run, as configured (`DRUMS_CLAUDE_PATH`, else `claudePath`). Absent: found on PATH. */
   claudePath?: string;
+  /** One-off sessions get drums' `ANTHROPIC_API_KEY` (`DRUMS_SESSIONS_USE_API_KEY=1`, else `sessionsUseApiKey`). Off by default. */
+  sessionsUseApiKey: boolean;
 }
 
 /**
@@ -153,5 +160,6 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
     ...speechOf(file.speech, env),
     ...claudePathOf(env.DRUMS_CLAUDE_PATH?.trim() || file.claudePath),
+    sessionsUseApiKey: env.DRUMS_SESSIONS_USE_API_KEY !== undefined ? env.DRUMS_SESSIONS_USE_API_KEY === '1' : (file.sessionsUseApiKey ?? false),
   };
 }

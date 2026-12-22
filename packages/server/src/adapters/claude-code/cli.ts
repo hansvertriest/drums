@@ -1,7 +1,7 @@
 /**
  * @mechanic claude-code-cli
  * @responsibility Own every convention of the installed Claude Code CLI that drums relies on: which binary runs, with which arguments, and what its transcript on disk says.
- * @hides A server adapter behind a core port. Hides resolving the binary once at startup (the configured `claudePath` if set, else the first `claude` on the server's PATH, made real with realpath and checked to be an executable file), the arguments (`--session-id <uuid>` for a new conversation, `--resume <uuid>` for an existing one, the first message as one argument), the environment the CLI gets, and where its transcript lies (`~/.claude/projects/<folder with every non-alphanumeric character turned into ->/<uuid>.jsonl`, else found by uuid), and reading it (`transcript.ts`): polled once a second from the last offset, tokens summed once per model call from `assistant` lines' `message.usage`, dollars from the last `cost-state` line's `totalCostUSD`, the first prompt for the title, timestamps for last-active, and working or idle from the last `user` or `assistant` line of the main conversation (a prompt or tool results: working; an assistant message whose `stop_reason` ends the turn, or the "[Request interrupted" note: idle; any other assistant message: working; slash-command, meta and sidechain lines change nothing; a permission prompt shows as working). Unknown or broken lines are skipped, never fatal. Also hides following a running process from one conversation to the next: Claude Code moves to a new session id and transcript on `/clear` (the new transcript starts with a `derived-from` line, and its `cost-state` starts again from 0) and to another conversation's on an in-terminal `/resume` (no link at all), and its own record `sessions/<pid>.json` always names the id it runs now; so with the pid, the watch reads that record on every poll and moves to the transcript it names, after one last look at the old one.
+ * @hides A server adapter behind a core port. Hides resolving the binary once at startup (the configured `claudePath` if set, else the first `claude` on the server's PATH, made real with realpath and checked to be an executable file), the arguments (`--session-id <uuid>` for a new conversation, `--resume <uuid>` for an existing one, the first message as one argument), the environment the CLI gets (the server's, less Claude Code's own nesting markers, `NODE_OPTIONS`, `npm_*`, `INIT_CWD`, `DRUMS_*` and, unless `sessionsUseApiKey` is set, `ANTHROPIC_API_KEY`, so the CLI uses the user's own login), and where its transcript lies (`~/.claude/projects/<folder with every non-alphanumeric character turned into ->/<uuid>.jsonl`, else found by uuid), and reading it (`transcript.ts`): polled once a second from the last offset, tokens summed once per model call from `assistant` lines' `message.usage`, dollars from the last `cost-state` line's `totalCostUSD`, the first prompt for the title, timestamps for last-active, and working or idle from the last `user` or `assistant` line of the main conversation (a prompt or tool results: working; an assistant message whose `stop_reason` ends the turn, or the "[Request interrupted" note: idle; any other assistant message: working; slash-command, meta and sidechain lines change nothing; a permission prompt shows as working). Unknown or broken lines are skipped, never fatal. Also hides following a running process from one conversation to the next: Claude Code moves to a new session id and transcript on `/clear` (the new transcript starts with a `derived-from` line, and its `cost-state` starts again from 0) and to another conversation's on an in-terminal `/resume` (no link at all), and its own record `sessions/<pid>.json` always names the id it runs now; so with the pid, the watch reads that record on every poll and moves to the transcript it names, after one last look at the old one.
  * @interface Port `ClaudeCodeCli`: `spawnSpec({ claudeSessionId, folder, resume, first? })` gives a spawn spec for terminal-host, or throws when no binary was found; `hasTranscript(claudeSessionId, folder)` tells a resume from a start; `watch(claudeSessionId, folder, changed, pid?)` tells the transcript's `TranscriptFacts` (tokens, turns, dollars if any, first prompt, last-active, working or idle) with the id of the conversation they are of, as they change (again when `changed` rejects), at most about once a second, from a file that may not exist yet, until `stop()` (one last look, then silence). `resolveClaudeBinary` runs once at startup.
  * @dependsOn claude-transcript
  * @rejected Splitting launching and transcript reading into two adapters: both encode the same external contract and break together. Also rejected: reading the CLI's output stream for status and cost, which means parsing escape sequences that change with every UI tweak.
@@ -15,8 +15,29 @@ import { followTranscript, TRANSCRIPT_POLL_MS } from './transcript.js';
 
 type Env = Record<string, string | undefined>;
 
-/** What Claude Code sets for its own children: a CLI that sees them thinks it runs inside another one. */
-const INHERITED_FROM_CLAUDE = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT'];
+/**
+ * What the CLI must not inherit from the server:
+ * - what Claude Code sets for its own children: a CLI that sees them thinks it runs inside another one;
+ * - what npm and Node set for drums (`npm_*`, `INIT_CWD`, `NODE_OPTIONS`): Claude Code is a Node program too, and an
+ *   `--inspect` or a heap size meant for drums would change it;
+ * - drums' own settings (`DRUMS_*`).
+ */
+const DROPPED = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'NODE_OPTIONS', 'INIT_CWD'];
+const DROPPED_PREFIXES = ['npm_', 'DRUMS_'];
+/** drums' key for its own agents: with it, the CLI would bill the API instead of using the user's Claude login. */
+const API_KEY = 'ANTHROPIC_API_KEY';
+
+/** The environment the CLI runs with: the server's, less what belongs to drums, with a 256-colour terminal. */
+export function sessionEnv(env: Env, { keepApiKey = false } = {}): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined || DROPPED.includes(key)) continue;
+    if (DROPPED_PREFIXES.some((prefix) => key.toLowerCase().startsWith(prefix.toLowerCase()))) continue;
+    if (key === API_KEY && !keepApiKey) continue;
+    next[key] = value;
+  }
+  return { ...next, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
+}
 
 const isExecutableFile = async (path: string) => {
   const info = await stat(path).catch(() => undefined);
@@ -64,8 +85,10 @@ export const projectDirName = (folder: string) => folder.replace(/[^A-Za-z0-9]/g
 export interface ClaudeCodeCliOptions {
   /** From `resolveClaudeBinary`: nothing means every start is refused. */
   binary: string | undefined;
-  /** The server's environment, which the CLI inherits. */
+  /** The server's environment, which the CLI inherits less what belongs to drums (`sessionEnv`). */
   env?: Env;
+  /** Pass `ANTHROPIC_API_KEY` on: only when the user configured it so (`sessionsUseApiKey`). */
+  keepApiKey?: boolean;
   /** Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   configDir?: string;
   /** How often a followed transcript is looked at. */
@@ -75,14 +98,9 @@ export interface ClaudeCodeCliOptions {
 /** While the transcript isn't where its folder says, every this many looks search all project folders for it. */
 const SEARCH_EVERY = 5;
 
-export function createClaudeCodeCli({ binary, env = process.env, configDir, pollMs = TRANSCRIPT_POLL_MS }: ClaudeCodeCliOptions): ClaudeCodeCli {
+export function createClaudeCodeCli({ binary, env = process.env, keepApiKey = false, configDir, pollMs = TRANSCRIPT_POLL_MS }: ClaudeCodeCliOptions): ClaudeCodeCli {
   const claudeHome = configDir ?? env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
   const projects = join(claudeHome, 'projects');
-  const childEnv = () => {
-    const next: Record<string, string> = {};
-    for (const [key, value] of Object.entries(env)) if (value !== undefined && !INHERITED_FROM_CLAUDE.includes(key)) next[key] = value;
-    return { ...next, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
-  };
   const exists = (path: string) => stat(path).then(
     (info) => info.isFile(),
     () => false,
@@ -106,7 +124,7 @@ export function createClaudeCodeCli({ binary, env = process.env, configDir, poll
       const args = resume ? ['--resume', claudeSessionId] : ['--session-id', claudeSessionId];
       // One argument, whatever it holds; `--` keeps one that starts with a dash from reading as an option.
       if (first !== undefined && !resume) args.push(...(first.startsWith('-') ? ['--', first] : [first]));
-      return { file: binary, args, cwd: folder, env: childEnv() };
+      return { file: binary, args, cwd: folder, env: sessionEnv(env, { keepApiKey }) };
     },
 
     hasTranscript: async (claudeSessionId, folder) => (await transcriptOf(claudeSessionId, folder)) !== undefined,

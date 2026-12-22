@@ -111,7 +111,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     // Sessions work inside the user's home, in folders they trusted once; the configured repos are trusted already.
     folders: createFsFolders({ home: homedir(), trustFile: join(config.home, 'trusted-folders.json'), trusted: config.projects }),
     terminals: terminals ?? createTerminalHost({ spawn: spawnNodePty, clock }),
-    claudeCli: claudeCli ?? createClaudeCodeCli({ binary: claudeBinary }),
+    claudeCli: claudeCli ?? createClaudeCodeCli({ binary: claudeBinary, keepApiKey: config.sessionsUseApiKey }),
     maxParallel: config.orchestration.maxParallel,
     ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),
     ...(config.orchestration.ceilings ? { ceilings: config.orchestration.ceilings } : {}),

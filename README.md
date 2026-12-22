@@ -28,6 +28,8 @@ State lives in files, per spec §8. These environment variables move it; use the
 | `DRUMS_WHISPER_URL` | `speech.whisperUrl` in `config.json`, else none | the whisper.cpp server dictation goes to; see [Dictation with Whisper](#dictation-with-whisper) |
 | `DRUMS_TTS_URL` | `speech.ttsUrl` in `config.json`, else none | the OpenAI-compatible TTS server replies are read aloud with; see [Reading aloud with a TTS server](#reading-aloud-with-a-tts-server) |
 | `ANTHROPIC_API_KEY` | none | with a key, roles are picked over the Anthropic API; without one, on the machine's Claude Code login |
+| `DRUMS_CLAUDE_PATH` | `claudePath` in `config.json`, else the first `claude` on `PATH` | the Claude Code binary one-off sessions run |
+| `DRUMS_SESSIONS_USE_API_KEY` | `sessionsUseApiKey` in `config.json`, else off | `1` hands `ANTHROPIC_API_KEY` on to one-off sessions, so they bill the API; off, they use your Claude login. Sessions never get drums' `NODE_OPTIONS`, `npm_*` or `DRUMS_*` variables |
 
 To attach repos to workspaces, list them in `config.json`: `{ "projects": ["/path/to/repo"] }`. A repo's folder name is what you see. Workspaces get a worktree of each repo, and base indexes are shared in `<home>/dyffle-base`.
 

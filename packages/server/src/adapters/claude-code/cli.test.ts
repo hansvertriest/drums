@@ -49,6 +49,26 @@ describe('claude-code-cli', () => {
     expect(cli.spawnSpec({ claudeSessionId: 'u1', folder: '/code/app', resume: false, first: '--help me' }).args).toEqual(['--session-id', 'u1', '--', '--help me']);
   });
 
+  it('gives the CLI the server’s environment without what belongs to drums, npm or Node, nor the API key', () => {
+    const env = {
+      PATH: '/bin',
+      HOME: '/home/me',
+      ANTHROPIC_API_KEY: 'sk-drums',
+      NODE_OPTIONS: '--inspect',
+      npm_lifecycle_event: 'drums',
+      npm_config_cache: '/x',
+      NPM_CONFIG_PREFIX: '/y',
+      INIT_CWD: '/code/drums',
+      DRUMS_HOME: '/home/me/.drums',
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      CLAUDE_CONFIG_DIR: '/home/me/.claude-work',
+    };
+    const spec = createClaudeCodeCli({ binary: '/opt/claude', env }).spawnSpec({ claudeSessionId: 'u1', folder: '/code/app', resume: false });
+    expect(spec.env).toEqual({ PATH: '/bin', HOME: '/home/me', CLAUDE_CONFIG_DIR: '/home/me/.claude-work', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+    const keeping = createClaudeCodeCli({ binary: '/opt/claude', env, keepApiKey: true }).spawnSpec({ claudeSessionId: 'u1', folder: '/code/app', resume: false });
+    expect(keeping.env.ANTHROPIC_API_KEY).toBe('sk-drums');
+  });
+
   it('resumes by id, without the first message', () => {
     const cli = createClaudeCodeCli({ binary: '/opt/claude', env: {} });
     expect(cli.spawnSpec({ claudeSessionId: 'u1', folder: '/code/app', resume: true, first: 'again' }).args).toEqual(['--resume', 'u1']);

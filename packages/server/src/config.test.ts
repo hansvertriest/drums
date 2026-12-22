@@ -52,6 +52,13 @@ describe('loadConfig', () => {
     expect(loadConfig({ home }, { DRUMS_CLAUDE_PATH: '/usr/local/bin/claude' }).claudePath).toBe('/usr/local/bin/claude');
   });
 
+  it('keeps the API key from one-off sessions unless configured, DRUMS_SESSIONS_USE_API_KEY first', () => {
+    expect(loadConfig({ home }, {}).sessionsUseApiKey).toBe(false);
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ sessionsUseApiKey: true }));
+    expect(loadConfig({ home }, {}).sessionsUseApiKey).toBe(true);
+    expect(loadConfig({ home }, { DRUMS_SESSIONS_USE_API_KEY: '0' }).sessionsUseApiKey).toBe(false);
+  });
+
   it('reads the dictation language from the file, auto by default', () => {
     writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'http://127.0.0.1:8080', language: 'nl' } }));
     expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'nl' });
