@@ -12,9 +12,14 @@ const props = defineProps<{ session: OneOffSession }>();
 const hub = useHubTabs();
 const ui = useUi();
 
+/**
+ * Tokens always; dollars only once Claude Code reported some, as a lower bound (its transcript may not record every
+ * call's cost). `cost` already counts `pastCost`, the earlier conversations of this session, so it is not added again.
+ */
 const cost = computed(() => {
   const { costUsd, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = props.session.cost;
-  return `${formatUsd(costUsd)} · ${formatTokens(inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens)} tokens`;
+  const tokens = `${formatTokens(inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens)} tokens`;
+  return costUsd > 0 ? `${tokens} · ≥ ${formatUsd(costUsd)}` : tokens;
 });
 
 // The title renames in place: Enter or leaving the field saves, Esc keeps the old one.

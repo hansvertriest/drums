@@ -47,7 +47,18 @@ describe('a session tab', () => {
   it('shows its folder and cost in the header', async () => {
     const wrapper = await view();
     expect(wrapper.get('.folder').text()).toBe('/code/drums');
-    expect(wrapper.get('.cost').text()).toBe('$0.42 · 1.5k tokens');
+    expect(wrapper.get('.cost').text()).toBe('1.5k tokens · ≥ $0.42');
+  });
+
+  it('shows tokens alone until Claude Code reports dollars', async () => {
+    const wrapper = await view(session({ cost: { ...cost, costUsd: 0 } }));
+    expect(wrapper.get('.cost').text()).toBe('1.5k tokens');
+  });
+
+  it('counts an earlier conversation once: its cost is already in the total', async () => {
+    const total = { costUsd: 1.5, inputTokens: 2000, outputTokens: 1000, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 3 };
+    const wrapper = await view(session({ cost: total, pastCost: { ...total, costUsd: 1, inputTokens: 1000, outputTokens: 500, turns: 1 } }));
+    expect(wrapper.get('.cost').text()).toBe('3k tokens · ≥ $1.50');
   });
 
   it('renames from its title', async () => {
