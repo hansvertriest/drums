@@ -16,3 +16,4 @@ export type * from './store.js';
 export type * from './strategies.js';
 export type * from './timers.js';
 export type * from './terminal-host.js';
+export type * from './claude-code-cli.js';

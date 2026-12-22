@@ -45,6 +45,13 @@ describe('loadConfig', () => {
     expect(loadConfig({ home }, { DRUMS_WHISPER_URL: 'not a url' }).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'auto' });
   });
 
+  it('takes the Claude Code binary from DRUMS_CLAUDE_PATH, then the file, else leaves it to PATH', () => {
+    expect(loadConfig({ home }, {}).claudePath).toBeUndefined();
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ claudePath: '/opt/claude/bin/claude' }));
+    expect(loadConfig({ home }, {}).claudePath).toBe('/opt/claude/bin/claude');
+    expect(loadConfig({ home }, { DRUMS_CLAUDE_PATH: '/usr/local/bin/claude' }).claudePath).toBe('/usr/local/bin/claude');
+  });
+
   it('reads the dictation language from the file, auto by default', () => {
     writeFileSync(join(home, 'config.json'), JSON.stringify({ speech: { whisperUrl: 'http://127.0.0.1:8080', language: 'nl' } }));
     expect(loadConfig({ home }, {}).speech).toEqual({ whisperUrl: 'http://127.0.0.1:8080', language: 'nl' });

@@ -8,6 +8,8 @@ const ConfigFile = z.object({
   /** The repos a workspace can attach, as paths. Their folder names are what the user sees. */
   projects: z.array(z.string().min(1)).optional(),
   workspacesRoot: z.string().min(1).optional(),
+  /** The Claude Code binary one-off sessions run. Without it, the first `claude` on PATH. */
+  claudePath: z.string().min(1).optional(),
   models: z.object({ agent: z.string().min(1).optional(), rolePicker: z.string().min(1).optional() }).optional(),
   /** How long a workspace's code sessions outlast the last reason to keep them. */
   sessionGraceMs: z.number().int().nonnegative().optional(),
@@ -55,6 +57,8 @@ export interface DrumsConfig {
   allowedHosts: string[];
   /** Where dictation and reading aloud go, if anywhere: absent when neither is configured. */
   speech?: SpeechSettings;
+  /** The Claude Code binary one-off sessions run, as configured (`DRUMS_CLAUDE_PATH`, else `claudePath`). Absent: found on PATH. */
+  claudePath?: string;
 }
 
 /**
@@ -125,7 +129,9 @@ function speechOf(file: z.infer<typeof ConfigFile>['speech'], env: Env): { speec
   };
 }
 
-/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`, `DRUMS_WHISPER_URL`, `DRUMS_TTS_URL`), which wins over the file. */
+const claudePathOf = (path: string | undefined): { claudePath?: string } => (path ? { claudePath: resolve(path) } : {});
+
+/** Options win over the environment (`DRUMS_HOME`, `DRUMS_WORKSPACES_ROOT`, `DRUMS_AGENT_MODEL`, `DRUMS_ROLE_PICKER_MODEL`, `DRUMS_MAX_PARALLEL`, `DRUMS_WHISPER_URL`, `DRUMS_TTS_URL`, `DRUMS_CLAUDE_PATH`), which wins over the file. */
 export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.env): DrumsConfig {
   const home = resolve(overrides.home ?? env.DRUMS_HOME ?? join(homedir(), '.drums'));
   const file = readConfigFile(join(home, 'config.json'));
@@ -146,5 +152,6 @@ export function loadConfig(overrides: ConfigOverrides = {}, env: Env = process.e
     },
     allowedHosts: (env.DRUMS_ALLOWED_HOSTS ?? '').split(',').flatMap((host) => host.trim().toLowerCase() || []),
     ...speechOf(file.speech, env),
+    ...claudePathOf(env.DRUMS_CLAUDE_PATH?.trim() || file.claudePath),
   };
 }

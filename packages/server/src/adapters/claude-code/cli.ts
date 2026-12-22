@@ -1,0 +1,84 @@
+/**
+ * @mechanic claude-code-cli
+ * @responsibility Own every convention of the installed Claude Code CLI that drums relies on: which binary runs, with which arguments, and what its transcript on disk says.
+ * @hides A server adapter behind a core port. Hides resolving the binary once at startup (the configured `claudePath` if set, else the first `claude` on the server's PATH, made real with realpath and checked to be an executable file), the arguments (`--session-id <uuid>` for a new conversation, `--resume <uuid>` for an existing one, the first message as one argument), the environment the CLI gets, and where its transcript lies (`~/.claude/projects/<folder with every non-alphanumeric character turned into ->/<uuid>.jsonl`). Reading the transcript comes later.
+ * @interface Port `ClaudeCodeCli`: `spawnSpec({ claudeSessionId, folder, resume, first? })` gives a spawn spec for terminal-host, or throws when no binary was found; `hasTranscript(claudeSessionId, folder)` tells a resume from a start. `resolveClaudeBinary` runs once at startup.
+ * @dependsOn claude-transcript
+ * @rejected Splitting launching and transcript reading into two adapters: both encode the same external contract and break together. Also rejected: reading the CLI's output stream for status and cost, which means parsing escape sequences that change with every UI tweak.
+ * @invariant The spec always names the resolved binary. No shell, and no command from the user, is ever run.
+ */
+import { access, constants, readdir, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { delimiter, isAbsolute, join } from 'node:path';
+import type { ClaudeCodeCli } from '@drums/core';
+
+type Env = Record<string, string | undefined>;
+
+/** What Claude Code sets for its own children: a CLI that sees them thinks it runs inside another one. */
+const INHERITED_FROM_CLAUDE = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT'];
+
+const isExecutableFile = async (path: string) => {
+  const info = await stat(path).catch(() => undefined);
+  if (!info?.isFile()) return false;
+  return access(path, constants.X_OK).then(
+    () => true,
+    () => false,
+  );
+};
+
+/**
+ * The real path of the `claude` binary: `configured` if given (no fallback when it is wrong), else the first
+ * executable `claude` on PATH. Nothing when there is none.
+ */
+export async function resolveClaudeBinary(configured: string | undefined, env: Env = process.env): Promise<string | undefined> {
+  const candidates = configured ? [configured] : (env.PATH ?? '').split(delimiter).flatMap((dir) => (isAbsolute(dir) ? [join(dir, 'claude')] : []));
+  for (const candidate of candidates) {
+    const real = await realpath(candidate).catch(() => undefined);
+    if (real && (await isExecutableFile(real))) return real;
+  }
+  return undefined;
+}
+
+/** Claude Code's project folder name for a working folder. */
+export const projectDirName = (folder: string) => folder.replace(/[^A-Za-z0-9]/g, '-');
+
+export interface ClaudeCodeCliOptions {
+  /** From `resolveClaudeBinary`: nothing means every start is refused. */
+  binary: string | undefined;
+  /** The server's environment, which the CLI inherits. */
+  env?: Env;
+  /** Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+  configDir?: string;
+}
+
+export function createClaudeCodeCli({ binary, env = process.env, configDir }: ClaudeCodeCliOptions): ClaudeCodeCli {
+  const projects = join(configDir ?? env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
+  const childEnv = () => {
+    const next: Record<string, string> = {};
+    for (const [key, value] of Object.entries(env)) if (value !== undefined && !INHERITED_FROM_CLAUDE.includes(key)) next[key] = value;
+    return { ...next, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
+  };
+  const exists = (path: string) => stat(path).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+
+  return {
+    spawnSpec({ claudeSessionId, folder, resume, first }) {
+      if (!binary) throw new Error('Claude Code was not found. Install it, or set `claudePath` in config.json, and restart drums.');
+      const args = resume ? ['--resume', claudeSessionId] : ['--session-id', claudeSessionId];
+      // One argument, whatever it holds; `--` keeps one that starts with a dash from reading as an option.
+      if (first !== undefined && !resume) args.push(...(first.startsWith('-') ? ['--', first] : [first]));
+      return { file: binary, args, cwd: folder, env: childEnv() };
+    },
+
+    async hasTranscript(claudeSessionId, folder) {
+      const file = `${claudeSessionId}.jsonl`;
+      if (await exists(join(projects, projectDirName(folder), file))) return true;
+      // Claude Code shortens long folder names in ways of its own: the uuid alone finds it then.
+      const dirs = await readdir(projects).catch(() => [] as string[]);
+      for (const dir of dirs) if (await exists(join(projects, dir, file))) return true;
+      return false;
+    },
+  };
+}
