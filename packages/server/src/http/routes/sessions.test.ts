@@ -134,6 +134,44 @@ describe('one-off session routes', () => {
     expect((await run.json('POST', `/${session.id}/messages`, { text: 'Hi' })).status).toBe(404);
   });
 
+  it('tells the hub what the transcript says, as Claude Code writes it', async () => {
+    const run = boot();
+    const session = OneOffSession.parse(await (await run.json('POST', '/', { folder })).json());
+    run.transcript(
+      session,
+      [
+        { type: 'user', message: { role: 'user', content: 'Plot a course to Mars' }, timestamp: '2026-01-01T00:01:00.000Z' },
+        { type: 'assistant', message: { id: 'm1', stop_reason: 'end_turn', usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 400 } }, timestamp: '2026-01-01T00:02:00.000Z' },
+        { type: 'cost-state', totalCostUSD: 0.42 },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join('\n') + '\n',
+    );
+    await vi.waitFor(() =>
+      expect(run.hub.at(-1)).toMatchObject({
+        type: 'session.updated',
+        session: { id: session.id, title: 'Plot a course to Mars', activity: 'idle', lastActiveAt: '2026-01-01T00:02:00.000Z', cost: { inputTokens: 120, outputTokens: 30, cacheReadTokens: 400, costUsd: 0.42, turns: 1 } },
+      }),
+    );
+    expect((await run.sessions.get(session.id)).cost.costUsd).toBe(0.42);
+    await run.sessions.closeAll();
+  });
+
+  it('on a resume, tells what the transcript already says, while the terminal runs', async () => {
+    const first = boot();
+    const session = OneOffSession.parse(await (await first.json('POST', '/', { folder })).json());
+    first.transcript(session, `${JSON.stringify({ type: 'user', message: { content: 'Count the stars' } })}\n${JSON.stringify({ type: 'assistant', message: { id: 'm1', stop_reason: 'end_turn', usage: { input_tokens: 7, output_tokens: 3 } } })}\n`);
+    await vi.waitFor(() => expect(first.hub.at(-1)).toMatchObject({ session: { cost: { inputTokens: 7 } } }));
+    await first.sessions.closeAll();
+
+    const second = boot();
+    await second.sessions.recover();
+    await second.sessions.attach(session.id, { send: () => undefined });
+    expect(second.ptys[0]?.spec.args).toEqual(['--resume', session.claudeSessionId]);
+    await vi.waitFor(() => expect(second.hub.at(-1)).toMatchObject({ type: 'session.updated', session: { status: 'running', activity: 'idle', title: 'Count the stars', cost: { inputTokens: 7, outputTokens: 3 } } }));
+    await second.sessions.closeAll();
+  });
+
   it('refuses what is not valid', async () => {
     const run = boot();
     expect((await run.json('POST', '/', { folder: join(folder, 'missing') })).status).toBe(400);

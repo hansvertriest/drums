@@ -195,15 +195,17 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
             ended.delete(session.id);
           });
       });
-      follow(session);
     } catch (error) {
       return failed(session.id, error instanceof FolderGoneError ? error.message : `Could not start Claude Code: ${message(error)}`);
     }
-    return update(session.id, (s) => {
+    const running = await update(session.id, (s) => {
       const next: OneOffSession = { ...s, status: 'running', lastActiveAt: now() };
       delete next.error;
       return next;
     });
+    // Only once the record says running: what the first look tells (a resumed transcript) keeps its activity.
+    if (terminals.running(session.id)) follow(running);
+    return running;
   };
 
   /** Ends its terminal, if one runs, and settles once its exit is in the record. The exit counts as meant. */

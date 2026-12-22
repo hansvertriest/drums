@@ -211,6 +211,18 @@ describe('one-off sessions', () => {
       expect(after.activity).toBeUndefined();
     });
 
+    it('keeps the activity a transcript already told when its terminal starts', async () => {
+      const { sessions, cli } = setup();
+      const session = await sessions.create('/code/app');
+      await sessions.close(session.id);
+      await sessions.reopen(session.id);
+      cli.transcripts.add(session.claudeSessionId);
+      cli.already = facts({ activity: 'idle' });
+      await sessions.attach(session.id, recordingClient());
+      await settled();
+      expect(await sessions.get(session.id)).toMatchObject({ status: 'running', activity: 'idle', cost: { inputTokens: 10 } });
+    });
+
     it('a fresh conversation adds to what the old one cost', async () => {
       const { sessions, cli, terminals } = setup();
       const session = await sessions.create('/code/app');

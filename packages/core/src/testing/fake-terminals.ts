@@ -81,11 +81,13 @@ interface FakeWatch {
  * A `ClaudeCodeCli` whose transcripts are the ids in `transcripts`. Its spec is `claude` with the arguments the real
  * one would give. `watches` has every transcript it was asked to follow; the last facts are told once more on stop, as the real one does.
  */
-export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string>; missing: boolean; watches: FakeWatch[] } {
+export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string>; missing: boolean; watches: FakeWatch[]; already?: TranscriptFacts } {
   const fake = {
     transcripts: new Set<string>(),
     missing: false,
     watches: [] as FakeWatch[],
+    /** Facts a transcript already holds: told at once when it is followed, as the real one does at its first look. */
+    already: undefined as TranscriptFacts | undefined,
     watch(claudeSessionId: string, folder: string, changed: (facts: TranscriptFacts) => void) {
       let last: TranscriptFacts | undefined;
       const watch: FakeWatch = {
@@ -99,6 +101,7 @@ export function createFakeClaudeCli(): ClaudeCodeCli & { transcripts: Set<string
         },
       };
       fake.watches.push(watch);
+      if (fake.already) watch.tell(fake.already);
       return {
         async stop() {
           if (watch.stopped) return;
