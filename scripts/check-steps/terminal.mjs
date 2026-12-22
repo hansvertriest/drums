@@ -9,8 +9,12 @@
 
 const log = (device, what, value) => console.log(`check: [${device}] ${what}: ${JSON.stringify(value)}`);
 
-/** The terminal's text, row by row (xterm's DOM renderer). */
-const screen = (page) => page.locator('.terminal-view .xterm-rows').innerText().catch(() => '');
+/** The terminal's text, row by row, from its buffer: the WebGL renderer leaves none in the DOM. */
+const screen = (page) =>
+  page
+    .locator('.terminal-view [data-terminal]')
+    .evaluate((el) => el.terminalText?.() ?? el.querySelector('.xterm-rows')?.innerText ?? '')
+    .catch(() => '');
 
 async function waitForText(page, text, what, ms = 8000) {
   const until = Date.now() + ms;
@@ -26,6 +30,16 @@ export default async function steps(page, { path, device, shot }) {
   const sessionHash = new URL(path, 'http://x').hash;
 
   await waitForText(page, 'FAKE CLAUDE', 'first render');
+  // The WebGL renderer draws into a canvas; the DOM renderer keeps its rows in `.xterm-rows`.
+  const renderer = await page.evaluate(() => (document.querySelector('.terminal-view .xterm-screen canvas') ? 'webgl' : 'dom'));
+  log(device, 'renderer', renderer);
+  const fit = await page.evaluate(() => {
+    const box = (sel) => document.querySelector(`.terminal-view ${sel}`)?.getBoundingClientRect();
+    const host = box('[data-terminal]');
+    return { host: [host?.width, host?.height], rows: [box('.xterm-screen')?.width, box('.xterm-screen')?.height] };
+  });
+  log(device, 'fit (terminal box, drawn rows)', fit);
+  if (fit.rows[0] > fit.host[0] || fit.rows[1] > fit.host[1]) throw new Error(`the rows (${fit.rows}) overflow the terminal box (${fit.host})`);
   log(device, 'resumed the seeded conversation', (await screen(page)).includes('resumed conversation'));
 
   const box = await page.locator('.terminal-view').boundingBox();

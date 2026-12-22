@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { KEYS, keySequence, openTerminalLink, type Key, type LinkState, type Probe, type SocketLike, type TerminalLink } from './terminal-link';
 import { onThemeChange, terminalFont, terminalTheme } from './terminal-theme';
+import { useWebglRenderer } from './terminal-webgl';
 
 /**
  * One session's terminal: xterm.js on the session's WebSocket. Mounted only for the visible tab, so a hidden tab's
@@ -51,6 +52,12 @@ onMounted(() => {
   fit = new FitAddon();
   t.loadAddon(fit);
   t.open(host.value!);
+  // The browser check reads the screen through this: the WebGL renderer leaves no text in the DOM.
+  Object.assign(host.value!, { terminalText: () => screenText(t) });
+  void useWebglRenderer(t, () => term === t).then((dispose) => {
+    cleanups.push(dispose);
+    if (term === t) refit();
+  });
   link = openTerminalLink({
     session: props.session.id,
     socket: props.socket,
@@ -80,6 +87,14 @@ onMounted(() => {
   t.focus();
 });
 
+/** The rows in the terminal's buffer, scrollback included, as plain text. */
+const screenText = (t: Terminal) => {
+  const buffer = t.buffer.active;
+  const rows: string[] = [];
+  for (let i = 0; i < buffer.length; i++) rows.push(buffer.getLine(i)?.translateToString(true) ?? '');
+  return rows.join('\n').trimEnd();
+};
+
 onBeforeUnmount(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   link?.dispose();
@@ -102,7 +117,8 @@ defineExpose({ state });
 
 <template>
   <div class="terminal-view">
-    <div ref="host" class="screen" data-terminal />
+    <!-- The padding sits outside the host: the fit addon sizes to the host's parent, whose border-box height would count it. -->
+    <div class="screen"><div ref="host" class="host" data-terminal /></div>
     <div v-if="exit" class="exit" :class="{ failed: failure }" role="status">
       <span class="why">{{ exitText }}</span>
       <button type="button" class="restart" @click="restart()">Restart</button>
@@ -131,6 +147,7 @@ defineExpose({ state });
   padding: 8px 4px 4px 12px;
   overflow: hidden;
 }
+.host,
 .screen :deep(.xterm) {
   height: 100%;
 }
