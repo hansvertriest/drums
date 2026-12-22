@@ -37,7 +37,7 @@ describe('fs session store', () => {
     const store = createFsSessionStore(root);
     mkdirSync(join(root, 'old'));
     writeFileSync(join(root, 'old', 'session.json'), JSON.stringify({ ...session, claudeSessionId: undefined, id: 'old', status: 'idle', backendSessionId: 'b1' }));
-    expect(await store.getSession('old')).toEqual({ ...session, id: 'old', claudeSessionId: 'b1' });
+    expect(await store.getSession('old')).toEqual({ ...session, id: 'old', claudeSessionId: 'b1', begun: true });
     await store.updateSession('old', (s) => ({ ...s, title: 'Renamed' }));
     expect(JSON.parse(readFileSync(join(root, 'old', 'session.json'), 'utf8'))).toMatchObject({ claudeSessionId: 'b1', status: 'exited', title: 'Renamed' });
   });

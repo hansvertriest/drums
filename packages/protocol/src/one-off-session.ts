@@ -18,7 +18,7 @@ export type OneOffSessionActivity = z.infer<typeof OneOffSessionActivity>;
 
 /**
  * @entity one-off-session
- * @holds One plain Claude Code session outside any workspace: id, folder, the Claude session id (a uuid drums generates at creation), title, status (running, exited, error, with the reason for an error) and a best-effort activity (working or idle) while running, open (shown as a tab) or closed, cost (tokens, and dollars as a lower bound, counting every conversation it had), what earlier conversations cost (`pastCost`, set when the user starts fresh or Claude Code moves on), created and last-active times. No event log and no permission state: the conversation lives in Claude Code's own transcript.
+ * @holds One plain Claude Code session outside any workspace: id, folder, the Claude session id (a uuid drums generates at creation), title, status (running, exited, error, with the reason for an error), whether its conversation has begun (Claude Code had a transcript of it) and a best-effort activity (working or idle) while running, open (shown as a tab) or closed, cost (tokens, and dollars as a lower bound, counting every conversation it had), what earlier conversations cost (`pastCost`, set when the user starts fresh or Claude Code moves on), created and last-active times. No event log and no permission state: the conversation lives in Claude Code's own transcript.
  * @invariant It has no workspace, no role, no tasks and no artifacts.
  * @invariant The folder is fixed at creation, and was inside the user's home and trusted then.
  * @invariant The Claude session id is set at creation, and changes only when the user starts fresh or when Claude Code moves the running terminal to another conversation (`/clear`, an in-terminal `/resume`); a reopen or a restart resumes the id it has.
@@ -37,6 +37,11 @@ export const OneOffSession = z.object({
   error: z.string().optional(),
   /** Only while it runs, and only once the transcript tells. */
   activity: OneOffSessionActivity.optional(),
+  /**
+   * Claude Code has had a transcript of its conversation: a start that finds none can't carry it on, and is an
+   * error rather than an empty new conversation. Cleared when the user starts fresh.
+   */
+  begun: z.boolean().optional(),
   /** Shown as a tab. A closed session is kept, so it can be reopened. */
   open: z.boolean(),
   /** Tokens as Claude Code's transcript has them. Dollars are the last total it wrote down, so at least that much. */

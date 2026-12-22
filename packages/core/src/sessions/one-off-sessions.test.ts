@@ -5,7 +5,7 @@ import { createHarness } from '../testing/harness.js';
 import { createFakeClaudeCli, createFakeTerminals, recordingClient } from '../testing/fake-terminals.js';
 import { createMemoryFolders, createMemorySessionStore } from '../testing/memory-sessions.js';
 import type { TranscriptFacts } from '../ports/claude-code-cli.js';
-import { createOneOffSessions, QUICK_EXIT_MS, StoredOneOffSession, titleFrom, UNTITLED_SESSION } from './one-off-sessions.js';
+import { CONVERSATION_GONE, createOneOffSessions, QUICK_EXIT_MS, StoredOneOffSession, titleFrom, UNTITLED_SESSION } from './one-off-sessions.js';
 
 /** Lets what an exit set off finish. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -259,6 +259,24 @@ describe('one-off sessions', () => {
       expect(terminals.started.at(-1)?.spec.args).toEqual(['--resume', 'cleared-id']);
     });
 
+    it('calls a begun conversation whose transcript is gone an error, and starting fresh begins a new one', async () => {
+      const { sessions, cli, terminals } = setup();
+      const session = await sessions.create('/code/app');
+      await cli.watches[0]!.tell(facts());
+      expect((await sessions.get(session.id)).begun).toBe(true);
+      terminals.exit(session.id, { code: 0 });
+      await settled();
+      // Claude Code cleaned the transcript up.
+      await sessions.attach(session.id, recordingClient());
+      expect(terminals.running(session.id)).toBe(false);
+      expect(await sessions.get(session.id)).toMatchObject({ status: 'error', error: CONVERSATION_GONE });
+
+      const fresh = await sessions.startFresh(session.id);
+      expect(fresh.begun).toBeUndefined();
+      await sessions.attach(session.id, recordingClient());
+      expect(terminals.started.at(-1)?.spec.args).toEqual(['--session-id', fresh.claudeSessionId]);
+    });
+
     it('drops facts of a conversation the session no longer runs', async () => {
       const { sessions, cli, terminals } = setup();
       const listeners: Array<(facts: TranscriptFacts, of: string) => Promise<void> | void> = [];
@@ -349,11 +367,24 @@ describe('sessions stored by the SDK path', () => {
 
   it('resume their backend session as the Claude session, as exited', () => {
     const session = StoredOneOffSession.parse({ ...legacy, backendSessionId: 'b-uuid' });
-    expect(session).toEqual({ ...legacy, claudeSessionId: 'b-uuid', status: 'exited' });
+    expect(session).toEqual({ ...legacy, claudeSessionId: 'b-uuid', status: 'exited', begun: true });
   });
 
   it('take their own id when they never ran', () => {
-    expect(StoredOneOffSession.parse(legacy).claudeSessionId).toBe(legacy.id);
+    const session = StoredOneOffSession.parse(legacy);
+    expect(session.claudeSessionId).toBe(legacy.id);
+    expect(session.begun).toBeUndefined();
+  });
+
+  it('show an error, not an empty conversation, when Claude Code no longer has the transcript', async () => {
+    const { store, sessions, terminals } = setup();
+    const migrated = StoredOneOffSession.parse({ ...legacy, backendSessionId: 'b-uuid' });
+    await store.createSession(migrated);
+    const client = recordingClient();
+    await sessions.attach(migrated.id, client);
+    expect(terminals.started).toEqual([]);
+    expect(await sessions.get(migrated.id)).toMatchObject({ status: 'error', error: CONVERSATION_GONE });
+    expect(client.frames).toEqual([{ type: 'exit', error: CONVERSATION_GONE }]);
   });
 
   it('leave a current one as it is', () => {

@@ -1,7 +1,7 @@
 /**
  * @mechanic one-off-sessions
  * @responsibility Keep the records of plain Claude Code sessions that belong to no workspace, and give each one a running terminal on demand: create one in a trusted folder, attach to it, rename, close and reopen it.
- * @hides A core service next to AgentService, not inside it. Hides the folder policy (inside home, trusted once), when to start a terminal and how (a fresh Claude Code session with the id drums chose, or a resume of it when Claude Code already has its transcript), handing the optional first message to the start, keeping the record in step with the terminal's life (running, exited, error: an exit with a failure code right after the start is an error) and with the conversation it runs (when Claude Code moves to another one on `/clear` or `/resume`, the record takes that id and keeps what the old one cost as `pastCost`), starting fresh under a new id when the user asks, and the one-time migration of sessions made by the old SDK path. It never knows how a pty, a binary or a transcript works.
+ * @hides A core service next to AgentService, not inside it. Hides the folder policy (inside home, trusted once), when to start a terminal and how (a fresh Claude Code session with the id drums chose, or a resume of it when Claude Code already has its transcript; a conversation that had begun and whose transcript is gone is an error, never a silent empty start), handing the optional first message to the start, keeping the record in step with the terminal's life (running, exited, error: an exit with a failure code right after the start is an error) and with the conversation it runs (when Claude Code moves to another one on `/clear` or `/resume`, the record takes that id and keeps what the old one cost as `pastCost`), starting fresh under a new id when the user asks, and the one-time migration of sessions made by the old SDK path. It never knows how a pty, a binary or a transcript works.
  * @interface Service: `create(folder, { trust?, first? })` gives a session and starts its terminal; `list` (open and recent) and `get`; `attach(id, client)` starts or resumes the terminal if none runs, then gives the client the scrollback and the live stream; `startFresh(id)` gives it a new conversation; `rename`, `close` (kills its terminal) and `reopen`; `recover` and `closeAll` around a restart. It emits `session.added` and `session.updated` on the event bus. No send, interrupt or permission calls: the user types into the terminal.
  * @dependsOn event-bus, one-off-session, trusted-folder, terminal-host, claude-code-cli
  * @rejected Keeping the SDK-driven session with drums' own log, composer and permission UI: it can never match the real CLI. Also rejected: spawning the pty and parsing the transcript inside this service, which puts node-pty and Claude Code's undocumented file format into core.
@@ -56,6 +56,7 @@ export function withTranscript(session: OneOffSession, facts: TranscriptFacts): 
   const grown = (key: keyof OneOffSession['cost'], now: number) => Math.max(session.cost[key], past[key] + now);
   const next: OneOffSession = {
     ...session,
+    begun: true,
     cost: {
       costUsd: grown('costUsd', facts.costUsd ?? 0),
       inputTokens: grown('inputTokens', facts.tokens.inputTokens),
@@ -73,6 +74,9 @@ export function withTranscript(session: OneOffSession, facts: TranscriptFacts): 
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Why a conversation that had begun can't be carried on: Claude Code cleaned up its transcript, or it was deleted. */
+export const CONVERSATION_GONE = 'Claude Code no longer has this conversation. Start fresh to begin a new one here.';
 
 /** A session whose folder is gone can't start or resume. */
 class FolderGoneError extends Error {
@@ -97,12 +101,12 @@ const LegacyOneOffSession = z.object({
 /**
  * @mechanic one-off-sessions
  * A stored session as the store reads it: one the SDK path made becomes a terminal session. Its backend session id
- * is the Claude session id it resumes (the SDK wrote a normal transcript); one that never ran takes its own id,
- * a uuid too. No terminal runs after a restart, so it is `exited`. Its old log is no longer read.
+ * is the Claude session id it resumes (the SDK wrote a normal transcript), and its conversation has begun; one
+ * that never ran takes its own id, a uuid too. No terminal runs after a restart, so it is `exited`. Its old log is no longer read.
  */
 export const StoredOneOffSession = z.union([
   OneOffSession,
-  LegacyOneOffSession.omit({ status: true }).transform(({ backendSessionId, ...rest }): OneOffSession => ({ ...rest, claudeSessionId: backendSessionId ?? rest.id, status: 'exited' })).pipe(OneOffSession),
+  LegacyOneOffSession.omit({ status: true }).transform(({ backendSessionId, ...rest }): OneOffSession => ({ ...rest, claudeSessionId: backendSessionId ?? rest.id, status: 'exited', ...(backendSessionId ? { begun: true } : {}) })).pipe(OneOffSession),
 ]);
 
 export function createOneOffSessions({ store, events, clock, ids, folders, terminals, cli }: OneOffSessionsDeps) {
@@ -199,6 +203,7 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
     try {
       if (!(await folders.isFolder(session.folder))) throw new FolderGoneError(session.folder);
       const resume = await cli.hasTranscript(session.claudeSessionId, session.folder);
+      if (!resume && session.begun) return await failed(session.id, CONVERSATION_GONE);
       const spec = cli.spawnSpec({ claudeSessionId: session.claudeSessionId, folder: session.folder, resume, ...(first !== undefined ? { first } : {}) });
       const startedAt = clock.now().getTime();
       stopping.delete(session.id);
@@ -312,6 +317,7 @@ export function createOneOffSessions({ store, events, clock, ids, folders, termi
         return update(id, (s) => {
           // What the old conversation cost stays counted.
           const next: OneOffSession = { ...s, claudeSessionId: ids.next(), status: 'exited', pastCost: s.cost };
+          delete next.begun;
           delete next.error;
           delete next.activity;
           return next;
