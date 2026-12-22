@@ -130,6 +130,10 @@ defineExpose({ state });
 .screen :deep(.xterm) {
   height: 100%;
 }
+/* xterm's stylesheet paints the viewport black; it shows below the last row whenever the rows don't fill the box. */
+.screen :deep(.xterm-viewport) {
+  background-color: var(--surface);
+}
 .exit,
 .offline {
   flex: none;
@@ -170,7 +174,7 @@ defineExpose({ state });
 .keys {
   flex: none;
   display: none;
-  gap: 6px;
+  gap: 4px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--line);
   background: var(--surface-2);
@@ -178,9 +182,10 @@ defineExpose({ state });
 }
 .keys button {
   flex: 1 0 auto;
-  min-width: 40px;
+  /* Small enough that all eight fit a 390px phone; the bar still scrolls on narrower ones. */
+  min-width: 34px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
