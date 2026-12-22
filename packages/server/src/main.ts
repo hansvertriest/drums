@@ -12,7 +12,7 @@ import { createFsStore } from './adapters/fs-store/store.js';
 import { createFsStrategies } from './adapters/fs-strategies/strategies.js';
 import { createLockfileDependencies } from './adapters/dependencies/lockfile.js';
 import { createExecaGit } from './adapters/git/git.js';
-import { spawnNodePty } from './adapters/pty/node-pty.js';
+import { loadNodePty } from './adapters/pty/node-pty.js';
 import { createTerminalHost } from './adapters/pty/terminal-host.js';
 import { createSystemClock } from './adapters/system/clock.js';
 import { createConfigProjects } from './adapters/system/config-projects.js';
@@ -110,7 +110,7 @@ export async function main(options: DrumsOptions): Promise<RunningDrums> {
     sessionStore: createFsSessionStore(join(config.home, 'sessions')),
     // Sessions work inside the user's home, in folders they trusted once; the configured repos are trusted already.
     folders: createFsFolders({ home: homedir(), trustFile: join(config.home, 'trusted-folders.json'), trusted: config.projects }),
-    terminals: terminals ?? createTerminalHost({ spawn: spawnNodePty, clock }),
+    terminals: terminals ?? createTerminalHost({ spawn: await loadNodePty(), clock }),
     claudeCli: claudeCli ?? createClaudeCodeCli({ binary: claudeBinary, keepApiKey: config.sessionsUseApiKey }),
     maxParallel: config.orchestration.maxParallel,
     ...(config.orchestration.rolloverTokens ? { rolloverTokens: config.orchestration.rolloverTokens } : {}),

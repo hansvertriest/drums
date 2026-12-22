@@ -39,6 +39,18 @@ Agents use the machine's existing Claude Code login. The server binds to `127.0.
 
 The `drums` command itself lands in `node_modules/.bin` only if `packages/cli/dist` exists during an install, so on a fresh clone run `npm install` once more after the first build to use `npx drums`.
 
+### Terminal sessions and node-pty
+
+One-off sessions run Claude Code in a real terminal through [node-pty](https://github.com/microsoft/node-pty), which has a native part. On macOS and Windows npm installs a prebuilt one, and the root `postinstall` makes its `spawn-helper` executable. On Linux node-pty compiles during `npm install`, which needs Python 3, `make` and a C++ compiler:
+
+```sh
+sudo apt install python3 make g++        # Debian, Ubuntu
+sudo dnf install python3 make gcc-c++    # Fedora
+npm rebuild node-pty                      # after installing them, if npm install ran without
+```
+
+Without a working build drums still starts and workspaces work; only one-off sessions fail, with the error "terminal support isn't built: …".
+
 ## Starting a workspace
 
 **+ New workspace** asks for a **Name**, and that is all it needs. Optionally pick repos (each with its base branch); then a **Branch** field appears, filled from the name as `drums/<name>` until you edit it. **Orchestrate** is on, with the **Default** strategy preselected (switch it here or later in the workspace). Creating makes no model call: the name is the title, and the folder is the name's slug plus a short unique suffix.

@@ -2,7 +2,7 @@ import type { Clock, TerminalExit, TerminalSpec } from '@drums/core';
 import type { TerminalServerFrame } from '@drums/protocol';
 import { describe, expect, it } from 'vitest';
 import { createSystemClock } from '../system/clock.js';
-import { spawnNodePty } from './node-pty.js';
+import { loadNodePty } from './node-pty.js';
 import { createTerminalHost, TERMINAL_IDLE_MS, type Pty } from './terminal-host.js';
 
 let nextPid = 4000;
@@ -254,7 +254,7 @@ describe('terminal host at shutdown', () => {
 
 describe('terminal host on node-pty', () => {
   it('ends what the process started too, even what ignores the hang-up', async () => {
-    const host = createTerminalHost({ clock: createSystemClock(), spawn: spawnNodePty });
+    const host = createTerminalHost({ clock: createSystemClock(), spawn: await loadNodePty() });
     host.ensure('group', { file: '/bin/sh', args: ['-c', 'nohup sleep 30 >/dev/null 2>&1 & echo "PID=$!"; wait'], cwd: '/', env: { PATH: '/usr/bin:/bin' } }, () => undefined);
     const a = client();
     host.attach('group', a);
@@ -278,8 +278,13 @@ describe('terminal host on node-pty', () => {
     expect(alive()).toBe(false);
   });
 
+  it('without a node-pty build, still loads and fails each spawn with the reason', async () => {
+    const spawn = await loadNodePty(() => Promise.reject(new Error('Cannot find module pty.node')));
+    expect(() => spawn({ file: '/bin/echo', args: [], cwd: '/', env: {} }, { cols: 80, rows: 24 })).toThrow("terminal support isn't built: Cannot find module pty.node");
+  });
+
   it('runs a real program in a pty, without a shell', async () => {
-    const host = createTerminalHost({ clock: createSystemClock(), spawn: spawnNodePty });
+    const host = createTerminalHost({ clock: createSystemClock(), spawn: await loadNodePty() });
     const exited = new Promise<TerminalExit>((resolve) => {
       host.ensure('real', { file: '/bin/echo', args: ['$HOME', 'a b'], cwd: '/', env: { PATH: '/usr/bin:/bin' } }, resolve);
     });
