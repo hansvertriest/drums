@@ -1,7 +1,7 @@
 /**
  * @mechanic terminal-host
  * @responsibility Run long-lived pseudo-terminal processes on the server, keyed by session, and share each with any number of attached clients.
- * @hides A server adapter behind a core port, and with `node-pty.ts` the only code that touches node-pty. Hides spawning a given file with given arguments directly (never through a shell), the bounded scrollback ring of about 1 MB replayed to every new client, fanning output out to several clients, resizing to whichever client was active last, the idle release (kill after 15 minutes with no input, no output and no client attached), signalling the process's whole group (a hang-up, then SIGKILL after a grace period; at shutdown all of them at once, then SIGKILL to every group once all have exited or 2 s have passed, so nothing they started outlives drums), and turning process exit into an exit code. It knows nothing about Claude Code.
+ * @hides A server adapter behind a core port, and with `node-pty.ts` the only code that touches node-pty. Hides spawning a given file with given arguments directly (never through a shell), the bounded scrollback ring of about 1 MB replayed to every new client (cut at a clean point: past a line break, or else at an escape sequence, never inside a surrogate pair), fanning output out to several clients, resizing to whichever client was active last, the idle release (kill after 15 minutes with no input, no output and no client attached), signalling the process's whole group (a hang-up, then SIGKILL after a grace period; at shutdown all of them at once, then SIGKILL to every group once all have exited or 2 s have passed, so nothing they started outlives drums), and turning process exit into an exit code. It knows nothing about Claude Code.
  * @interface Port `TerminalHost`: `ensure(key, spec, exited)` starts a process unless one runs; `attach(key, client)` replays the scrollback, then streams output and takes the client's input and size; `kill(key)`, `running(key)`, `pid(key)`, and `killAll()` for shutdown, which settles once every process has exited or been SIGKILLed. It tells the owner when a process it started has exited (code or error).
  * @dependsOn terminal, terminal-frame
  * @rejected Running each session inside tmux or screen: an extra system dependency and a second terminal layer. One pty per browser connection: a reload or a sleeping phone would kill the session.
@@ -70,10 +70,12 @@ export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_
   const now = () => clock.now().getTime();
 
   const remember = (terminal: Terminal, data: string) => {
-    const chunk = data.length > scrollbackLimit ? data.slice(data.length - scrollbackLimit) : data;
+    let cut = data.length > scrollbackLimit;
+    const chunk = cut ? data.slice(data.length - scrollbackLimit) : data;
     terminal.scrollback.push(chunk);
     terminal.scrollbackLength += chunk.length;
     while (terminal.scrollbackLength > scrollbackLimit) {
+      cut = true;
       const first = terminal.scrollback[0] ?? '';
       const over = terminal.scrollbackLength - scrollbackLimit;
       if (first.length <= over) {
@@ -84,6 +86,18 @@ export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_
         terminal.scrollbackLength -= over;
       }
     }
+    if (cut) alignHead(terminal);
+  };
+
+  /** Moves the start of a cut scrollback to a clean point, so a replay doesn't begin inside an escape sequence or a surrogate pair. */
+  const alignHead = (terminal: Terminal) => {
+    const first = terminal.scrollback[0];
+    if (first === undefined) return;
+    const aligned = cleanStart(first);
+    if (aligned.length === first.length) return;
+    terminal.scrollbackLength -= first.length - aligned.length;
+    if (aligned) terminal.scrollback[0] = aligned;
+    else terminal.scrollback.shift();
   };
 
   const fanOut = (terminal: Terminal, send: (client: TerminalClient) => void) => {
@@ -216,4 +230,17 @@ export function createTerminalHost({ spawn, clock, scrollbackLimit = SCROLLBACK_
       });
     },
   };
+}
+
+/**
+ * Where replaying a cut piece of output may safely begin: just past its first line break, or else at its next escape sequence,
+ * and never on the low half of a surrogate pair.
+ */
+export function cleanStart(text: string): string {
+  const newline = text.indexOf('\n');
+  if (newline >= 0) return text.slice(newline + 1);
+  const escape = text.indexOf('\x1b');
+  if (escape >= 0) return text.slice(escape);
+  const code = text.charCodeAt(0);
+  return code >= 0xdc00 && code <= 0xdfff ? text.slice(1) : text;
 }

@@ -121,6 +121,44 @@ describe('terminal host', () => {
     expect(a.frames[0]).toEqual({ type: 'output', data: '3456789XYZ', replay: true });
   });
 
+  it('starts a cut scrollback past the next line break, so no escape sequence straddles the cut', () => {
+    const { host, ptys, start } = setup({ scrollbackLimit: 30 });
+    start();
+    ptys[0]?.emit('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\\r\nnext line');
+    const a = client();
+    host.attach('s1', a);
+    expect(a.frames[0]).toEqual({ type: 'output', data: 'next line', replay: true });
+  });
+
+  it('without a line break, starts a cut scrollback at the next escape sequence', () => {
+    const { host, ptys, start } = setup({ scrollbackLimit: 12 });
+    start();
+    ptys[0]?.emit('abc\x1b[31mred\x1b[0mok');
+    const a = client();
+    host.attach('s1', a);
+    expect(a.frames[0]).toEqual({ type: 'output', data: '\x1b[0mok', replay: true });
+  });
+
+  it('aligns the chunk that becomes the head once a whole chunk is dropped', () => {
+    const { host, ptys, start } = setup({ scrollbackLimit: 12 });
+    start();
+    ptys[0]?.emit('first!');
+    ptys[0]?.emit('1;31mx\ny');
+    ptys[0]?.emit('tail!');
+    const a = client();
+    host.attach('s1', a);
+    expect(a.frames[0]).toEqual({ type: 'output', data: 'ytail!', replay: true });
+  });
+
+  it('never starts a cut scrollback on the low half of a surrogate pair', () => {
+    const { host, ptys, start } = setup({ scrollbackLimit: 3 });
+    start();
+    ptys[0]?.emit('ab🚀cd');
+    const a = client();
+    host.attach('s1', a);
+    expect(a.frames[0]).toEqual({ type: 'output', data: 'cd', replay: true });
+  });
+
   it('sends input to the process and resizes it to the client that was active last', () => {
     const { host, ptys, start } = setup();
     start();
